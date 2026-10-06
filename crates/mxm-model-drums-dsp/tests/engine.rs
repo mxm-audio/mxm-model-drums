@@ -1,0 +1,305 @@
+//! The sixteen-slot engine: silence, the reference at zero, the retrigger's and the choke's fades,
+//! routes, and the controls a model does not use.
+
+use mxm_model_drums_dsp::engine::{
+    Engine, ModelId, ModulationPatch, OutputFrame, Route, RouteSource, RouteTarget, SlotPatch,
+    TriggerGroup,
+};
+use mxm_model_drums_dsp::ringing_kick;
+use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
+use mxm_part_routing::Destination;
+
+const RATE: f32 = 48_000.0;
+
+/// Every slot to its own output, so a slot's signal is read before Pan.
+fn own_outputs() -> [Destination; SLOT_COUNT] {
+    std::array::from_fn(Destination::Auxiliary)
+}
+
+fn engine(destinations: &[Destination; SLOT_COUNT]) -> Engine {
+    let mut e = Engine::new();
+    e.set_sample_rate(RATE);
+    e.reset_output_destinations(destinations);
+    e
+}
+
+fn hit(
+    e: &mut Engine,
+    patches: &[SlotPatch; SLOT_COUNT],
+    m: &ModulationPatch,
+    slot: usize,
+    v: f32,
+) {
+    let mut t = TriggerGroup::new();
+    t.push(slot, v);
+    e.trigger_group(patches, m, t);
+}
+
+fn run(
+    e: &mut Engine,
+    patches: &[SlotPatch; SLOT_COUNT],
+    m: &ModulationPatch,
+    destinations: &[Destination; SLOT_COUNT],
+    samples: usize,
+) -> Vec<OutputFrame> {
+    (0..samples)
+        .map(|_| e.process_routed(patches, m, destinations))
+        .collect()
+}
+
+fn slot_out(frames: &[OutputFrame], slot: usize) -> Vec<f32> {
+    frames.iter().map(|f| f.individual[slot]).collect()
+}
+
+#[test]
+fn an_idle_engine_is_exact_silence() {
+    let d = [Destination::Main; SLOT_COUNT];
+    let mut e = engine(&d);
+    let frames = run(
+        &mut e,
+        &[SlotPatch::default(); SLOT_COUNT],
+        &ModulationPatch::default(),
+        &d,
+        4_800,
+    );
+    assert!(frames.iter().all(|f| *f == OutputFrame::default()));
+    assert!(!e.is_active());
+}
+
+/// At zero controls a slot plays the Ringing kick's reference exactly, and it parks at exact zeros.
+#[test]
+fn a_hit_at_zero_is_the_reference_and_rings_out() {
+    let d = own_outputs();
+    let mut e = engine(&d);
+    let patches = [SlotPatch::default(); SLOT_COUNT];
+    let m = ModulationPatch::default();
+    hit(&mut e, &patches, &m, 3, 0.8);
+    let seconds = 10;
+    let out = slot_out(&run(&mut e, &patches, &m, &d, seconds * RATE as usize), 3);
+    let mut kick = SynthKick::new(ringing_kick::reference(), f64::from(RATE));
+    // The engine's velocity is the host's `f32`.
+    kick.strike(f64::from(0.8f32));
+    let mut want = vec![0.0f32; out.len()];
+    kick.render(&mut want);
+    assert_eq!(out, want);
+    assert!(!e.is_active(), "still ringing after {seconds} s");
+    assert!(out[out.len() - 4_800..].iter().all(|&s| s == 0.0));
+}
+
+/// The loudest a slot can be: every control at an end, at full velocity. A stated bound, not a limit.
+#[test]
+fn every_control_at_its_ends_stays_finite_and_bounded() {
+    let d = own_outputs();
+    let m = ModulationPatch::default();
+    for end in [-1.0f32, 1.0] {
+        for pattern in 0..4u32 {
+            let mut e = engine(&d);
+            let mut patch = SlotPatch::default();
+            for (k, c) in patch.controls.iter_mut().enumerate() {
+                // All at one end, then alternating patterns of both.
+                *c = if pattern == 0 || (k as u32 >> (pattern - 1)) & 1 == 0 {
+                    end
+                } else {
+                    -end
+                };
+            }
+            let patches = [patch; SLOT_COUNT];
+            hit(&mut e, &patches, &m, 0, 1.0);
+            let out = slot_out(&run(&mut e, &patches, &m, &d, RATE as usize / 2), 0);
+            let peak = out.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+            assert!(out.iter().all(|s| s.is_finite()));
+            assert!(peak < 16.0, "{end} pattern {pattern}: peak {peak}");
+        }
+    }
+}
+
+/// A retrigger fades the ring it cuts over 5 ms, and the new hit plays as if alone.
+#[test]
+fn a_retrigger_fades_the_old_ring_and_starts_the_new_one_clean() {
+    let d = own_outputs();
+    let patches = [SlotPatch::default(); SLOT_COUNT];
+    let m = ModulationPatch::default();
+    let gap = 4_000;
+    let after = 1_000;
+    let mut both = engine(&d);
+    hit(&mut both, &patches, &m, 0, 1.0);
+    let mut out = slot_out(&run(&mut both, &patches, &m, &d, gap), 0);
+    hit(&mut both, &patches, &m, 0, 0.6);
+    out.extend(slot_out(&run(&mut both, &patches, &m, &d, after), 0));
+
+    let mut first = engine(&d);
+    hit(&mut first, &patches, &m, 0, 1.0);
+    let old = slot_out(&run(&mut first, &patches, &m, &d, gap + after), 0);
+    let mut second = engine(&d);
+    hit(&mut second, &patches, &m, 0, 0.6);
+    let new = slot_out(&run(&mut second, &patches, &m, &d, after), 0);
+
+    let step = 1.0 / (RATE * 0.005);
+    for k in 0..after {
+        let fade = (1.0 - k as f32 * step).max(0.0);
+        let want = new[k] + old[gap + k] * fade;
+        assert!(
+            (out[gap + k] - want).abs() < 1e-6,
+            "sample {k}: {} not {want}",
+            out[gap + k]
+        );
+    }
+}
+
+/// A struck slot ends the ring of another in its choke group within 5 ms; a slot outside it rings on.
+#[test]
+fn a_choke_group_ends_the_others_ring_within_its_fade() {
+    let d = own_outputs();
+    let m = ModulationPatch::default();
+    let mut patches = [SlotPatch::default(); SLOT_COUNT];
+    patches[0].choke_group = 2;
+    patches[1].choke_group = 2;
+    let mut e = engine(&d);
+    let mut t = TriggerGroup::new();
+    t.push(0, 1.0);
+    t.push(2, 1.0);
+    e.trigger_group(&patches, &m, t);
+    run(&mut e, &patches, &m, &d, 2_000);
+    hit(&mut e, &patches, &m, 1, 1.0);
+    let frames = run(&mut e, &patches, &m, &d, 2_000);
+    let fade = (RATE * 0.005) as usize + 1;
+    assert!(slot_out(&frames, 0)[fade..].iter().all(|&s| s == 0.0));
+    assert!(slot_out(&frames, 2)[fade..].iter().any(|&s| s != 0.0));
+    assert!(slot_out(&frames, 1)[fade..].iter().any(|&s| s != 0.0));
+}
+
+/// Controls 17–20 are the kick's exact no-ops, set directly or through routes.
+#[test]
+fn the_controls_the_kick_does_not_use_move_nothing() {
+    let d = own_outputs();
+    let m = ModulationPatch {
+        wheel: [1.0; SLOT_COUNT],
+        ..ModulationPatch::default()
+    };
+    let plain = [SlotPatch::default(); SLOT_COUNT];
+    let mut busy = SlotPatch::default();
+    busy.controls[16..].copy_from_slice(&[0.7, -1.0, 0.3, 1.0]);
+    for (r, route) in busy.routes.iter_mut().enumerate() {
+        *route = Route {
+            source: RouteSource::Wheel,
+            target: RouteTarget::Control(17 + r as u8),
+            amount: 0.9,
+        };
+    }
+    let busy = [busy; SLOT_COUNT];
+    let render = |patches: &[SlotPatch; SLOT_COUNT]| {
+        let mut e = engine(&d);
+        hit(&mut e, patches, &m, 5, 0.9);
+        slot_out(&run(&mut e, patches, &m, &d, 4_800), 5)
+    };
+    assert_eq!(render(&plain), render(&busy));
+}
+
+/// A route moves its control as far as its source times its amount, and on Level it is the
+/// collection's amplitude law: Velocity at full amount plays a half-velocity hit at half the level.
+#[test]
+fn routes_move_their_targets_by_source_times_amount() {
+    let d = own_outputs();
+    let m = ModulationPatch {
+        wheel: [1.0; SLOT_COUNT],
+        ..ModulationPatch::default()
+    };
+    let render = |patch: SlotPatch, v: f32| {
+        let patches = [patch; SLOT_COUNT];
+        let mut e = engine(&d);
+        hit(&mut e, &patches, &m, 0, v);
+        slot_out(&run(&mut e, &patches, &m, &d, 4_800), 0)
+    };
+    let mut direct = SlotPatch::default();
+    direct.controls[0] = 0.25;
+    let mut routed = SlotPatch::default();
+    routed.routes[2] = Route {
+        source: RouteSource::Wheel,
+        target: RouteTarget::Control(1),
+        amount: 0.25,
+    };
+    assert_eq!(render(direct, 1.0), render(routed, 1.0));
+
+    let mut level = SlotPatch::default();
+    level.routes[0] = Route {
+        source: RouteSource::Velocity,
+        target: RouteTarget::Level,
+        amount: 1.0,
+    };
+    let halved: Vec<f32> = render(SlotPatch::default(), 0.5)
+        .iter()
+        .map(|s| s * 0.5)
+        .collect();
+    assert_eq!(render(level, 0.5), halved);
+}
+
+/// A model this build does not play is silence, and reset silences a ring at once.
+#[test]
+fn unavailable_models_are_silent_and_reset_is_immediate() {
+    let d = own_outputs();
+    let m = ModulationPatch::default();
+    for id in [
+        ModelId::OFF,
+        ModelId::MEMBRANE_KICK,
+        ModelId::MEMBRANE_SNARE,
+        ModelId(255),
+    ] {
+        let patches = [SlotPatch {
+            model: id,
+            ..SlotPatch::default()
+        }; SLOT_COUNT];
+        let mut e = engine(&d);
+        hit(&mut e, &patches, &m, 0, 1.0);
+        assert!(
+            run(&mut e, &patches, &m, &d, 480)
+                .iter()
+                .all(|f| *f == OutputFrame::default())
+        );
+    }
+    let patches = [SlotPatch::default(); SLOT_COUNT];
+    let mut e = engine(&d);
+    hit(&mut e, &patches, &m, 0, 1.0);
+    run(&mut e, &patches, &m, &d, 480);
+    e.reset();
+    assert!(!e.is_active());
+    assert!(
+        run(&mut e, &patches, &m, &d, 480)
+            .iter()
+            .all(|f| *f == OutputFrame::default())
+    );
+}
+
+/// At zero the general controls are the reference exactly; each end is its stated reach.
+#[test]
+fn the_general_controls_map_to_their_stated_ranges() {
+    use mxm_model_drums_dsp::Controls;
+    let zero = [0.0f32; ringing_kick::CONTROLS];
+    assert_eq!(ringing_kick::controls(&zero), (Controls::default(), 1.0));
+    let at = |k: usize, v: f32| {
+        let mut c = zero;
+        c[k - 1] = v;
+        ringing_kick::controls(&c)
+    };
+    assert_eq!(at(1, 1.0).0.tune, 24.0);
+    assert_eq!(at(2, -1.0).0.decay, [0.125; 3]);
+    assert_eq!(at(6, -1.0).0.pitch_depth, 0.0);
+    assert_eq!(at(6, 1.0).0.pitch_depth, 4.0);
+    assert_eq!(at(5, -1.0).1, 0.0);
+    assert_eq!(at(8, 1.0).0.mix_db[0], 12.0);
+    assert_eq!(at(8, -1.0).0.mix_db[0], f64::NEG_INFINITY);
+    assert_eq!(at(16, 1.0).0.noise_decay, 8.0);
+}
+
+/// Each control's reading is its own effect: the panel's units come from the mapping itself.
+#[test]
+fn each_controls_reading_is_what_it_does() {
+    use ringing_kick::{Reading, reading};
+    assert_eq!(reading(1, 0.5), Reading::Semitones(12.0));
+    assert_eq!(reading(2, 1.0), Reading::Times(8.0));
+    assert_eq!(reading(5, 1.0), Reading::Times(4.0));
+    assert_eq!(reading(10, -1.0), Reading::Decibels(f64::NEG_INFINITY));
+    assert_eq!(reading(14, 0.5), Reading::Decibels(6.0));
+    for k in 17..=20 {
+        assert_eq!(reading(k, 1.0), Reading::Unused);
+    }
+}

@@ -1,0 +1,31 @@
+[package]
+name = "mxm-model-drums"
+description = "Sixteen-slot realistic drum instrument, synthesized"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+nice-plug.workspace = true
+mxm-preset.workspace = true
+mxm-tempo.workspace = true
+mxm-part-routing.workspace = true
+mxm-model-drums-dsp.workspace = true
+nice-plug-egui.workspace = true
+mxm-ui.workspace = true
+mxm-modulation-params.workspace = true
+egui.workspace = true
+
+[dev-dependencies]
+# The collection's shared headless checks (`crates/mxm-plugin-test`).
+mxm-plugin-test.workspace = true
+# `wgpu` renders a frame to pixels for the layout-tree review pictures
+# (`mxm_plugin_test::tree_checks`). Test-only: nothing here reaches the bundle.
+egui_kittest = { version = "=0.36.1", features = ["wgpu"] }
+image = { version = "=0.25.9", default-features = false, features = ["png"] }

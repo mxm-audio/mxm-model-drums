@@ -1,0 +1,65 @@
+//! Framework-free DSP for `mxm-model-drums`: realistic acoustic drums and percussion. Realism is the
+//! goal and physical modelling one of the tools (the owner, 2026-09-29): beside the physically
+//! modelled drum below, `synth_kick` is a synthesized kick, tuned against a recording.
+//!
+//! **The plugin's engine.** `engine` is the sixteen-slot engine the plugin plays; its one available
+//! model is the Ringing kick (`ringing_kick`), the synthesized kick at its tuned reference.
+//!
+//! **Spike status (plan P1a).** Beside it, this crate holds the impact spike of
+//! `plans/plan-mxm-model-drums.md`: one membrane drum voice — a live Hunt–Crossley striker, a batter
+//! and an optional resonant head with the air's mass, radiation and internal loss, coupled through the
+//! shell's air and its cavity modes, a calibrated tension-modulation glide, a dense residual above
+//! the explicit modes, snare wires, and a close microphone — and two reference instruments, a kick and a snare body, reserved in
+//! the catalogue until their controls are mapped.
+//!
+//! Methods come from `research:physical-modelling/physical-modelling-synthesis.md`; no existing
+//! physical-modelling implementation was opened.
+
+pub mod bessel;
+mod cavity;
+pub mod drum;
+pub mod engine;
+mod head;
+pub mod membrane;
+pub mod reference;
+mod residual;
+pub mod ringing_kick;
+mod striker;
+pub mod synth_kick;
+pub mod wires;
+
+pub use drum::{DrumSpec, MembraneDrum, ModeTable, StrikeReport};
+pub use head::HeadSetup;
+pub use membrane::HeadSpec;
+pub use striker::StrikerSpec;
+pub use synth_kick::{Controls, SynthKick, SynthKickSpec};
+pub use wires::{WIRE_GROUPS, WireGroupSpec, WireReport, WireSetSpec};
+
+/// Slots the instrument holds.
+pub const SLOT_COUNT: usize = 16;
+/// The MIDI note of slot 0 in Kit mode.
+pub const FIRST_NOTE: u8 = 36;
+/// The MIDI note of slot 15.
+pub const LAST_NOTE: u8 = FIRST_NOTE + SLOT_COUNT as u8 - 1;
+
+/// The slot a Kit note strikes.
+#[inline]
+#[must_use]
+pub const fn slot_for_note(note: u8) -> Option<usize> {
+    if note >= FIRST_NOTE && note <= LAST_NOTE {
+        Some((note - FIRST_NOTE) as usize)
+    } else {
+        None
+    }
+}
+
+/// A slot's Kit note.
+#[inline]
+#[must_use]
+pub const fn note_for_slot(slot: usize) -> Option<u8> {
+    if slot < SLOT_COUNT {
+        Some(FIRST_NOTE + slot as u8)
+    } else {
+        None
+    }
+}

@@ -1,0 +1,148 @@
+# AGENTS.md — plugins/mxm-model-drums
+
+Parent: [`../AGENTS.md`](../AGENTS.md)
+
+# Purpose
+
+The nice-plug CLAP shell for `mxm-model-drums`: sixteen MIDI-addressed slots of realistic drums that
+reach far past the real ones, each choosing a model from an append-only catalogue. The first model is
+the Ringing kick. The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
+(signed by the owner on 2026-09-30); the version's plan is
+`../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
+
+**Status: built and bundled** (the plan's §4 steps 3–5). Release and debug bundles pass
+`clap-validator` (35 passed, 0 failed, 9 skipped each); MXM Player discovers and plays it. A real
+DAW and the owner's ear on a kit of kicks remain.
+
+# Ownership
+
+Owns `Cargo.toml`, `LICENSE`, `README.md`, `control-map.json` and `src/`. It owns the permanent CLAP and parameter identity, parameter reading and smoothing, host
+event translation and telemetry. The drums, the slot engine and the catalogue's behaviour belong to
+[`../../crates/mxm-model-drums-dsp/AGENTS.md`](../../crates/mxm-model-drums-dsp/AGENTS.md).
+
+- `src/lib.rs`: the shell — event groups, note ownership, the slots' patches, `process`, the audio
+  layouts.
+- `src/params.rs`: the 650 parameters, their IDs (`slot_ids`, `GLOBAL_IDS`) and text; the available
+  models and their labels.
+- `src/preset.rs`: `mxm-preset` integration; Init generated from the defaults, no factory kits.
+- `src/telemetry.rs`: peaks, the latched clip, the developer channel's requests, the tempo.
+- `src/editor.rs`: the reflowing editor after the drum machine's — the cards as layout trees, the
+  slot rows, the model's knobs and their route rows, the sound display, the kit-wide output row;
+  `src/editor/binding.rs` re-exports the collection's one binding; `src/editor/tests.rs` its checks.
+- `control-map.json`: Master and two kit LFOs, as the drum machine's; the per-slot controls mean
+  different things per model and are not mapped.
+
+# Local Contracts
+
+## Identity and the parameter surface
+
+- CLAP ID `dk.mxm.mxm-model-drums`; `bundler.toml`'s section agrees (a test holds it).
+- **650 parameters, the brief's, permanent**: a slot's `model`, twenty general controls `c01`…`c20`
+  (named `Control k` for the host, the model's names on the panel), `level`, `pan`, `mute`, `solo`,
+  `choke_group`, `output`, `midi_channel`, and four routes `route<r>_{source,target,amount}`; kit-wide
+  `master` and three LFOs' `rate`, `shape`, `sync`. Nested arrays add `_<slot>`. Never renumber, rename
+  an ID or change a domain; later models add catalogue rows, not parameters.
+- **The model domain is 0…255** over the fixed range, so a newly available model never remaps a stored
+  one. Text accepts the labels, `Off` and decimal IDs; an unavailable ID reads `Unavailable <id>` and
+  plays silence.
+- **Init**: every slot the Ringing kick at zero, routes Off, nothing grouped, muted or reassigned
+  (a test holds it). `output_*` and `midi_channel_*` are instance settings presets never carry.
+
+## Reading the parameters
+
+- **A slot's sound is read at its strike.** At an event offset the shell reads every slot's twenty
+  controls (unsmoothed: a hit takes the value in force) and the keyboard's pitch — a claimed channel's
+  key about note 60, the bend at ±2 semitones, the note's own tuning — and the engine strikes with
+  them. A bend or tuning that arrives while a drum rings reaches its next hit (a v1 limit, the engine's).
+- Level, Pan, the route amounts, Master and the LFO rates are smoothed every sample; the model, the
+  choke group, the routes' sources and targets, Mute, Solo and each slot's Output are read once an
+  internal block (the host's values do not move inside a callback: no sample-accurate automation).
+- Mute and Solo reach the engine as a Level of zero; Mute wins.
+
+## Interface
+
+- **The brief's cards, in paging order:** Slots 1–8, Slots 9–16, LFOs, Model (the selector and the
+  sound display), Strike (Tune, Attack, Click, Pitch drop, Pitch decay, Velocity), Waveforms (Body,
+  Skin, Ring and a decay each), Noise (Noise, Noise decay), Envelopes & tone (Decay, Tone), Output
+  (Level, Pan, Output, All slots, Choke group, MIDI channel). The app bar: presets, the meter,
+  Master, zoom, theme. One page at the opening size.
+- **The panel names a control by the model; the host by its number.** A knob paints the model's name
+  and reads in the model's own unit — semitones, decibels, times the reference — from
+  `ringing_kick::reading`, the mapping itself, so a reading cannot drift from the sound. Typed entry
+  and the host read the parameter's general percentage (a v1 limit: typing "+12 st" is not parsed).
+- **A slot whose model this build does not play keeps the kick's cards, disabled**: a card's
+  identity never depends on the slot. Its row and the Model selector name it (`Off`,
+  `Unavailable <id>`), shown but never offered.
+- **Routes are rows under the knob they move**, over the four route slots. A knob's `modulate` menu
+  offers the sources not yet on it while a route slot is free; choosing one takes a free slot — one
+  already aimed at that knob first, so a source added back keeps its depth — writing its source,
+  target and (for a slot aimed elsewhere) a zero depth in one bracketed gesture. A row's remove
+  switches its source off: one write, the depth kept. The rows follow the collection's route stack
+  (`mxm_modulation_params::ui`), which draws one fixed pair per source and so cannot draw a slot.
+- **The sound display** strikes a copy of one Ringing kick built once per process (its tables and
+  filter take a moment) at the slot's controls on a 1/64 grid, velocity 0.82, and keeps the last
+  eight drawings.
+- **Model notes are the Model selector's hover text**, as the drum machine's (the owner's rule of
+  2026-09-27: no help text on the panel), not the brief's §5 disclosure; and the brief's Noise card
+  names a Character the kick does not have, so it is not drawn. Both recorded in the plan.
+- The opening size (1881 × 1040) is measured by the hug check; the minimum (444 × 320) is the drum
+  machine's, which the widest-card and bar checks hold.
+
+## Events
+
+As `mxm-drum-machine`'s, which the brief adopts: one event group per sample offset; CC120 panic
+dominates; a same-offset choke removes the NoteOns it matches; an owner's events are reduced, not
+replayed; one strike per slot, the winner by key, velocity, note ID and channel, at its own velocity;
+a local-event flood keeps only what no host order can change; a NoteOn flood is panic.
+
+## Realtime
+
+- No allocation, locks, formatting, logging, I/O or blocking in `process()`; the debug bundle's
+  allocation guard holds it under `clap-validator`.
+- `activate` accepts 1 kHz and up, the drum machine's floor and the engine's: the kick's filters
+  clamp below Nyquist, and the validator's rate sweep starts at 1 kHz. The engine's voices are
+  built in `activate` (`Engine::set_sample_rate`), never in `process`.
+- Event groups use fixed arrays and are built only at samples with events; buffers are processed in
+  internal blocks of 64 samples.
+- `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`.
+
+# Work Guidance
+
+- Keep maker, library and model names out of labels, presets and parameter values; the research
+  mapping lives in the plans.
+- A new model is a catalogue row in the DSP crate and an `AVAILABLE_MODELS` entry here, never a new
+  parameter; its whole route is [`../../docs/adding-a-drum-model.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/adding-a-drum-model.md).
+
+# Verification
+
+```bash
+cargo test -p mxm-model-drums
+cargo clippy -p mxm-model-drums --all-targets
+cargo xtask bundle mxm-model-drums --release
+clap-validator validate target/bundled/mxm-model-drums.clap
+cargo test -p mxm-model-drums-host-tests --test behaviour
+```
+
+Review pictures of the page, light and dark:
+`MXM_PICTURES=after cargo test -p mxm-model-drums --lib tree_pictures -- --ignored`, written to
+`target/layout-tree/mxm-model-drums/after/`.
+
+The editor carries the collection's standard checks (`mxm_plugin_test::paging_checks`,
+`mxm_plugin_test::keyboard_checks`, `mxm_plugin_test::tree_checks`): the opening size hugged, the bar in the minimum
+window, every page fitting at five sizes and both scales, the widest card at the minimum, no overlap,
+no text clipped with every route present, the keyboard cursor reaching and operating every drawn
+parameter in every slot (a route's target and controls 17–20 are drawn by no control), and the tree
+checks in every state (Init, every route present, four routes on one knob, LFOs synced, slot 16, an
+unavailable model). Its own: the route slots' add and remove, what a knob offers, the kit-wide
+output row, the readings, the sound display following the controls, the selection's geometry.
+
+The shell's tests hold the 650 IDs complete and unique, Init, model and target text, presets pairing every
+host parameter with its own ID, the event rules (same-offset velocities in any order, the claimed
+channel's pitch about note 60 with bend and tuning, choke after release, panic, both saturation
+policies), both audio layouts and stereo fold-down, Mute and Solo, and the plugin's own `process()`:
+each slot on exactly its port, a Kit hit equal to the reference kick through the pan law's centre, and
+Master, Mute and Solo on the slot ports.
+
+# Child DOX Index
+
+No child AGENTS.md files. This document covers the plugin.

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "_comment": [
+    "As mxm-drum-machine's: the global master and two kit LFOs fit existing collection roles.",
+    "Per-slot roles wait for a scoped-controller standard; the slots' general controls mean different",
+    "things per model, so none is mapped. Parameters use permanent ids."
+  ],
+  "instruments": [
+    {
+      "clap_id": "dk.mxm.mxm-model-drums",
+      "name": "mxm-model-drums",
+      "params": {
+        "voice.output": "master",
+        "lfo1.rate": "lfo1_rate",
+        "lfo1.shape": "lfo1_shape",
+        "lfo2.rate": "lfo2_rate",
+        "lfo2.shape": "lfo2_shape"
+      }
+    }
+  ]
+}

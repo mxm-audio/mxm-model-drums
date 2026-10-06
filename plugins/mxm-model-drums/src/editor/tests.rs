@@ -1,0 +1,709 @@
+//! The editor's checks: the collection's four standard ones (opening size, paging and fit, painting
+//! inside the viewport, the keyboard cursor), the layout tree's, and this editor's own — the slot
+//! rows, the kit-wide output row, the route slots and the sound display.
+
+use super::*;
+use nice_plug::params::InternalParamMut;
+
+use mxm_plugin_test::keyboard_checks;
+use mxm_plugin_test::{opening_size, paging_checks};
+
+/// Nothing is behind a disclosure in this editor.
+const REVEAL: fn(&egui::Context) = |_| {};
+
+type EditorState = (
+    usize,
+    HashMap<&'static str, Option<String>>,
+    PresetUi,
+    mxm_ui::navigation::State,
+);
+
+fn editor_state(params: &MxmModelDrumsParams) -> EditorState {
+    (
+        0,
+        HashMap::new(),
+        PresetUi::at(crate::preset::Library::at(None), params),
+        mxm_ui::navigation::State::default(),
+    )
+}
+
+/// Drives `panel` with throwaway editor state.
+fn drive<'a>(
+    params: &'a MxmModelDrumsParams,
+    telemetry: &'a Telemetry,
+    setter: &'a ParamSetter<'a>,
+    state: &'a mut EditorState,
+) -> impl FnMut(&mut Ui) + 'a {
+    move |ui| {
+        let (slot, text_entry, presets, nav) = state;
+        panel(
+            ui, params, telemetry, setter, slot, text_entry, presets, nav,
+        );
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Call {
+    Begin,
+    Set,
+    End,
+}
+
+/// A host that applies each write at once and records every gesture call in order, by the
+/// parameter pointer's debug text.
+#[derive(Default)]
+struct RecordingHost {
+    calls: std::sync::Mutex<Vec<(Call, String)>>,
+}
+
+impl RecordingHost {
+    fn calls(&self) -> Vec<(Call, String)> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn record(&self, call: Call, param: nice_plug::params::internals::ParamPtr) {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((call, format!("{param:?}")));
+    }
+}
+
+impl nice_plug::context::gui::GuiContextInner for RecordingHost {
+    fn plugin_api(&self) -> nice_plug::prelude::PluginApi {
+        nice_plug::prelude::PluginApi::Clap
+    }
+
+    unsafe fn raw_begin_set_parameter(&self, param: nice_plug::params::internals::ParamPtr) {
+        self.record(Call::Begin, param);
+    }
+
+    unsafe fn raw_set_parameter_normalized(
+        &self,
+        param: nice_plug::params::internals::ParamPtr,
+        normalized: f32,
+    ) {
+        self.record(Call::Set, param);
+        // SAFETY: the test owns the parameters and no other thread touches them.
+        unsafe {
+            param._internal_set_normalized_value(normalized);
+        }
+    }
+
+    unsafe fn raw_end_set_parameter(&self, param: nice_plug::params::internals::ParamPtr) {
+        self.record(Call::End, param);
+    }
+
+    fn get_state(&self) -> nice_plug::prelude::PluginState {
+        nice_plug::prelude::PluginState {
+            version: String::new(),
+            params: Default::default(),
+            fields: Default::default(),
+        }
+    }
+
+    fn set_state(&self, _state: nice_plug::prelude::PluginState) {}
+}
+
+/// Sets route `r` of `slot` to `source` on `target` at `amount`.
+fn route(
+    params: &MxmModelDrumsParams,
+    slot: usize,
+    r: usize,
+    source: SourceChoice,
+    target: RouteTarget,
+    amount: f32,
+) {
+    let route = params.slots[slot].routes.all()[r];
+    // SAFETY: exclusive test ownership; no process or GUI thread exists.
+    unsafe {
+        route.source._internal_set_plain_value(source);
+        route
+            .target
+            ._internal_set_plain_value(target.index() as i32);
+        route.amount._internal_set_plain_value(amount);
+    }
+}
+
+/// Every slot's four routes on four knobs of four cards, at full negative depth — the widest
+/// reading a row shows — so every route control is painted.
+fn present_every_route(params: &MxmModelDrumsParams) {
+    let knobs = [
+        RouteTarget::Control(1),
+        RouteTarget::Control(8),
+        RouteTarget::Control(15),
+        RouteTarget::Level,
+    ];
+    for slot in 0..SLOT_COUNT {
+        for (r, target) in knobs.into_iter().enumerate() {
+            route(params, slot, r, SOURCES[r], target, -1.0);
+        }
+    }
+}
+
+/// Every id the editor may register from the keyboard: this plugin's parameters but the ones no
+/// control draws — a route's target, which is the knob its row sits under and is written by adding
+/// the route; and controls 17–20, which the kick does not use — plus the kit-wide output row.
+fn keyboard_reachable_ids(params: &MxmModelDrumsParams) -> Vec<String> {
+    use mxm_preset::Instrument;
+    let hidden = |id: &str| {
+        id.starts_with("route") && id.contains("_target_")
+            || ["c17_", "c18_", "c19_", "c20_"]
+                .iter()
+                .any(|c| id.starts_with(c))
+    };
+    let mut ids: Vec<String> = params
+        .parameters()
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| !hidden(id))
+        .map(str::to_owned)
+        .collect();
+    ids.push(KIT_OUTPUTS_ID.to_owned());
+    ids
+}
+
+/// **The editor opens at the quarter-4K budget, hugged** (the owner, 2026-09-09).
+#[test]
+fn the_opening_size_is_the_budget_hugged() {
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let mut state = editor_state(&params);
+    opening_size::is_the_budget_hugged(
+        egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
+        &REVEAL,
+        &mut drive(&params, &telemetry, &setter, &mut state),
+    );
+}
+
+/// The app bar holds in the narrowest window: its `…` menu whole and nothing drawn over anything.
+#[test]
+fn the_app_bar_holds_in_the_minimum_window() {
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let mut state = editor_state(&params);
+    opening_size::bar_holds_from_the_minimum(
+        egui::vec2(MINIMUM.0 as f32, MINIMUM.1 as f32),
+        &mut drive(&params, &telemetry, &setter, &mut state),
+    );
+}
+
+/// Every card reachable on some page, at every size and both scales.
+#[test]
+fn every_dynamic_page_fits_and_every_card_is_reachable() {
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let mut state = editor_state(&params);
+    paging_checks::verify(
+        &test_items(),
+        &[
+            egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
+            egui::vec2(MINIMUM.0 as f32, MINIMUM.1 as f32),
+            egui::vec2(617.0, 562.0),
+            egui::vec2(900.0, 700.0),
+            egui::vec2(1280.0, 800.0),
+        ],
+        drive(&params, &telemetry, &setter, &mut state),
+    );
+}
+
+/// The advertised minimum holds the widest card, measured from the pager.
+#[test]
+fn the_widest_card_fits_the_pager_viewport_at_the_advertised_minimum() {
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let mut state = editor_state(&params);
+    let mut panel = drive(&params, &telemetry, &setter, &mut state);
+    let widest = test_floors().into_iter().fold(0.0_f32, f32::max);
+    let context = egui::Context::default();
+    mxm_ui::typography::apply(&context);
+    mxm_ui::theme::apply(&context);
+    context.all_styles_mut(|style| style.animation_time = 0.0);
+    let size = egui::vec2(MINIMUM.0 as f32, MINIMUM.1 as f32);
+    for _ in 0..4 {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            &mut panel,
+        );
+        output.textures_delta.clear();
+    }
+    let report = mxm_ui::paging::editor::report(&context).expect("a paged panel");
+    assert!(
+        report.viewport.width() >= widest,
+        "the minimum window {size:?} gives the pager {} pt, the widest card needs {widest}",
+        report.viewport.width()
+    );
+}
+
+/// Laid out together, no two cards sit on top of each other.
+#[test]
+fn no_two_cards_overlap_when_they_are_all_laid_out() {
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let mut state = editor_state(&params);
+    let mut panel = drive(&params, &telemetry, &setter, &mut state);
+    let canvas = egui::vec2(REFERENCE.0 as f32, 6_000.0);
+    let context = egui::Context::default();
+    mxm_ui::typography::apply(&context);
+    mxm_ui::theme::apply(&context);
+    context.all_styles_mut(|style| style.animation_time = 0.0);
+    for _ in 0..3 {
+        let mut output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, canvas)),
+                ..Default::default()
+            },
+            &mut panel,
+        );
+        output.textures_delta.clear();
+    }
+    let rects = paging_checks::all_rects(&context, TITLES.len());
+    for (first, a) in rects.iter().enumerate() {
+        for (second, b) in rects.iter().enumerate().skip(first + 1) {
+            let shared = a.intersect(*b);
+            assert!(
+                shared.width() <= 0.5 || shared.height() <= 0.5,
+                "cards {first} and {second} overlap over {shared:?}"
+            );
+        }
+    }
+}
+
+/// No text inside a card is cut off by its own clip, at both sizes and scales, with every route
+/// present.
+#[test]
+fn nothing_paints_outside_the_viewport_at_any_supported_size() {
+    let params = MxmModelDrumsParams::default();
+    present_every_route(&params);
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let items = test_items();
+    for physical in [
+        egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
+        egui::vec2(MINIMUM.0 as f32, MINIMUM.1 as f32),
+    ] {
+        for scale in [1.0, 2.0] {
+            let size = physical / scale;
+            let mut state = editor_state(&params);
+            let mut panel = drive(&params, &telemetry, &setter, &mut state);
+            let context = egui::Context::default();
+            context.set_pixels_per_point(scale);
+            mxm_ui::typography::apply(&context);
+            mxm_ui::theme::apply(&context);
+            context.all_styles_mut(|style| style.animation_time = 0.0);
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for item in &items {
+                mxm_ui::paging::editor::request_card(&context, item.key);
+                let mut last = None;
+                for _ in 0..4 {
+                    let mut output = context.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            ..Default::default()
+                        },
+                        &mut panel,
+                    );
+                    output.textures_delta.clear();
+                    last = Some(output.shapes);
+                }
+                for clipped in last.into_iter().flatten() {
+                    let egui::Shape::Text(text) = &clipped.shape else {
+                        continue;
+                    };
+                    let painted = text.visual_bounding_rect();
+                    if !painted.is_positive() {
+                        continue;
+                    }
+                    let visible = painted.intersect(clipped.clip_rect);
+                    let lost = painted.width() - visible.width().max(0.0);
+                    // The app bar carries the preset name, which truncates by design.
+                    let in_the_app_bar = clipped.clip_rect.height() < 64.0;
+                    assert!(
+                        lost <= 1.0 || in_the_app_bar,
+                        "card {:?} at {physical:?} x{scale}: {lost:.1} pt of {:?} clipped",
+                        item.card.title,
+                        text.galley.text()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A control whose `navigation::at` scope was forgotten paints as before and is unreachable from
+/// the keyboard; this is what says so.
+#[test]
+fn the_keyboard_cursor_reaches_and_operates_every_parameter() {
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let recorder = Arc::new(keyboard_checks::Recorder::default());
+    let setter = ParamSetter::new(recorder.as_ref());
+    let mut state = editor_state(&params);
+    let owned = keyboard_reachable_ids(&params);
+    let reachable: Vec<&str> = owned.iter().map(String::as_str).collect();
+    keyboard_checks::the_cursor_reaches_and_operates(
+        egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
+        &test_items(),
+        keyboard_checks::Coverage::Within(&reachable),
+        &REVEAL,
+        &recorder,
+        &mut drive(&params, &telemetry, &setter, &mut state),
+    );
+}
+
+/// The cursor reaches every slot's every control and route, not merely nothing unexpected: the
+/// editor paints one slot at a time, so every slot is walked, with every route present.
+#[test]
+fn the_keyboard_cursor_reaches_every_slot_and_every_route() {
+    let params = MxmModelDrumsParams::default();
+    present_every_route(&params);
+    let telemetry = Telemetry::default();
+    let recorder = Arc::new(keyboard_checks::Recorder::default());
+    let setter = ParamSetter::new(recorder.as_ref());
+    let items = test_items();
+    let mut found = std::collections::HashSet::new();
+    for slot in 0..SLOT_COUNT {
+        let mut state = editor_state(&params);
+        state.0 = slot;
+        let mut panel = drive(&params, &telemetry, &setter, &mut state);
+        let session =
+            keyboard_checks::Session::new(egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32));
+        for item in &items {
+            mxm_ui::paging::editor::request_card(session.context(), item.key);
+            REVEAL(session.context());
+            session.settle(&mut panel);
+            found.extend(session.registered());
+        }
+    }
+    let expected = keyboard_reachable_ids(&params);
+    let missing: Vec<&String> = expected.iter().filter(|id| !found.contains(*id)).collect();
+    assert!(missing.is_empty(), "never reach the cursor: {missing:?}");
+    let unknown: Vec<&String> = found.iter().filter(|id| !expected.contains(id)).collect();
+    assert!(unknown.is_empty(), "not this plugin's: {unknown:?}");
+}
+
+/// Adding a source to a knob takes the first free route in one bracketed gesture — its source, its
+/// target and its depth at zero — and a knob that already had the slot keeps its depth.
+#[test]
+fn adding_a_route_takes_the_first_free_slot_in_one_gesture() {
+    let params = MxmModelDrumsParams::default();
+    // Route 1 busy on Level; routes 2–4 free.
+    route(&params, 0, 0, SourceChoice::Lfo1, RouteTarget::Level, 0.5);
+    let p = &params.slots[0];
+    // A leftover depth in route 2, aimed elsewhere, is not inherited.
+    // SAFETY: exclusive test ownership.
+    unsafe { p.routes.route2.amount._internal_set_plain_value(0.7) };
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    add_route(p, RouteTarget::Control(1), SourceChoice::Wheel, &setter);
+    assert_eq!(p.routes.route2.source.value(), SourceChoice::Wheel);
+    assert_eq!(target_of(&p.routes.route2), RouteTarget::Control(1));
+    assert_eq!(p.routes.route2.amount.value(), 0.0);
+    assert_eq!(routes_on(p, RouteTarget::Control(1)), vec![1]);
+    let calls = host.calls();
+    let phase = |call: Call| match call {
+        Call::Begin => 0,
+        Call::Set => 1,
+        Call::End => 2,
+    };
+    assert_eq!(calls.len(), 9, "three writes, each bracketed: {calls:?}");
+    assert!(calls.windows(2).all(|w| phase(w[0].0) <= phase(w[1].0)));
+
+    // Removed and added back, the route keeps its depth.
+    // SAFETY: as above.
+    unsafe {
+        p.routes.route2.amount._internal_set_plain_value(-0.4);
+        p.routes
+            .route2
+            .source
+            ._internal_set_plain_value(SourceChoice::Off);
+    }
+    assert!(routes_on(p, RouteTarget::Control(1)).is_empty());
+    add_route(p, RouteTarget::Control(1), SourceChoice::Lfo2, &setter);
+    assert_eq!(p.routes.route2.amount.value(), -0.4);
+    assert_eq!(p.routes.route2.source.value(), SourceChoice::Lfo2);
+}
+
+/// With every slot taken, nothing more is offered anywhere; a knob's own sources are never offered
+/// twice.
+#[test]
+fn a_knob_offers_what_it_can_still_take() {
+    let params = MxmModelDrumsParams::default();
+    let p = &params.slots[0];
+    assert_eq!(offered(p, RouteTarget::Control(1)).len(), SOURCES.len());
+    route(
+        &params,
+        0,
+        0,
+        SourceChoice::Lfo1,
+        RouteTarget::Control(1),
+        0.2,
+    );
+    assert!(!offered(p, RouteTarget::Control(1)).contains(&SourceChoice::Lfo1));
+    assert!(offered(p, RouteTarget::Control(2)).contains(&SourceChoice::Lfo1));
+    for (r, source) in SOURCES.iter().enumerate().take(ROUTES).skip(1) {
+        route(&params, 0, r, *source, RouteTarget::Pan, 0.2);
+    }
+    assert!(offered(p, RouteTarget::Control(2)).is_empty());
+    assert!(free_route(p, RouteTarget::Control(2)).is_none());
+}
+
+fn with_outputs(outputs: [i32; SLOT_COUNT]) -> MxmModelDrumsParams {
+    let params = MxmModelDrumsParams::default();
+    for (slot, output) in params.slots.iter().zip(outputs) {
+        // SAFETY: exclusive test ownership; no process or GUI thread exists.
+        unsafe { slot.output._internal_set_plain_value(output) };
+    }
+    params
+}
+
+const MAIN: [i32; SLOT_COUNT] = [0; SLOT_COUNT];
+const OWN: [i32; SLOT_COUNT] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+const SHARED: [i32; SLOT_COUNT] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 14, 15, 16];
+
+#[test]
+fn kit_outputs_are_read_from_the_sixteen_settings_and_set_in_one_balanced_edit() {
+    assert_eq!(KitOutputs::of(&with_outputs(MAIN)), KitOutputs::Main);
+    assert_eq!(KitOutputs::of(&with_outputs(OWN)), KitOutputs::Own);
+    assert_eq!(KitOutputs::of(&with_outputs(SHARED)), KitOutputs::Mixed);
+    for start in [MAIN, OWN, SHARED] {
+        for own in [true, false] {
+            let params = with_outputs(start);
+            let host = RecordingHost::default();
+            let setter = ParamSetter::new(&host);
+            route_every_slot(&params, &setter, own);
+            let expected = if own { OWN } else { MAIN };
+            for (slot, output) in params.slots.iter().zip(expected) {
+                assert_eq!(slot.output.value(), output);
+            }
+            let moved = start
+                .iter()
+                .zip(expected)
+                .filter(|(a, b)| **a != *b)
+                .count();
+            assert_eq!(host.calls().len(), 3 * moved, "{start:?} own={own}");
+        }
+    }
+}
+
+#[test]
+fn routing_every_slot_leaves_a_loaded_kit_clean() {
+    let params = MxmModelDrumsParams::default();
+    mxm_preset::mark_loaded(&params, "Kit", mxm_preset::Origin::Factory);
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    route_every_slot(&params, &setter, true);
+    assert!(!mxm_preset::loaded(&params).is_modified());
+}
+
+#[test]
+fn an_unavailable_current_id_is_shown_but_never_offered() {
+    for id in [ModelId::OFF, ModelId::MEMBRANE_KICK, ModelId(200)] {
+        let options = model_options(id);
+        assert_eq!(options.len(), AVAILABLE_MODELS.len() + 1);
+        assert_eq!(options.last().unwrap(), &model_name(id));
+    }
+    assert_eq!(model_options(ModelId::RINGING_KICK), vec!["Ringing kick"]);
+}
+
+/// The display is the kick's own sound at the slot's controls: finite, normalised, and moved by
+/// what the controls move.
+#[test]
+fn the_sound_display_follows_the_controls() {
+    let reference = [0.0f32; CONTROLS];
+    let mut longer = reference;
+    longer[1] = 0.5;
+    let mut higher = reference;
+    higher[0] = 0.5;
+    let draw = |c: &[f32; CONTROLS]| render_sound_preview(c, 0);
+    let (a, b, c) = (draw(&reference), draw(&longer), draw(&higher));
+    for sample in a.low.iter().chain(&a.high) {
+        assert!(sample.is_finite() && (-1.0..=1.0).contains(sample));
+    }
+    assert_ne!(a.high, b.high, "Decay moved nothing");
+    assert_ne!(
+        a.high[..PREVIEW_ATTACK_BINS],
+        c.high[..PREVIEW_ATTACK_BINS],
+        "Tune moved nothing"
+    );
+    assert_ne!(
+        preview_signature(ModelId::RINGING_KICK, &reference),
+        preview_signature(ModelId::RINGING_KICK, &longer)
+    );
+}
+
+/// The readings are the model's: at zero the reference, at the ends the stated reaches.
+#[test]
+fn the_knobs_read_in_the_models_units() {
+    assert_eq!(control_reading(1, 0.0), "+0.0 st");
+    assert_eq!(control_reading(1, 1.0), "+24.0 st");
+    assert_eq!(control_reading(2, 0.0), "×1.00");
+    // An eighth, its tie rounded to even.
+    assert_eq!(control_reading(2, -1.0), "×0.12");
+    assert_eq!(control_reading(8, 1.0), "+12.0 dB");
+    assert_eq!(control_reading(8, -1.0), "Off");
+    assert_eq!(control_reading(5, -1.0), "×0.00");
+}
+
+fn measured_slot_frame(selected: bool) -> egui::Vec2 {
+    let ctx = egui::Context::default();
+    let mut size = egui::Vec2::ZERO;
+    let mut output = ctx.run_ui(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 120.0),
+            )),
+            ..Default::default()
+        },
+        |ui| {
+            size = slot_frame(&mxm_ui::LIGHT, selected)
+                .show(ui, |ui| {
+                    ui.allocate_exact_size(egui::vec2(240.0, 44.0), egui::Sense::hover());
+                })
+                .response
+                .rect
+                .size();
+        },
+    );
+    output.textures_delta.clear();
+    size
+}
+
+#[test]
+fn slot_selection_changes_paint_without_changing_geometry() {
+    assert_eq!(measured_slot_frame(false), measured_slot_frame(true));
+}
+
+use mxm_plugin_test::tree_checks;
+
+/// The Model selector's id is the same whichever slot its card was built for, so a search in it
+/// survives choosing another slot.
+#[test]
+fn the_model_selector_keeps_its_id_across_slots() {
+    let params = MxmModelDrumsParams::default();
+    let ctx = egui::Context::default();
+    let mut ids = Vec::new();
+    for slot in [0, SLOT_COUNT - 1] {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let tree = card(ui, 3, &params, slot);
+            mxm_ui::tree::show(ui, &mxm_ui::LIGHT, &tree, |ui, leaf, _| {
+                if matches!(leaf, Leaf::Model) {
+                    ids.push(ui.id());
+                }
+            });
+        });
+        output.textures_delta.clear();
+    }
+    assert_eq!(ids.len(), 2);
+    assert_eq!(ids[0], ids[1]);
+}
+
+/// Runs the layout tree's checks over `cards` with `slot` selected: each card's floor holds its
+/// content, the height its tree states is what it draws, and every leaf stays in its room.
+fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[usize]) {
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let floors: Vec<f32> = items_in(params, slot)
+        .iter()
+        .map(|item| item.card.floor)
+        .collect();
+    for &index in cards {
+        let mut selected = slot;
+        let mut entries = HashMap::new();
+        let mut live = Live {
+            params,
+            setter: &setter,
+            slot,
+            selected_slot: &mut selected,
+            entries: &mut entries,
+            peaks: [0.5; SLOT_COUNT],
+            text_editing: false,
+            tempo: Some(120.0),
+        };
+        tree_checks::card(
+            &|_| {},
+            state,
+            TITLES[index],
+            floors[index],
+            &|ui| card(ui, index, params, slot),
+            &mut |ui, leaf, rect| paint(ui, &mxm_ui::LIGHT, leaf, rect, &mut live),
+        );
+    }
+}
+
+/// Every card, in every state that changes what it holds: Init; every route present at full
+/// negative depth; all four on one knob; every LFO synced; the last slot selected; an unavailable
+/// model, whose cards stay and are disabled.
+#[test]
+fn every_card_passes_the_tree_checks_in_every_state() {
+    let every: Vec<usize> = (0..TITLES.len()).collect();
+    check_cards("init", &MxmModelDrumsParams::default(), 0, &every);
+
+    let revealed = MxmModelDrumsParams::default();
+    present_every_route(&revealed);
+    check_cards("every route present", &revealed, 0, &every);
+
+    let stacked = MxmModelDrumsParams::default();
+    for (r, source) in SOURCES.iter().take(ROUTES).enumerate() {
+        route(&stacked, 0, r, *source, RouteTarget::Control(1), -1.0);
+    }
+    check_cards("four routes on Tune", &stacked, 0, &[4]);
+
+    let synced = MxmModelDrumsParams::default();
+    for sync in [&synced.lfo1_sync, &synced.lfo2_sync, &synced.lfo3_sync] {
+        // SAFETY: exclusive test ownership.
+        unsafe { sync._internal_set_plain_value(true) };
+    }
+    check_cards("every LFO synced", &synced, 0, &[2]);
+
+    check_cards(
+        "slot 16 selected",
+        &MxmModelDrumsParams::default(),
+        SLOT_COUNT - 1,
+        &every,
+    );
+
+    let unavailable = MxmModelDrumsParams::default();
+    // SAFETY: exclusive test ownership.
+    unsafe { unavailable.slots[0].model._internal_set_plain_value(200) };
+    check_cards("an unavailable model", &unavailable, 0, &every);
+}
+
+/// Every page at the opening size, light and dark, for review:
+/// `MXM_PICTURES=after cargo test -p mxm-model-drums --lib tree_pictures -- --ignored`, written to
+/// `target/layout-tree/mxm-model-drums/<tag>/`.
+#[test]
+#[ignore = "renders through wgpu; run by hand"]
+fn tree_pictures() {
+    let tag = std::env::var("MXM_PICTURES").unwrap_or_else(|_| "after".to_owned());
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/layout-tree/mxm-model-drums")
+        .join(tag);
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let mut state = editor_state(&params);
+    let mut panel = drive(&params, &telemetry, &setter, &mut state);
+    tree_checks::pictures(
+        &|_| {},
+        egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
+        &dir,
+        &mut panel,
+    );
+}

@@ -1,0 +1,22 @@
+[package]
+name = "mxm-model-drums-dsp"
+description = "Framework-free DSP for mxm-model-drums: its drum models and the sixteen-slot engine"
+version.workspace = true
+edition.workspace = true
+# The collection's modulation standard and output router, both framework-free; no GUI or
+# plugin-framework types.
+rust-version = "1.87"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+mxm-modulation.workspace = true
+mxm-part-routing.workspace = true
+
+[dev-dependencies]
+mxm-audio-file.workspace = true
+# The kick's corpus fit (`examples/model_drums_kick_fit.rs`) reads research-only recordings and judges
+# each render with the listener; neither enters any shipped graph.
+mxm-audio-file-decode.workspace = true
+mxm-listening.workspace = true

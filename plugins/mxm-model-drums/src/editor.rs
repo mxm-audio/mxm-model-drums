@@ -1,0 +1,1772 @@
+//! The reflowing editor, after `mxm-drum-machine`'s (`docs/briefs/mxm-model-drums.md` §4–§10): the
+//! sixteen slots, the kit LFOs, and the selected slot's model, its controls under the model's own
+//! names with each control's routes beneath it, and its output.
+//!
+//! **The panel shows the model's names; the host its general ones** (the owner, 2026-09-30). A knob
+//! reads in the model's own units — semitones, decibels, times the reference — taken from the
+//! model's mapping itself (`ringing_kick::reading`), while the host and typed entry keep the
+//! parameter's general percentage.
+
+pub mod binding;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use egui::Ui;
+use mxm_model_drums_dsp::engine::{ModelId, ROUTES, RouteTarget};
+use mxm_model_drums_dsp::ringing_kick::{self, CONTROLS, Reading};
+use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
+use mxm_ui::control::{self, ParamView, Size, Steps, Wave, Wheel};
+use mxm_ui::space::{MIN_TARGET, SPACE_2, SPACE_3, SPACE_5};
+use mxm_ui::theme::Tokens;
+use mxm_ui::tree::{
+    self, Height, Kind, Node, group, leaf, pad, pad_all, row_gap, stack, stack_gap,
+};
+use nice_plug::context::gui::GuiContext;
+use nice_plug::prelude::*;
+use nice_plug_egui::{EguiEditorState, NiceEguiApp, create_egui_editor};
+
+use self::binding::{
+    Bound, ErasedParam, selector as bound_selector, set_together,
+    toggle_compact as bound_toggle_compact,
+};
+use crate::params::{
+    AVAILABLE_MODELS, MxmModelDrumsParams, RouteParams, SlotParams, SourceChoice, at, available,
+    slot_ids,
+};
+use crate::telemetry::Telemetry;
+
+pub use mxm_preset::PresetUi;
+
+/// The opening size: the quarter-4K budget, hugged. **Measured** by
+/// `the_opening_size_is_the_budget_hugged`, which fails with the size it should be.
+const REFERENCE: (u32, u32) = (1881, 1040);
+/// The smallest window this editor advertises: the widest card with the workspace's gutters, or
+/// the app bar at its last compact step. **Measured** by the paging and bar checks.
+const MINIMUM: (u32, u32) = (444, 320);
+
+/// How much of the minimum window a card gets, once the workspace gutters are spent.
+pub const MINIMUM_CARD_WIDTH: f32 = MINIMUM.0 as f32 - 2.0 * SPACE_5;
+/// The keyboard cursor's card for the app bar's Master, outside the paging keys.
+const MASTER_CARD: u64 = 64;
+/// The model button's minimum width in a slot row (the drum machine's: a name must read).
+const SLOT_MODEL_MIN: f32 = 140.0;
+/// The slot number's box, before the model button.
+const SLOT_NUMBER_WIDTH: f32 = 24.0;
+/// A slot row's frame margin, left and right.
+const SLOT_MARGIN: f32 = 2.0;
+/// The Model card's sound display is this tall and fills the card's width.
+const SOUND_HEIGHT: f32 = 72.0;
+/// The cards, in paging order (the brief's §6).
+const TITLES: [&str; 9] = [
+    "Slots 1–8",
+    "Slots 9–16",
+    "LFOs",
+    "Model",
+    "Strike",
+    "Waveforms",
+    "Noise",
+    "Envelopes & tone",
+    // The output stage ends the signal chain (design system §3.4), so it is the last card.
+    "Output",
+];
+const PREVIEW_BINS: usize = 96;
+const PREVIEW_SAMPLE_RATE: f64 = 48_000.0;
+const PREVIEW_SECONDS: f64 = 2.0;
+const PREVIEW_ATTACK_SECONDS: f64 = 0.080;
+const PREVIEW_ATTACK_BINS: usize = 64;
+/// The velocity the sound display strikes at: a firm hit, below the hardest, as the drum
+/// machine's.
+const PREVIEW_VELOCITY: f64 = 0.82;
+/// Sound displays kept for reuse across frames and windows.
+const PREVIEW_CACHE: usize = 8;
+
+const OUTPUT_OPTIONS: [&str; 17] = [
+    "L+R", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+];
+const CHOKE_GROUP_OPTIONS: [&str; 17] = [
+    "Off", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16",
+];
+/// The kit-wide output row's cells, in [`KitOutputs`] order.
+const KIT_OUTPUT_OPTIONS: [&str; 2] = ["L+R", "Own outputs"];
+/// The keyboard cursor's name for the kit-wide output row. Not a parameter id: the row writes the
+/// sixteen `output_*` settings and stores nothing of its own.
+const KIT_OUTPUTS_ID: &str = "outputs_all";
+const MIDI_CHANNEL_OPTIONS: [&str; 17] = [
+    "Kit", "Ch 1", "Ch 2", "Ch 3", "Ch 4", "Ch 5", "Ch 6", "Ch 7", "Ch 8", "Ch 9", "Ch 10",
+    "Ch 11", "Ch 12", "Ch 13", "Ch 14", "Ch 15", "Ch 16",
+];
+/// The Model selector's painted label.
+const MODEL_LABEL: &str = "Model";
+/// The kit-wide output row's painted label.
+const KIT_OUTPUTS_LABEL: &str = "All slots";
+
+/// One of the Ringing kick's controls on the panel: its number, its name and what it does, in the
+/// player's words (the brief's Appendix A).
+struct KickControl {
+    name: &'static str,
+    help: &'static str,
+}
+
+/// The Ringing kick's sixteen controls, by number from 1.
+const KICK: [KickControl; 16] = [
+    KickControl {
+        name: "Tune",
+        help: "Tunes the whole drum, every ring with it, as a head's tension does.",
+    },
+    KickControl {
+        name: "Decay",
+        help: "Shortens or lengthens the whole ring.",
+    },
+    KickControl {
+        name: "Tone",
+        help: "Darkens or brightens the drum.",
+    },
+    KickControl {
+        name: "Attack",
+        help: "How hard the beater lands: a faster rise and a louder contact.",
+    },
+    KickControl {
+        name: "Velocity",
+        help: "How far a soft hit moves from a hard one: lower, darker, less beater. At the bottom only the level follows velocity.",
+    },
+    KickControl {
+        name: "Pitch drop",
+        help: "How far the pitch falls when the drum is struck.",
+    },
+    KickControl {
+        name: "Pitch decay",
+        help: "How quickly the falling pitch settles.",
+    },
+    KickControl {
+        name: "Body",
+        help: "The drum's main tone.",
+    },
+    KickControl {
+        name: "Body decay",
+        help: "How long the main tone rings.",
+    },
+    KickControl {
+        name: "Skin",
+        help: "The second skin: the short tones of the strike.",
+    },
+    KickControl {
+        name: "Skin decay",
+        help: "How long the second skin rings.",
+    },
+    KickControl {
+        name: "Ring",
+        help: "The long ring under the drum.",
+    },
+    KickControl {
+        name: "Ring decay",
+        help: "How long the long ring lasts.",
+    },
+    KickControl {
+        name: "Click",
+        help: "The beater's tick.",
+    },
+    KickControl {
+        name: "Noise",
+        help: "The ringing noise over the drum.",
+    },
+    KickControl {
+        name: "Noise decay",
+        help: "How long the ringing noise lasts.",
+    },
+];
+
+/// The shaping cards' knobs, by control number, in rows.
+const STRIKE: &[&[usize]] = &[&[1, 4, 14], &[6, 7, 5]];
+const WAVEFORMS: &[&[usize]] = &[&[8, 10, 12], &[9, 11, 13]];
+const NOISE: &[&[usize]] = &[&[15, 16]];
+const ENVELOPES_TONE: &[&[usize]] = &[&[2, 3]];
+
+/// The sources a route can take, without Off, in the parameter's order.
+const SOURCES: [SourceChoice; 7] = [
+    SourceChoice::Lfo1,
+    SourceChoice::Lfo2,
+    SourceChoice::Lfo3,
+    SourceChoice::Wheel,
+    SourceChoice::Pressure,
+    SourceChoice::Velocity,
+    SourceChoice::Random,
+];
+
+pub type MxmModelDrumsEditor = nice_plug_egui::EguiEditor<MxmModelDrumsApp>;
+
+pub fn create(
+    params: Arc<MxmModelDrumsParams>,
+    telemetry: Arc<Telemetry>,
+) -> Option<MxmModelDrumsEditor> {
+    let state = EguiEditorState::from_size(
+        nice_plug::editor::dpi::LogicalSize::new(REFERENCE.0, REFERENCE.1),
+        1.0,
+    );
+    create_egui_editor(
+        state,
+        nice_plug_egui::RepaintNotifier::new(),
+        nice_plug_egui::EguiNiceSettings {
+            title: crate::NAME.to_owned(),
+            resize_hint: ResizeHint {
+                size_constraints: nice_plug::editor::SizeConstraints::min_logical_size(
+                    nice_plug::editor::dpi::LogicalSize::new(MINIMUM.0 as f32, MINIMUM.1 as f32),
+                ),
+                ..ResizeHint::RESIZABLE
+            },
+            ..Default::default()
+        },
+        MxmModelDrumsApp::new(params, telemetry),
+    )
+}
+
+pub struct MxmModelDrumsApp {
+    params: Arc<MxmModelDrumsParams>,
+    telemetry: Arc<Telemetry>,
+    gui_context: Option<GuiContext>,
+    selected_slot: usize,
+    text_entry: HashMap<&'static str, Option<String>>,
+    presets: PresetUi,
+    nav: mxm_ui::navigation::State,
+}
+
+impl MxmModelDrumsApp {
+    fn new(params: Arc<MxmModelDrumsParams>, telemetry: Arc<Telemetry>) -> Self {
+        let presets = PresetUi::new(params.as_ref());
+        Self {
+            params,
+            telemetry,
+            gui_context: None,
+            selected_slot: 0,
+            text_entry: HashMap::new(),
+            presets,
+            nav: mxm_ui::navigation::State::default(),
+        }
+    }
+}
+
+impl NiceEguiApp for MxmModelDrumsApp {
+    fn build(
+        &mut self,
+        egui_ctx: egui::Context,
+        nice_gui_ctx: GuiContext,
+        _frame: &mut nice_plug_egui::Frame,
+    ) -> Result<(), nice_plug_egui::baseview::HandlerError> {
+        mxm_ui::theme::apply(&egui_ctx);
+        mxm_ui::typography::apply(&egui_ctx);
+        egui_ctx.set_theme(mxm_ui::theme::preference());
+        self.gui_context = Some(nice_gui_ctx);
+        Ok(())
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut nice_plug_egui::Frame) {
+        let Some(context) = self.gui_context.clone() else {
+            return;
+        };
+        panel(
+            ui,
+            &self.params,
+            &self.telemetry,
+            &context.param_setter(),
+            &mut self.selected_slot,
+            &mut self.text_entry,
+            &mut self.presets,
+            &mut self.nav,
+        );
+    }
+
+    fn editor_closed(&mut self) {
+        self.gui_context = None;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn panel(
+    ui: &mut Ui,
+    params: &MxmModelDrumsParams,
+    telemetry: &Telemetry,
+    setter: &ParamSetter<'_>,
+    selected_slot: &mut usize,
+    text_entry: &mut HashMap<&'static str, Option<String>>,
+    presets: &mut PresetUi,
+    nav: &mut mxm_ui::navigation::State,
+) {
+    let tokens = tokens_for(ui);
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(50));
+
+    if let Some(request) = telemetry.take_view_request()
+        && let Some(category) = mxm_ui::paging::Category::from_request(request)
+    {
+        mxm_ui::paging::editor::request_category(ui.ctx(), category);
+    }
+    if let Some(theme) = telemetry.take_theme_request()
+        && let Some(preference) = mxm_ui::theme::from_index(theme)
+    {
+        ui.ctx().set_theme(preference);
+    }
+    if let Some(open) = telemetry.take_browser_request() {
+        presets.set_browser_open(open);
+    }
+
+    let busy = presets.holds_the_keyboard() || text_entry.values().any(Option::is_some);
+    mxm_ui::paging::editor::hold(ui.ctx(), busy);
+    mxm_ui::navigation::paged_with_bar(ui.ctx(), nav, busy, &[MASTER_CARD]);
+
+    mxm_ui::AppBar::new(crate::NAME).show_with(
+        ui,
+        &tokens,
+        |ui| mxm_preset::ui::preset_row(ui, &tokens, params, setter, presets),
+        |ui| {
+            if mxm_ui::shell::level_meter(ui, &tokens, telemetry.take_peak(), telemetry.clipped()) {
+                telemetry.clear_clip();
+            }
+            // The whole kit's output control sits beside its meter (design system §3.1 slot 6).
+            mxm_ui::navigation::bar_card(ui, MASTER_CARD, |ui| {
+                ui.scope(|ui| {
+                    Bound::new(
+                        "master",
+                        &params.master,
+                        "Overall volume of the whole kit, on every output.",
+                    )
+                    .slider_inline(ui, &tokens, setter, text_entry, 96.0);
+                })
+                .response
+                .rect
+            });
+            mxm_ui::shell::zoom_control(ui);
+            mxm_ui::shell::editor_theme_control(ui);
+        },
+    );
+    mxm_preset::ui::overlays(ui, &tokens, params, setter, presets);
+
+    let slot_peaks = telemetry.take_slot_peaks();
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::new()
+                .fill(tokens.canvas)
+                .inner_margin(egui::Margin::same(SPACE_5 as i8)),
+        )
+        .show(ui, |ui| {
+            cards(
+                ui,
+                &tokens,
+                params,
+                setter,
+                selected_slot,
+                text_entry,
+                slot_peaks,
+                telemetry.tempo.get(),
+            );
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cards(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    params: &MxmModelDrumsParams,
+    setter: &ParamSetter<'_>,
+    selected_slot: &mut usize,
+    text_entry: &mut HashMap<&'static str, Option<String>>,
+    slot_peaks: [f32; SLOT_COUNT],
+    tempo: Option<f64>,
+) {
+    // Every card is built around the slot selected when the frame began; a click on another slot
+    // lands on the next frame, which rebuilds every tree around it.
+    let slot = *selected_slot;
+    let items = page_items(ui, params, slot);
+    let text_editing = text_entry.values().any(Option::is_some);
+    let mut live = Live {
+        params,
+        setter,
+        slot,
+        selected_slot,
+        entries: text_entry,
+        peaks: slot_peaks,
+        text_editing,
+        tempo,
+    };
+    mxm_ui::paging::editor::show(
+        ui,
+        tokens,
+        &items,
+        &[&[mxm_ui::paging::Key(0), mxm_ui::paging::Key(1)]],
+        text_editing,
+        &mut |ui, index| card(ui, index, params, slot),
+        &mut |ui, _, leaf, rect| paint(ui, tokens, leaf, rect, &mut live),
+    );
+}
+
+/// Every paging item, each floor computed from its card's tree for the slot being edited, and each
+/// card exactly as wide as that floor (`plans/plan-editor-standard.md` A1).
+pub fn page_items(
+    ui: &Ui,
+    params: &MxmModelDrumsParams,
+    selected_slot: usize,
+) -> Vec<mxm_ui::paging::Item<'static>> {
+    use mxm_ui::flow::Card;
+    use mxm_ui::paging::{Category, Item, Key};
+    const CATEGORIES: [Category; 9] = [
+        Category::Performance,
+        Category::Performance,
+        Category::Modulators,
+        Category::Generators,
+        Category::Generators,
+        Category::Generators,
+        Category::Generators,
+        Category::Tone,
+        Category::Tone,
+    ];
+    const KINDS: [&str; 9] = [
+        "Slots", "Slots", "LFO", "Model", "Shape", "Shape", "Shape", "Shape", "Output",
+    ];
+    TITLES
+        .iter()
+        .enumerate()
+        .map(|(index, title)| {
+            let content =
+                mxm_ui::tree::card_floor(ui, title, &card(ui, index, params, selected_slot));
+            Item {
+                key: Key(index as u64),
+                card: Card::new(title, content).capped(content),
+                category: CATEGORIES[index],
+                kind: KINDS[index],
+            }
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The cards, as trees (plans/plan-layout-tree.md): each described once — `card` — and that one
+// description is both measured and drawn, leaf by leaf, through the bindings (`paint`).
+// ---------------------------------------------------------------------------------------------
+
+/// One of the selected slot's knobs: a model control by number, or the output stage's.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+enum Axis {
+    Control(usize),
+    Level,
+    Pan,
+}
+
+impl Axis {
+    /// What its route rows carry.
+    fn target(self) -> RouteTarget {
+        match self {
+            Self::Control(k) => RouteTarget::Control(k as u8),
+            Self::Level => RouteTarget::Level,
+            Self::Pan => RouteTarget::Pan,
+        }
+    }
+
+    /// What the panel calls it: the model's name for a control.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Control(k) => KICK[k - 1].name,
+            Self::Level => "Level",
+            Self::Pan => "Pan",
+        }
+    }
+
+    /// The parameter, as its knob draws it.
+    fn bound(self, params: &MxmModelDrumsParams, slot: usize) -> Bound<'_> {
+        let p = &params.slots[slot];
+        let ids = slot_ids(slot);
+        match self {
+            Self::Control(k) => Bound::new(
+                ids[at::control(k)],
+                p.controls.all()[k - 1],
+                KICK[k - 1].help,
+            )
+            .labelled(KICK[k - 1].name)
+            .bipolar(),
+            Self::Level => Bound::new(ids[at::LEVEL], &p.level, "Volume of the selected slot."),
+            Self::Pan => Bound::new(
+                ids[at::PAN],
+                &p.pan,
+                "Stereo position; a slot on an output of its own ignores it.",
+            )
+            .bipolar(),
+        }
+    }
+
+    /// The widest reading its knob can show.
+    fn widest(self, params: &MxmModelDrumsParams, slot: usize) -> String {
+        match self {
+            Self::Control(k) => {
+                control::widest_value(|n| control_reading(k, (2.0 * n - 1.0) as f32))
+            }
+            Self::Level | Self::Pan => {
+                let bound = self.bound(params, slot);
+                control::widest_value(|n| bound.param.format(n as f32))
+            }
+        }
+    }
+}
+
+/// A control's reading in the model's own unit.
+fn control_reading(k: usize, c: f32) -> String {
+    match ringing_kick::reading(k, c) {
+        Reading::Semitones(st) => format!("{} st", mxm_modulation_params::signed(st as f32, 1)),
+        Reading::Times(x) => format!("×{x:.2}"),
+        Reading::Decibels(db) if db == f64::NEG_INFINITY => "Off".to_owned(),
+        Reading::Decibels(db) => format!("{} dB", mxm_modulation_params::signed(db as f32, 1)),
+        Reading::Unused => "—".to_owned(),
+    }
+}
+
+/// What a leaf draws. Hashed by what it names — a slot, an LFO, an axis of a slot — which keeps its
+/// widget ids stable when a route appears above it.
+#[derive(Clone, Debug, Hash)]
+enum Leaf {
+    /// One slot's inventory row.
+    Slot(usize),
+    /// A kit LFO's rate knob, its Sync switch and its shapes.
+    Rate(usize),
+    Sync(usize),
+    Shape(usize),
+    /// The selected slot's model selector. It names no slot, so a search in it survives choosing
+    /// another slot.
+    Model,
+    /// The selected slot's sound, drawn from its own DSP.
+    Sound(usize),
+    /// An axis's knob and its routes, by slot.
+    Knob(usize, Axis),
+    Routes(usize, Axis),
+    Output(usize),
+    KitOutputs,
+    ChokeGroup(usize),
+    MidiChannel(usize),
+}
+
+/// Card `index`'s body, as a tree, for the slot being edited.
+fn card(ui: &Ui, index: usize, params: &MxmModelDrumsParams, slot: usize) -> Node<Leaf> {
+    // A slot whose model this build does not play keeps the kick's cards, disabled: a card's
+    // identity never depends on the slot.
+    let enabled = params.slots[slot].model_id().is_available();
+    match index {
+        // Eight inventory rows share one card, with no gap between them.
+        0 | 1 => stack_gap(
+            0.0,
+            (index * 8..index * 8 + 8)
+                .map(|row| {
+                    leaf(
+                        Leaf::Slot(row),
+                        Kind::Custom {
+                            min_width: slot_row_min_width(ui),
+                            height: Height::Fixed(MIN_TARGET),
+                            fills: true,
+                        },
+                    )
+                })
+                .collect(),
+        ),
+        2 => stack(
+            (0..3)
+                .map(|index| {
+                    let lfo = group(vec![lfo_row(ui, params, index)]);
+                    if index == 0 { lfo } else { pad(SPACE_3, lfo) }
+                })
+                .collect(),
+        ),
+        3 => {
+            let model = params.slots[slot].model_id();
+            stack(vec![
+                leaf(
+                    Leaf::Model,
+                    Kind::Selector {
+                        label: MODEL_LABEL.to_owned(),
+                        options: model_options(model),
+                        caption: false,
+                        width: None,
+                    },
+                ),
+                pad(
+                    SPACE_3,
+                    leaf(
+                        Leaf::Sound(slot),
+                        Kind::Custom {
+                            min_width: 0.0,
+                            height: Height::Fixed(SOUND_HEIGHT),
+                            fills: true,
+                        },
+                    ),
+                ),
+            ])
+        }
+        4 => shaping(ui, params, slot, enabled, STRIKE),
+        5 => shaping(ui, params, slot, enabled, WAVEFORMS),
+        6 => shaping(ui, params, slot, enabled, NOISE),
+        7 => shaping(ui, params, slot, enabled, ENVELOPES_TONE),
+        // The selected slot's output stage, then the one kit-wide row that routes every slot.
+        _ => {
+            let p = &params.slots[slot];
+            stack(vec![
+                knob_row(ui, params, slot, true, &[Axis::Level, Axis::Pan]),
+                pad(SPACE_3, routes_leaf(ui, params, slot, Axis::Level, true)),
+                routes_leaf(ui, params, slot, Axis::Pan, true),
+                pad(
+                    SPACE_3,
+                    selector_leaf(Leaf::Output(slot), &p.output, &OUTPUT_OPTIONS),
+                ),
+                leaf(
+                    Leaf::KitOutputs,
+                    Kind::Segmented {
+                        label: KIT_OUTPUTS_LABEL.to_owned(),
+                        options: KIT_OUTPUT_OPTIONS.map(str::to_owned).to_vec(),
+                        beside: None,
+                    },
+                ),
+                selector_leaf(Leaf::ChokeGroup(slot), &p.choke_group, &CHOKE_GROUP_OPTIONS),
+                selector_leaf(
+                    Leaf::MidiChannel(slot),
+                    &p.midi_channel,
+                    &MIDI_CHANNEL_OPTIONS,
+                ),
+            ])
+        }
+    }
+}
+
+/// A shaping card: rows of the model's knobs, then — `SPACE_3` below them — each knob's routes, in
+/// the order its knob reads.
+fn shaping(
+    ui: &Ui,
+    params: &MxmModelDrumsParams,
+    slot: usize,
+    enabled: bool,
+    rows: &[&[usize]],
+) -> Node<Leaf> {
+    let axes: Vec<Vec<Axis>> = rows
+        .iter()
+        .map(|row| row.iter().map(|&k| Axis::Control(k)).collect())
+        .collect();
+    let mut body: Vec<Node<Leaf>> = axes
+        .iter()
+        .map(|row| knob_row(ui, params, slot, enabled, row))
+        .collect();
+    for (n, axis) in axes.iter().flatten().enumerate() {
+        let routes = routes_leaf(ui, params, slot, *axis, enabled);
+        body.push(if n == 0 { pad(SPACE_3, routes) } else { routes });
+    }
+    stack(body)
+}
+
+/// The collection's knob row (`mxm_ui::tree::knob_row`).
+fn knob_row(
+    ui: &Ui,
+    params: &MxmModelDrumsParams,
+    slot: usize,
+    enabled: bool,
+    axes: &[Axis],
+) -> Node<Leaf> {
+    mxm_ui::tree::knob_row(
+        ui,
+        axes.iter()
+            .map(|axis| {
+                let knob = leaf(
+                    Leaf::Knob(slot, *axis),
+                    Kind::Knob {
+                        name: axis.name().to_owned(),
+                        widest: axis.widest(params, slot),
+                        size: Size::Standard,
+                        column: 0.0,
+                    },
+                );
+                let knob = if enabled { knob } else { tree::disabled(knob) };
+                (Size::Standard, knob)
+            })
+            .collect(),
+    )
+}
+
+/// An axis's routes. A composite with a rule of its own — its floor is every source a row could
+/// show — so it states its size and fills the card's width.
+fn routes_leaf(
+    ui: &Ui,
+    params: &MxmModelDrumsParams,
+    slot: usize,
+    axis: Axis,
+    enabled: bool,
+) -> Node<Leaf> {
+    let size = stack_size(ui, axis.name(), &params.slots[slot], axis.target());
+    let stack = leaf(
+        Leaf::Routes(slot, axis),
+        Kind::Custom {
+            min_width: size.x,
+            height: Height::Fixed(size.y),
+            fills: true,
+        },
+    );
+    if enabled {
+        stack
+    } else {
+        tree::disabled(stack)
+    }
+}
+
+/// One of the Output card's caret selectors, labelled by its parameter.
+fn selector_leaf(key: Leaf, param: &dyn ErasedParam, options: &[&str]) -> Node<Leaf> {
+    leaf(
+        key,
+        Kind::Selector {
+            label: param.name().to_owned(),
+            options: options.iter().map(|option| (*option).to_owned()).collect(),
+            caption: false,
+            width: None,
+        },
+    )
+}
+
+/// One LFO, as the drum machine's: the knob carries its number, Sync and the shapes stacked beside
+/// it.
+fn lfo_row(ui: &Ui, params: &MxmModelDrumsParams, index: usize) -> Node<Leaf> {
+    let lfo = lfo(params, index);
+    row_gap(
+        ui.spacing().item_spacing.x,
+        vec![
+            leaf(
+                Leaf::Rate(index),
+                Kind::Knob {
+                    name: lfo.label.to_owned(),
+                    widest: binding::synced_widest(lfo.rate, crate::params::LFO_SYNC.span),
+                    size: Size::Standard,
+                    column: mxm_ui::control::KNOB_COLUMN_MIN,
+                },
+            ),
+            pad_all(
+                0.0,
+                SPACE_3,
+                0.0,
+                stack_gap(
+                    SPACE_2,
+                    vec![
+                        pad(
+                            mxm_ui::control::name_box_height(ui),
+                            leaf(Leaf::Sync(index), Kind::SyncToggle),
+                        ),
+                        leaf(
+                            Leaf::Shape(index),
+                            Kind::Waves {
+                                label: None,
+                                count: LFO_SHAPES.len(),
+                                marks: Vec::new(),
+                                beside: None,
+                            },
+                        ),
+                    ],
+                ),
+            ),
+        ],
+    )
+}
+
+/// Everything a leaf draws with.
+struct Live<'a, 'b> {
+    params: &'a MxmModelDrumsParams,
+    setter: &'a ParamSetter<'b>,
+    /// The slot every card was built around this frame.
+    slot: usize,
+    selected_slot: &'a mut usize,
+    entries: &'a mut HashMap<&'static str, Option<String>>,
+    peaks: [f32; SLOT_COUNT],
+    /// A value is being typed somewhere, so the slot rows hold still.
+    text_editing: bool,
+    /// The host tempo in force: a synced rate reads its division with one and its hertz without.
+    tempo: Option<f64>,
+}
+
+/// Draws one leaf, in the `Ui` the tree bounded to `rect`.
+fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut Live<'_, '_>) {
+    let params = live.params;
+    let setter = live.setter;
+    match *leaf {
+        Leaf::Slot(index) => slot_row(
+            ui,
+            tokens,
+            params,
+            index,
+            live.selected_slot,
+            live.peaks[index],
+            setter,
+            live.text_editing,
+        ),
+        Leaf::Rate(index) => {
+            let lfo = lfo(params, index);
+            let ladder = crate::params::LFO_SYNC;
+            let reading = lfo
+                .sync
+                .value()
+                .then(|| {
+                    ladder.shown(
+                        lfo.rate.unmodulated_normalized_value(),
+                        live.tempo,
+                        f64::from(lfo.rate.preview_plain(0.0)),
+                        f64::from(lfo.rate.preview_plain(1.0)),
+                    )
+                })
+                .flatten()
+                .map(mxm_tempo::Division::label);
+            let rate = Bound::new(
+                lfo.rate_id,
+                lfo.rate,
+                "How fast this LFO runs; with Sync on, a note length.",
+            )
+            .labelled(lfo.label);
+            if let Some(reading) = reading {
+                rate.knob_with_reading(
+                    ui,
+                    tokens,
+                    setter,
+                    Size::Standard,
+                    rect.width(),
+                    live.entries,
+                    reading,
+                );
+            } else {
+                rate.knob(
+                    ui,
+                    tokens,
+                    setter,
+                    Size::Standard,
+                    rect.width(),
+                    live.entries,
+                );
+            }
+        }
+        Leaf::Sync(index) => {
+            let lfo = lfo(params, index);
+            binding::sync_picture(ui, tokens, lfo.sync_id, lfo.sync, setter);
+        }
+        Leaf::Shape(index) => {
+            let lfo = lfo(params, index);
+            binding::segmented_waves_unlabelled(
+                ui,
+                tokens,
+                lfo.shape_id,
+                lfo.shape,
+                &LFO_SHAPES,
+                &LFO_DETAILS,
+                setter,
+            );
+        }
+        Leaf::Model => model_selector(ui, tokens, live.slot, &params.slots[live.slot], setter),
+        Leaf::Sound(slot) => sound_display(ui, tokens, &params.slots[slot]),
+        Leaf::Knob(slot, axis) => {
+            let bound = axis.bound(params, slot);
+            match axis {
+                Axis::Control(k) => {
+                    let value = params.slots[slot].controls.all()[k - 1].value();
+                    bound.knob_with_reading(
+                        ui,
+                        tokens,
+                        setter,
+                        Size::Standard,
+                        rect.width(),
+                        live.entries,
+                        &control_reading(k, value),
+                    );
+                }
+                Axis::Level | Axis::Pan => bound.knob(
+                    ui,
+                    tokens,
+                    setter,
+                    Size::Standard,
+                    rect.width(),
+                    live.entries,
+                ),
+            }
+        }
+        Leaf::Routes(slot, axis) => route_stack(
+            ui,
+            tokens,
+            &params.slots[slot],
+            slot,
+            axis,
+            setter,
+            live.entries,
+        ),
+        Leaf::Output(slot) => bound_selector(
+            ui,
+            tokens,
+            slot_ids(slot)[at::OUTPUT],
+            &params.slots[slot].output,
+            &OUTPUT_OPTIONS,
+            None,
+            "Where this slot plays: the main stereo output, or an output of its own.",
+            setter,
+        ),
+        Leaf::KitOutputs => kit_outputs_row(ui, tokens, params, setter),
+        Leaf::ChokeGroup(slot) => bound_selector(
+            ui,
+            tokens,
+            slot_ids(slot)[at::CHOKE_GROUP],
+            &params.slots[slot].choke_group,
+            &CHOKE_GROUP_OPTIONS,
+            None,
+            "Slots sharing a group cut each other: an open and a closed sound, or a long and a short one.",
+            setter,
+        ),
+        Leaf::MidiChannel(slot) => bound_selector(
+            ui,
+            tokens,
+            slot_ids(slot)[at::MIDI_CHANNEL],
+            &params.slots[slot].midi_channel,
+            &MIDI_CHANNEL_OPTIONS,
+            None,
+            "Use the kit note, or claim a MIDI channel and play this slot by note, around note 60.",
+            setter,
+        ),
+    }
+}
+
+/// What a slot row occupies at its narrowest: the frame's margins, the number's box, the model
+/// button at its own minimum, Mute and Solo, and the spacing between the four.
+fn slot_row_min_width(ui: &Ui) -> f32 {
+    2.0 * SLOT_MARGIN
+        + SLOT_NUMBER_WIDTH
+        + SLOT_MODEL_MIN
+        + 2.0 * mxm_ui::control::toggle_compact_size().x
+        + 3.0 * ui.spacing().item_spacing.x
+}
+
+/// One slot's inventory row, as the drum machine's: its number, its model — a button that selects
+/// the slot for editing and never fires a note — and its Mute and Solo; the activity bar and the
+/// selection painted over it.
+#[allow(clippy::too_many_arguments)]
+fn slot_row(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    params: &MxmModelDrumsParams,
+    index: usize,
+    selected_slot: &mut usize,
+    peak: f32,
+    setter: &ParamSetter<'_>,
+    text_editing: bool,
+) {
+    let name = model_name(params.slots[index].model_id());
+    let selected = *selected_slot == index;
+    let ids = slot_ids(index);
+    let row = slot_frame(tokens, selected).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            let slot = &params.slots[index];
+            ui.add_sized(
+                egui::vec2(SLOT_NUMBER_WIDTH, MIN_TARGET),
+                egui::Label::new(egui::RichText::new(format!("{:02}", index + 1)).monospace()),
+            );
+            let controls =
+                2.0 * (mxm_ui::control::toggle_compact_size().x + ui.spacing().item_spacing.x);
+            let width = (ui.available_width() - controls).max(SLOT_MODEL_MIN);
+            let response = ui.add_enabled_ui(!text_editing, |ui| {
+                ui.add_sized(
+                    egui::vec2(width, MIN_TARGET),
+                    // Truncated, so the rows stay a column.
+                    egui::Button::new(name).selected(selected).truncate(),
+                )
+            });
+            if response.inner.clicked() {
+                *selected_slot = index;
+            }
+            let model_rect = response.inner.rect;
+            let solo_clicked = ui
+                .add_enabled_ui(!text_editing, |ui| {
+                    bound_toggle_compact(
+                        ui,
+                        tokens,
+                        ids[at::MUTE],
+                        "M",
+                        &slot.mute,
+                        "Silence this slot without cutting off its ring.",
+                        setter,
+                    );
+                    bound_toggle_compact(
+                        ui,
+                        tokens,
+                        ids[at::SOLO],
+                        "S",
+                        &slot.solo,
+                        "Hear this slot on its own and select it for editing.",
+                        setter,
+                    )
+                })
+                .inner;
+            if solo_clicked {
+                *selected_slot = index;
+            }
+            model_rect
+        })
+        .inner
+    });
+    activity_bar(ui, tokens, row.inner, peak);
+    if selected {
+        // Painted inward and after the activity bar: adjacent rows leave no room for a centred
+        // stroke, and the activity line must not cover it.
+        ui.painter().rect_stroke(
+            row.response.rect,
+            4.0,
+            egui::Stroke::new(2.0, tokens.accent),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().rect_filled(
+            egui::Rect::from_min_max(
+                row.response.rect.min,
+                egui::pos2(row.response.rect.left() + 4.0, row.response.rect.bottom()),
+            ),
+            2.0,
+            tokens.accent,
+        );
+    }
+}
+
+fn slot_frame(tokens: &Tokens, selected: bool) -> egui::Frame {
+    // Selection must not resize the model button: the frame owns only fill and fixed margin.
+    egui::Frame::new()
+        .fill(if selected {
+            tokens.selection
+        } else {
+            egui::Color32::TRANSPARENT
+        })
+        .stroke(egui::Stroke::NONE)
+        .corner_radius(4.0)
+        .inner_margin(egui::Margin::symmetric(SLOT_MARGIN as i8, 0))
+}
+
+fn activity_bar(ui: &mut Ui, tokens: &Tokens, button: egui::Rect, peak: f32) {
+    let rect = egui::Rect::from_min_max(
+        egui::pos2(button.left() + 3.0, button.bottom() - 4.0),
+        egui::pos2(button.right() - 3.0, button.bottom() - 2.0),
+    );
+    ui.painter().rect_filled(rect, 1.0, tokens.surface_2);
+    let fraction = if peak.is_finite() {
+        peak.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ui.painter().rect_filled(
+        egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * fraction, rect.height())),
+        1.0,
+        tokens.accent,
+    );
+}
+
+/// What each LFO shape does, in [`LFO_SHAPES`]' order.
+const LFO_DETAILS: [&str; 6] = [
+    "A smooth wobble.",
+    "Rises and falls in straight lines.",
+    "Rises, then snaps back down.",
+    "Falls, then snaps back up.",
+    "Jumps between two values, like a trill.",
+    "A new random value on every cycle.",
+];
+/// The kit LFOs' six shapes, drawn rather than named (design system §7.3).
+const LFO_SHAPES: [(Wave, &str); 6] = [
+    (Wave::Sine, "Sine"),
+    (Wave::Triangle, "Triangle"),
+    (Wave::RampUp, "Ramp up"),
+    (Wave::RampDown, "Ramp down"),
+    (Wave::Square, "Square"),
+    (Wave::Random, "Sample & hold"),
+];
+
+/// One kit LFO's parameters and the name its rate knob paints.
+struct Lfo<'a> {
+    label: &'static str,
+    rate_id: &'static str,
+    shape_id: &'static str,
+    sync_id: &'static str,
+    rate: &'a FloatParam,
+    shape: &'a dyn ErasedParam,
+    sync: &'a BoolParam,
+}
+
+/// LFO `index`, from zero. The knob carries the LFO's number; the card already says *LFOs*.
+fn lfo(params: &MxmModelDrumsParams, index: usize) -> Lfo<'_> {
+    match index {
+        0 => Lfo {
+            label: "Rate 1",
+            rate_id: "lfo1_rate",
+            shape_id: "lfo1_shape",
+            sync_id: "lfo1_sync",
+            rate: &params.lfo1_rate,
+            shape: &params.lfo1_shape,
+            sync: &params.lfo1_sync,
+        },
+        1 => Lfo {
+            label: "Rate 2",
+            rate_id: "lfo2_rate",
+            shape_id: "lfo2_shape",
+            sync_id: "lfo2_sync",
+            rate: &params.lfo2_rate,
+            shape: &params.lfo2_shape,
+            sync: &params.lfo2_sync,
+        },
+        _ => Lfo {
+            label: "Rate 3",
+            rate_id: "lfo3_rate",
+            shape_id: "lfo3_shape",
+            sync_id: "lfo3_sync",
+            rate: &params.lfo3_rate,
+            shape: &params.lfo3_shape,
+            sync: &params.lfo3_sync,
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Routes: four slots a drum (the brief), shown as rows under the knob each moves. The rows are
+// derived from parameter values alone, so a preset decides the panel. The collection's route
+// stack (`mxm_modulation_params::ui`) draws one fixed pair per source; a route here is a slot that
+// any source and target can take, so this draws the same rows over its own parameters.
+// ---------------------------------------------------------------------------------------------
+
+/// What a route's source is called on the panel.
+fn source_name(source: SourceChoice) -> &'static str {
+    match source {
+        SourceChoice::Off => "Off",
+        SourceChoice::Lfo1 => "LFO 1",
+        SourceChoice::Lfo2 => "LFO 2",
+        SourceChoice::Lfo3 => "LFO 3",
+        SourceChoice::Wheel => "Wheel",
+        SourceChoice::Pressure => "Pressure",
+        SourceChoice::Velocity => "Velocity",
+        SourceChoice::Random => "Random",
+    }
+}
+
+fn target_of(route: &RouteParams) -> RouteTarget {
+    RouteTarget::from_index(route.target.value().max(0) as usize)
+}
+
+/// The route slots, 0-based, that move `target`: aimed at it with a source on.
+fn routes_on(p: &SlotParams, target: RouteTarget) -> Vec<usize> {
+    let all = p.routes.all();
+    (0..ROUTES)
+        .filter(|&r| all[r].source.value() != SourceChoice::Off && target_of(all[r]) == target)
+        .collect()
+}
+
+/// The route slot adding a source to `target` takes: a free one already aimed at it first (a
+/// source removed from this knob, so adding one back keeps its depth), else the first free one. A
+/// slot is free when its source or its target is Off.
+fn free_route(p: &SlotParams, target: RouteTarget) -> Option<usize> {
+    let all = p.routes.all();
+    let free = |r: usize| {
+        all[r].source.value() == SourceChoice::Off || target_of(all[r]) == RouteTarget::Off
+    };
+    (0..ROUTES)
+        .find(|&r| free(r) && target_of(all[r]) == target)
+        .or_else(|| (0..ROUTES).find(|&r| free(r)))
+}
+
+/// The sources the add menu offers on `target`: those not already moving it, while a slot is free.
+fn offered(p: &SlotParams, target: RouteTarget) -> Vec<SourceChoice> {
+    if free_route(p, target).is_none() {
+        return Vec::new();
+    }
+    let all = p.routes.all();
+    let on: Vec<SourceChoice> = routes_on(p, target)
+        .into_iter()
+        .map(|r| all[r].source.value())
+        .collect();
+    SOURCES.into_iter().filter(|s| !on.contains(s)).collect()
+}
+
+/// Adds `source` to `target` in one gesture: the free slot's source and target, and its amount to
+/// zero unless the slot already aimed there.
+fn add_route(p: &SlotParams, target: RouteTarget, source: SourceChoice, setter: &ParamSetter<'_>) {
+    let Some(r) = free_route(p, target) else {
+        return;
+    };
+    let route = p.routes.all()[r];
+    let mut edits: Vec<(&dyn ErasedParam, f32)> = vec![
+        (&route.source, route.source.preview_normalized(source)),
+        (
+            &route.target,
+            route.target.preview_normalized(target.index() as i32),
+        ),
+    ];
+    if target_of(route) != target {
+        edits.push((&route.amount, route.amount.preview_normalized(0.0)));
+    }
+    set_together(setter, &edits);
+}
+
+/// What [`route_stack`] occupies, without drawing it: at its narrowest the widest row any source
+/// could draw, or the target's line; its height as the patch stands. The collection's own stack's
+/// rule (`mxm_modulation_params::ui::stack_size`), over this plugin's route slots.
+fn stack_size(ui: &Ui, panel: &str, p: &SlotParams, target: RouteTarget) -> egui::Vec2 {
+    let spacing = ui.spacing().item_spacing;
+    let inset = 2.0 * mxm_ui::tree::GROUP_INSET;
+    let amount: &dyn ErasedParam = &p.routes.route1.amount;
+    let widest = control::widest_value(|n| amount.format(n as f32));
+    let row = |source: SourceChoice| {
+        let slider = control::slider_size(ui, source_name(source), true, &widest);
+        egui::Vec2::new(
+            slider.x.max(mxm_modulation_params::ui::TRACK_MIN) + spacing.x + control::REMOVE_SIZE,
+            slider.y.max(control::REMOVE_SIZE),
+        )
+    };
+    let line = control::selector_size(ui, panel, &["modulate"]);
+    let widest_row = SOURCES.iter().map(|s| row(*s).x).fold(0.0, f32::max);
+    let width = (widest_row.max(line.x) + inset).max(line.x);
+    let all = p.routes.all();
+    let rows: Vec<f32> = routes_on(p, target)
+        .into_iter()
+        .map(|r| row(all[r].source.value()).y)
+        .collect();
+    let height = if !rows.is_empty() {
+        inset + line.y + SPACE_2 + rows.iter().sum::<f32>() + SPACE_2 * (rows.len() - 1) as f32
+    } else if !offered(p, target).is_empty() {
+        line.y
+    } else {
+        0.0
+    };
+    egui::Vec2::new(width, height)
+}
+
+/// One knob's routes: its line offering `‹ modulate ›`, and a row for each route that moves it.
+fn route_stack(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    p: &SlotParams,
+    slot: usize,
+    axis: Axis,
+    setter: &ParamSetter<'_>,
+    entries: &mut HashMap<&'static str, Option<String>>,
+) {
+    let target = axis.target();
+    let on = routes_on(p, target);
+    let offered = offered(p, target);
+    if !on.is_empty() {
+        mxm_ui::shell::group(ui, tokens, |ui| {
+            target_line(ui, tokens, p, axis, &offered, setter);
+            for r in on {
+                route_row(ui, tokens, p, slot, r, axis, setter, entries);
+            }
+        });
+    } else if !offered.is_empty() {
+        target_line(ui, tokens, p, axis, &offered, setter);
+    }
+}
+
+/// The knob's line: its name, and `‹ modulate ›` offering the sources it can still take.
+fn target_line(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    p: &SlotParams,
+    axis: Axis,
+    offered: &[SourceChoice],
+    setter: &ParamSetter<'_>,
+) {
+    if offered.is_empty() {
+        ui.horizontal(|ui| {
+            ui.set_min_height(MIN_TARGET);
+            ui.label(egui::RichText::new(axis.name()).color(tokens.text_primary));
+        });
+        return;
+    }
+    let labels: Vec<&str> = std::iter::once("modulate")
+        .chain(offered.iter().map(|s| source_name(*s)))
+        .collect();
+    let mut chosen = 0usize;
+    let description = format!("Add a modulation source to {}", axis.name());
+    let changed = control::selector(
+        ui,
+        tokens,
+        axis.name(),
+        &labels,
+        &mut chosen,
+        None,
+        Some(0),
+        &description,
+    );
+    if changed && chosen > 0 {
+        add_route(p, axis.target(), offered[chosen - 1], setter);
+    }
+}
+
+/// One route: its amount, painted as its source and named in full, with a remove beside it that
+/// switches the source off — one write, the depth kept.
+#[allow(clippy::too_many_arguments)]
+fn route_row(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    p: &SlotParams,
+    slot: usize,
+    r: usize,
+    axis: Axis,
+    setter: &ParamSetter<'_>,
+    entries: &mut HashMap<&'static str, Option<String>>,
+) {
+    let route = p.routes.all()[r];
+    let ids = slot_ids(slot);
+    let source = source_name(route.source.value());
+    let amount: &dyn ErasedParam = &route.amount;
+    let name = format!("{} from {source}", axis.name());
+    let text = amount.text();
+    let description = format!(
+        "How much {source} moves {}. Signed: below the centre inverts it.",
+        axis.name()
+    );
+    let (fine_up, fine_down, coarse_up, coarse_down) = amount.stepping();
+    let view = ParamView {
+        name: &name,
+        label: source,
+        text: &text,
+        widest: "",
+        description: &description,
+        default: f64::from(amount.default_normalised()),
+        bipolar: true,
+        read_only: false,
+        modulation: f64::from(amount.modulation()),
+        marked: amount.modulation() != 0.0,
+        steps: Steps {
+            fine_up,
+            fine_down,
+            coarse_up,
+            coarse_down,
+        },
+        next: None,
+        quiet_label: true,
+    };
+    let mut normalised = f64::from(amount.normalised());
+    let entry = entries.entry(ids[at::amount(r)]).or_default();
+    let mut removed = false;
+    let outcome = ui
+        .horizontal(|ui| {
+            // The remove's width is reserved before the slider takes the rest.
+            let gap = ui.spacing().item_spacing.x;
+            let track = (ui.available_width() - control::REMOVE_SIZE - gap)
+                .max(mxm_modulation_params::ui::TRACK_MIN);
+            let out = ui
+                .scope(|ui| {
+                    ui.set_max_width(track);
+                    mxm_ui::navigation::at(ui, ids[at::amount(r)], |ui| {
+                        control::slider(
+                            ui,
+                            tokens,
+                            &view,
+                            &mut normalised,
+                            track,
+                            entry,
+                            Wheel::FocusOrModifier,
+                        )
+                    })
+                })
+                .inner;
+            // Bottom-aligned onto the slider's track, as the collection's route rows are.
+            let height = ui.min_rect().height().max(control::REMOVE_SIZE);
+            ui.allocate_ui_with_layout(
+                egui::Vec2::new(control::REMOVE_SIZE, height),
+                egui::Layout::bottom_up(egui::Align::Center),
+                |ui| {
+                    mxm_ui::navigation::at(ui, ids[at::source(r)], |ui| {
+                        if control::remove_mark(
+                            ui,
+                            tokens,
+                            control::REMOVE_SIZE,
+                            true,
+                            &format!("Remove {source} from {}", axis.name()),
+                            ErasedParam::modulation(&route.source) != 0.0,
+                            "The depth stays, so adding the source back restores it.",
+                        ) {
+                            set_together(
+                                setter,
+                                &[(
+                                    &route.source as &dyn ErasedParam,
+                                    route.source.preview_normalized(SourceChoice::Off),
+                                )],
+                            );
+                            removed = true;
+                        }
+                    });
+                },
+            );
+            out
+        })
+        .inner;
+    if removed {
+        return;
+    }
+    if outcome.gesture_started {
+        amount.begin(setter);
+    }
+    if outcome.changed {
+        amount.set(setter, normalised as f32);
+    }
+    if outcome.gesture_ended {
+        amount.end(setter);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The model: its selector and its sound.
+// ---------------------------------------------------------------------------------------------
+
+/// What the selected model sounds like, in a line: the Model selector's hover text.
+fn explanation(model: ModelId) -> &'static str {
+    if model == ModelId::RINGING_KICK {
+        "An open kick with a long, low ring and a second skin under the beater: the real drum at zero, and far past it."
+    } else if model == ModelId::OFF {
+        "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
+    } else {
+        "This version does not have this drum, so the slot is silent."
+    }
+}
+
+/// What a slot row and the Model selector call a model id.
+fn model_name(model: ModelId) -> String {
+    available(model).map_or_else(
+        || {
+            if model == ModelId::OFF {
+                "Off".to_owned()
+            } else {
+                format!("Unavailable {}", model.0)
+            }
+        },
+        |spec| spec.label.to_owned(),
+    )
+}
+
+/// The Model selector's options: every available model, and the current id after them when it is
+/// not one of them (shown, never offered as an alias).
+fn model_options(current: ModelId) -> Vec<String> {
+    let mut labels: Vec<String> = AVAILABLE_MODELS
+        .iter()
+        .map(|spec| spec.label.to_owned())
+        .collect();
+    if available(current).is_none() {
+        labels.push(model_name(current));
+    }
+    labels
+}
+
+fn model_selector(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    slot: usize,
+    slot_params: &SlotParams,
+    setter: &ParamSetter<'_>,
+) {
+    let current = slot_params.model_id();
+    let options = model_options(current);
+    let labels: Vec<&str> = options.iter().map(String::as_str).collect();
+    let mut selected = AVAILABLE_MODELS
+        .iter()
+        .position(|spec| spec.id == current)
+        .unwrap_or(AVAILABLE_MODELS.len());
+    let default = AVAILABLE_MODELS
+        .iter()
+        .position(|spec| i32::from(spec.id.0) == slot_params.model.default_plain_value())
+        .unwrap_or(0);
+    let help = format!("Choose the drum for this slot. {}", explanation(current));
+    let changed = mxm_ui::navigation::at(ui, slot_ids(slot)[at::MODEL], |ui| {
+        mxm_ui::control::selector(
+            ui,
+            tokens,
+            MODEL_LABEL,
+            &labels,
+            &mut selected,
+            None,
+            Some(default),
+            &help,
+        )
+    });
+    if changed && selected < AVAILABLE_MODELS.len() {
+        set_together(
+            setter,
+            &[(
+                &slot_params.model as &dyn ErasedParam,
+                slot_params
+                    .model
+                    .preview_normalized(i32::from(AVAILABLE_MODELS[selected].id.0)),
+            )],
+        );
+    }
+}
+
+/// The selected slot's sound: its strike in detail, its tail compressed, drawn from its own DSP at
+/// its current controls (the brief's §8.2).
+#[derive(Clone)]
+struct SoundPreview {
+    signature: u64,
+    low: [f32; PREVIEW_BINS],
+    high: [f32; PREVIEW_BINS],
+}
+
+/// The Ringing kick at the display's rate, built once: its tables and filter take a moment, and
+/// every display strikes a copy of it.
+fn prototype() -> &'static SynthKick {
+    static KICK: OnceLock<SynthKick> = OnceLock::new();
+    KICK.get_or_init(|| SynthKick::new(ringing_kick::reference(), PREVIEW_SAMPLE_RATE))
+}
+
+/// The displays drawn lately, newest last: a knob swept back and forth draws each once.
+fn preview_cache() -> &'static Mutex<Vec<SoundPreview>> {
+    static CACHE: OnceLock<Mutex<Vec<SoundPreview>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn sound_display(ui: &mut Ui, tokens: &Tokens, params: &SlotParams) {
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), SOUND_HEIGHT),
+        egui::Sense::hover(),
+    );
+    ui.painter().rect_stroke(
+        rect,
+        4.0,
+        egui::Stroke::new(1.0, tokens.border),
+        egui::StrokeKind::Inside,
+    );
+    let model = params.model_id();
+    if !model.is_available() {
+        return;
+    }
+    let controls = preview_controls(params);
+    let preview = sound_preview(model, &controls);
+
+    let plot = rect.shrink2(egui::vec2(12.0, 9.0));
+    let middle = plot.center().y;
+    ui.painter().line_segment(
+        [
+            egui::pos2(plot.left(), middle),
+            egui::pos2(plot.right(), middle),
+        ],
+        egui::Stroke::new(1.0, tokens.border),
+    );
+    let point = |index: usize, sample: f32| {
+        let x = index as f32 / (PREVIEW_BINS - 1) as f32;
+        egui::pos2(
+            plot.left() + plot.width() * x,
+            middle - sample * plot.height() * 0.46,
+        )
+    };
+    let upper: Vec<_> = preview
+        .high
+        .iter()
+        .enumerate()
+        .map(|(index, sample)| point(index, *sample))
+        .collect();
+    let lower: Vec<_> = preview
+        .low
+        .iter()
+        .enumerate()
+        .map(|(index, sample)| point(index, *sample))
+        .collect();
+    for (top, bottom) in upper.iter().zip(&lower) {
+        ui.painter().line_segment(
+            [*top, *bottom],
+            egui::Stroke::new(1.0, tokens.accent.gamma_multiply(0.16)),
+        );
+    }
+    ui.painter().add(egui::Shape::line(
+        upper,
+        egui::Stroke::new(1.25, tokens.accent),
+    ));
+    ui.painter().add(egui::Shape::line(
+        lower,
+        egui::Stroke::new(1.25, tokens.accent),
+    ));
+}
+
+/// The slot's controls, on a grid of 1/64: close enough to see, coarse enough to cache.
+fn preview_controls(params: &SlotParams) -> [f32; CONTROLS] {
+    let all = params.controls.all();
+    std::array::from_fn(|k| {
+        let value = all[k].value();
+        if value.is_finite() {
+            (value * 64.0).round() / 64.0
+        } else {
+            0.0
+        }
+    })
+}
+
+fn preview_signature(model: ModelId, controls: &[f32; CONTROLS]) -> u64 {
+    let mut signature = 0xcbf2_9ce4_8422_2325_u64 ^ u64::from(model.0);
+    for value in controls {
+        signature ^= u64::from(value.to_bits());
+        signature = signature.wrapping_mul(0x100_0000_01b3);
+    }
+    signature
+}
+
+/// The display for these controls: from the cache, or rendered and cached.
+fn sound_preview(model: ModelId, controls: &[f32; CONTROLS]) -> SoundPreview {
+    let signature = preview_signature(model, controls);
+    let mut cache = preview_cache()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(preview) = cache.iter().find(|p| p.signature == signature) {
+        return preview.clone();
+    }
+    let preview = render_sound_preview(controls, signature);
+    if cache.len() >= PREVIEW_CACHE {
+        cache.remove(0);
+    }
+    cache.push(preview.clone());
+    preview
+}
+
+fn render_sound_preview(controls: &[f32; CONTROLS], signature: u64) -> SoundPreview {
+    let mut kick = prototype().clone();
+    let (c, reach) = ringing_kick::controls(controls);
+    kick.strike_with(&c, reach, PREVIEW_VELOCITY);
+
+    let total = (PREVIEW_SECONDS * PREVIEW_SAMPLE_RATE) as usize;
+    let attack_samples = (PREVIEW_ATTACK_SECONDS * PREVIEW_SAMPLE_RATE) as usize;
+    let mut low = [0.0_f32; PREVIEW_BINS];
+    let mut high = [0.0_f32; PREVIEW_BINS];
+    let mut cursor = 0;
+    let mut peak = 0.0_f32;
+    for bin in 0..PREVIEW_BINS {
+        let end = if bin < PREVIEW_ATTACK_BINS {
+            let progress = (bin + 1) as f32 / PREVIEW_ATTACK_BINS as f32;
+            (progress * attack_samples as f32).round() as usize
+        } else {
+            let tail_bin = bin + 1 - PREVIEW_ATTACK_BINS;
+            let tail_bins = PREVIEW_BINS - PREVIEW_ATTACK_BINS;
+            let progress = tail_bin as f32 / tail_bins as f32;
+            attack_samples + (progress.powf(2.0) * (total - attack_samples) as f32).round() as usize
+        }
+        .max(cursor + 1)
+        .min(total);
+        let mut minimum = f32::INFINITY;
+        let mut maximum = f32::NEG_INFINITY;
+        while cursor < end {
+            let sample = kick.tick();
+            minimum = minimum.min(sample);
+            maximum = maximum.max(sample);
+            peak = peak.max(sample.abs());
+            cursor += 1;
+        }
+        low[bin] = if minimum.is_finite() { minimum } else { 0.0 };
+        high[bin] = if maximum.is_finite() { maximum } else { 0.0 };
+    }
+    if peak > 1.0e-9 {
+        for sample in low.iter_mut().chain(high.iter_mut()) {
+            *sample /= peak;
+        }
+    }
+    SoundPreview {
+        signature,
+        low,
+        high,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The kit-wide output row, as the drum machine's.
+// ---------------------------------------------------------------------------------------------
+
+/// Where the whole kit leaves, read from the sixteen per-slot Output settings: derived, never
+/// stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KitOutputs {
+    /// Every slot on main `L+R`.
+    Main = 0,
+    /// Slot N on individual output N, for every slot.
+    Own = 1,
+    /// Anything else.
+    Mixed = 2,
+}
+
+impl KitOutputs {
+    fn of(params: &MxmModelDrumsParams) -> Self {
+        let outputs = params.slots.iter().map(|slot| slot.output.value());
+        if outputs.clone().all(|output| output == 0) {
+            Self::Main
+        } else if outputs.zip(1..).all(|(output, own)| output == own) {
+            Self::Own
+        } else {
+            Self::Mixed
+        }
+    }
+}
+
+/// Routes every slot at once, to its own output or back to main: one balanced edit of the sixteen
+/// instance settings.
+fn route_every_slot(params: &MxmModelDrumsParams, setter: &ParamSetter<'_>, own: bool) {
+    let edits: Vec<(&dyn ErasedParam, f32)> = params
+        .slots
+        .iter()
+        .zip(1..)
+        .map(|(slot, number)| {
+            let target = if own { number } else { 0 };
+            let param: &dyn ErasedParam = &slot.output;
+            (param, slot.output.preview_normalized(target))
+        })
+        .collect();
+    set_together(setter, &edits);
+}
+
+fn kit_outputs_row(
+    ui: &mut Ui,
+    tokens: &Tokens,
+    params: &MxmModelDrumsParams,
+    setter: &ParamSetter<'_>,
+) {
+    let current = KitOutputs::of(params);
+    let mut selected = current as usize;
+    let changed = mxm_ui::navigation::at(ui, KIT_OUTPUTS_ID, |ui| {
+        mxm_ui::control::segmented(
+            ui,
+            tokens,
+            KIT_OUTPUTS_LABEL,
+            &KIT_OUTPUT_OPTIONS,
+            &mut selected,
+            None,
+            None,
+            &[
+                "Every slot plays through the main stereo output.",
+                "Each slot plays through its own output, for mixing drums separately.",
+            ],
+        )
+    });
+    if changed && selected != current as usize {
+        route_every_slot(params, setter, selected == KitOutputs::Own as usize);
+    }
+}
+
+fn tokens_for(ui: &Ui) -> Tokens {
+    if ui.visuals().dark_mode {
+        mxm_ui::DARK
+    } else {
+        mxm_ui::LIGHT
+    }
+}
+
+/// The paging items for slot 1 at Init, from a scratch editor context, for tests.
+#[cfg(test)]
+pub(crate) fn test_items() -> Vec<mxm_ui::paging::Item<'static>> {
+    items_in(&MxmModelDrumsParams::default(), 0)
+}
+
+/// [`page_items`] for `params` with `slot` selected, in a scratch editor context.
+#[cfg(test)]
+pub(crate) fn items_in(
+    params: &MxmModelDrumsParams,
+    slot: usize,
+) -> Vec<mxm_ui::paging::Item<'static>> {
+    let ctx = egui::Context::default();
+    mxm_ui::typography::apply(&ctx);
+    mxm_ui::theme::apply(&ctx);
+    let mut items = Vec::new();
+    for _ in 0..3 {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            items = page_items(ui, params, slot);
+        });
+        output.textures_delta.clear();
+    }
+    items
+}
+
+/// The cards' floors in paging order, as [`test_items`] computes them.
+#[cfg(test)]
+pub(crate) fn test_floors() -> Vec<f32> {
+    test_items().iter().map(|item| item.card.floor).collect()
+}
+
+#[cfg(test)]
+mod tests;

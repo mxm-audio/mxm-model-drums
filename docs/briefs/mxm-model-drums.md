@@ -1,0 +1,298 @@
+# mxm-model-drums — UI and catalogue brief
+
+Required by `MXM_DESIGN_SYSTEM.md` §14 and written before the plugin exists. Product architecture:
+`plans/plan-mxm-model-drums.md` (its D0) and `plans/plan-mxm-model-drums-plugin-v1.md` (the first
+version). The first model's sound: `plans/plan-mxm-model-drums-synth-kick.md`.
+
+**Plugin:** `mxm-model-drums`; permanent CLAP id `dk.mxm.mxm-model-drums`. Stereo instrument output
+and sixteen mono slot outputs, no audio input. Sixteen retriggerable slots on MIDI notes 36–51, each
+choosing one model from the append-only catalogue in Appendix A. **The instrument makes realistic
+acoustic drums and goes far past them** (the owner, 2026-09-29/30: "The goal is realistic drums";
+"It is a creative tool, so range should extend way past real drums. Like resonance does on filters
+and have created whole musical genres").
+
+**Evidence standing:** the first model, the Ringing kick, is synthesis — three wavetables of set
+overtones under three shared envelopes, an animated filter over noise, a click — tuned by listening
+against a research-only recording of an open kick (the listener and the owner's ear the ruler; no
+recording, render or per-partial curve ships). It is the owner's reference (2026-09-30): its sound is
+**listening-approved** ("It is almost perfect"), its evidence **tuned against one kick**.
+
+---
+
+## 1. Primary sound-design task
+
+**Build a playable kit of drums that sound real, then push them anywhere.** The primary gesture is:
+select a slot, choose a model, and shape it around its zero — the real drum — into sounds no drum
+makes. The editor leads with the sixteen-slot inventory, then the selected slot's model and its
+controls. It does not lead with a step row: sequencing belongs to the host.
+
+## 2. Controls reached for most
+
+1. **Model** — the defining choice, the collection's caret selector.
+2. **Tune** — Control 1: the whole drum, every overtone and ring together, as a
+   head's tension moves it.
+3. **Decay** — every part of the drum's ring together.
+4. **Body, Skin, Ring** — the kick's three waveforms: the body (its fundamental and partner), the
+   second skin with the strike's short lines, the long ring; a level and a decay each.
+5. **Attack** — the strike's hardness: how fast the waveforms rise and how loud the contact is.
+6. **Click** — the beater's tick.
+7. **Pitch drop / Pitch decay** — the depth and time of the fall in pitch at the strike.
+8. **Noise / Noise decay** — the ringing noise over the drum, its level and length.
+9. **Tone** — brightness: the waveforms' filters and the noise's tilt.
+10. **Velocity** — how far a soft stroke moves from a hard one.
+
+Model, Tune, Decay and Tone are Primary controls on the selected slot's cards; the rest are Standard
+or Compact according to measured card fit. Each slot row also carries Mute and Solo. **The panel shows
+a model's own controls under its own names, and only those** — the host sees each slot's controls by
+general names (the owner, 2026-09-30: "We can show generic names to the host, and then show other
+names in the interface"; "There is not really any reason for clap to show things that cannot sound").
+
+There is no source panel to cover: the model is original. Its controls are its synthesis sections
+(`crates/mxm-model-drums-dsp/src/synth_kick.rs`, `Controls`), approved by the owner on 2026-09-30
+("your parameters looks good").
+
+## 3. Signal flow that must be visible
+
+```text
+MIDI 36–51 ─► slot 1…16 ─► model voice ─► level / pan / mute / solo ─┬─► stereo sum ─► Master
+                            │                                        └─► slot output 1…16
+       the Ringing kick:    ├─ body, skin, ring (three wavetables, each its envelope and filter)
+                            ├─ ringing noise (the animated filter) and the contact
+                            └─ click
+
+LFO 1 / LFO 2 / LFO 3 (kit-wide) / Wheel / Pressure / Velocity / Random
+        └─► each slot's own routes ─► that slot's controls
+```
+
+Relationships to understand without a manual:
+
+- **Sixteen slots, a growing catalogue.** Slot count is how many drums play at once, not how many
+  models exist.
+- **One slot is one retriggerable drum.** A new hit restarts the slot's drum; the ring it cuts fades
+  in a bounded de-click (the owner, 2026-09-30), never a click.
+- **The real drum is zero.** Every control at zero plays the model's reference; every range reaches
+  far past it.
+- **A hit is its own velocity.** No accent. Velocity moves the sound as a softer stroke does —
+  lower, darker, less beater, more ring (the model's reference) — and the Velocity control scales that.
+- **Choke is an assignment.** Slots sharing a Choke Group cut each other through the de-click;
+  nothing chokes unless assigned.
+
+## 4. Play view
+
+As `mxm-drum-machine`'s: no authored Play tab; paging opens on the first **Slots** card, where the
+kit is read and a slot selected; the app bar carries presets, Master and the output meter. Each slot
+row: the two-digit slot number, the model button (selects; never fires a note), a bounded activity
+mark, compact `M`/`S`. Selection is unmistakable across the row and never moves a control.
+
+## 5. Advanced controls and disclosure
+
+No control is hidden because a model does not use it; an unavailable axis is reduced in emphasis with
+its reason in its tooltip. The only disclosure is **Model notes** in the Model card: what the sound
+is and does, in the player's words. There is no setup drawer, randomiser or model editor. The kick's
+overtone tables — the ratios and levels inside each waveform — are the model's identity, not
+controls, in this version.
+
+Routing is parameter-local and slot-local, with **four route slots per drum**: a route is a source, a
+target among the slot's controls, and an amount, shown as a row under the knob it moves; a knob's
+add action takes the slot's first free route. The selected slot decides which routes the rows edit.
+
+## 6. Categories, cards and grouping
+
+| Category | Stable cards |
+|---|---|
+| Performance | `slots-01-08`, `slots-09-16`: eight compact rows each. |
+| Modulators | `lfos`: three kit-wide LFO rows — Rate, one Sync button (the collection's quarter note), Shape. |
+| Generators | `model`: the selector and Model notes. `strike`: Tune, Attack, Click, Pitch drop, Pitch decay, Velocity. `waveforms`: Body, Skin, Ring and a decay each. `noise`: Noise, Noise decay, Character. |
+| Tone | `envelopes-tone`: Decay and Tone. `output`, last: Level and Pan, then Output, the **All slots** row, Choke Group and MIDI channel — as `mxm-drum-machine`'s. |
+
+Each card's route rows sit under the controls they move. Selecting a slot changes the bound parameters,
+never a card's identity or order; a model decides which of its controls each card shows and under what
+names.
+
+## 7. Identity accent
+
+The collection's default teal (dark `#4CC9D8` / light `#247F91`); no raw colour, no new token.
+
+## 8. Live visualizations
+
+1. **Slot activity** on every row, as the drum machine's.
+2. **Model sound display**: a compact waveform rendered from the selected slot's real DSP and its
+   current controls on the UI thread, cached by a parameter signature — the attack in detail, the
+   tail compressed — so a turned control visibly changes it.
+3. **Output**: per-slot peaks; the app bar's master meter with a latched clip. No limiter or
+   automatic gain.
+
+Telemetry is atomics or bounded lock-free state written once per block; nothing locks or allocates
+on the audio thread.
+
+## 9. What is removed, and why
+
+| Removed or kept out | Why |
+|---|---|
+| Recordings, samples, sample import | The instrument synthesises; no recording or value read from one ships (plan-mxm-model-drums §1). |
+| Per-overtone editing in this version | The tables are the model's identity; the waveforms' levels and decays are the controls. A table editor is a later model question. |
+| The analysis tools that tuned the kick | Research tools (`examples/`), not product. |
+| Compressor, EQ, distortion, reverb, the room | Not the drum's; the room is the kit-level `mxm-drum-room` product, later. |
+| Internal sequencer, patterns, tempo | The host and the player own sequencing. |
+| Maker, library and model names in labels and presets | Collection naming contract; the research mapping lives in the plans. |
+| Factory kits in this version | The owner, 2026-09-30: "Lets wait with the presets. Just make an init patch" — Init alone until more models exist, a recorded deviation from the fifty-kit floor. |
+
+## 10. Quarter-4K fit, minimum size and 200% zoom
+
+As `mxm-drum-machine`'s: the opening size is derived and hugs the cards with Model notes open under
+1920 × 1080; the minimum holds the widest card and gutters, measured by the house's tests; at 200 %
+zoom paging and reflow keep every control. Verification renders every page and slot binding in both
+themes at 1× and 2× and operates the real controls.
+
+---
+
+# Permanent product surfaces fixed at D0 and extended additively
+
+## Model selector representation
+
+- Plain-value domain: integer **0…255**, fixed permanently. `0` is **Off**: silent, restorable, not
+  offered for new assignments (Mute owns silence).
+- IDs are reserved in Appendix A. A reservation becomes available only when its model renders in the
+  plugin; reservations never move or change meaning; new models take the next unused ID.
+- Presets and state store the normalised value over the fixed domain, so a newly available model
+  never remaps a stored one.
+- The editor offers only available models, in ID order, mapping the list index to the stable ID.
+  A reserved-but-unavailable or unassigned ID selected by automation or text plays Off while the
+  editor shows `Unavailable <id>`. Text accepts the exact labels, `Off` and decimal IDs.
+
+## Per-slot parameters
+
+nice-plug's nested arrays make the full IDs `<suffix>_1` … `<suffix>_16`; the one-based number is part
+of the permanent ID. **A slot's sound controls are general: the host sees `Slot N Control k`, the
+panel the model's own names** (the owner, 2026-09-30). Every model's controls are deviations whose zero
+is its reference; a control a model does not use is an exact no-op and is not on its panel.
+
+| Suffix | Host name inside slot N | Kind |
+|---|---|---|
+| `model` | `Slot N model` | Fixed-domain stepped integer; Init chooses the Ringing kick. |
+| `c01` … `c20` | `Slot N Control 1` … `Slot N Control 20` | The model's controls, bipolar, zero its reference; what each moves, its name on the panel and its reading are the model's (Appendix A). |
+| `level` | `Slot N level` | Linear gain formatted dB; Init balances the kit. |
+| `pan` | `Slot N pan` | Bipolar stereo placement; centre is reference. |
+| `mute` | `Slot N mute` | Boolean post-voice silence; Mute wins over Solo. |
+| `solo` | `Slot N solo` | Boolean post-voice isolation. |
+| `choke_group` | `Slot N choke group` | Stepped `Off`, `1`…`16`; a kit setting presets carry. |
+| `output` | `Slot N output` | `L+R` or `1`…`16`; an instance setting presets never carry. |
+| `midi_channel` | `Slot N MIDI channel` | `Kit` or channel `1`…`16`; an instance setting presets never carry. |
+
+**The first seven controls mean the same in every model**, so automation keeps its sense when a slot
+changes model: 1 Tune (semitones), 2 Decay (every part of the ring together), 3 Tone (brightness),
+4 Attack (the strike's hardness), 5 Velocity (how far a soft stroke moves from a hard one; the bottom
+velocity-as-level only), 6 Pitch drop (the fall in pitch at the strike), 7 Pitch decay (its time). A
+model without an honest meaning for one leaves it an exact no-op. From 8 on the order is the model's
+own (Appendix A).
+
+**Ranges reach far past the drum** (the owner, 2026-09-30): times to an eighth and eight times the
+reference, levels from off to well above it, pitch two octaves either way, the pitch drop from none to
+far past any skin, brightness an octave and more either way. The exact curves and smoothing are
+measured before the first bundle and then become compatibility surface; the IDs above are frozen now.
+
+## Global and routing IDs
+
+Global: `master`; `lfo1_rate`, `lfo1_shape`, `lfo1_sync` and the matching `lfo2_*`, `lfo3_*` — their
+ranges and defaults as `mxm-drum-machine`'s (0.05–20 Hz; 0.70, 1.30 and 4.00 Hz; Sine, Triangle,
+Sine; Sync off).
+
+**Four route slots per drum** (the owner's principle: the host holds what the panel can show at once),
+each three permanent IDs:
+
+```text
+route<r>_source_<slot>    Off, LFO 1, LFO 2, LFO 3, Wheel, Pressure, Velocity, Random
+route<r>_target_<slot>    Off, Control 1 … Control 20, Level, Pan
+route<r>_amount_<slot>    bipolar; one full route reaches one complete bipolar target unit
+```
+
+with `r` 1…4. Three LFO values are made once per sample for the whole kit; route amounts smooth for
+15 ms; a route with Off as its source or target contributes nothing and keeps its amount. Velocity
+reaches each hit directly (through Control 5) and is also a route source.
+
+**A recorded deviation.** The collection's modulation standard (`crates/mxm-modulation-params`,
+`plans/plan-modulation-routing.md`) gives every target a presence and an amount for every source;
+`mxm-drum-machine`'s sixteen slots made that 2,912 ids. Here each drum has four route slots instead —
+650 parameters in all, where the full grid would have been about 4,700 — by the owner's ruling. The
+rows stay derived from parameters, so a preset alone decides the panel, as the standard requires.
+
+## Init assignments
+
+Every control and route amount zero, every route's source and target Off; LFOs at their defaults,
+Sync off; Level at the kit's balance, Pan centred, Master open. **All sixteen slots play the Ringing kick** at its
+reference — the one model, a kit of kicks to shape (the owner: "Just make an init patch").
+
+---
+
+# Appendix A — reserved model catalogue
+
+Pitch laws: **W** the wavetables' playback rate (every overtone together), **M** modal (a membrane's
+modes), **—** unavailable. Evidence and listening are separate fields and are never merged.
+
+| ID | Label | Family | Live / rendered | Controls used | Pitch law | Shared objects | Evidence | Listening | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Ringing kick | Kick | Live | 1–16 | W | None (one per slot) | Tuned by listening against one open kick's recordings (Virtuosity's hard layer 36 established differences, its takes against each other 3–12; soft and middle through the velocity morph, 52 and 53) | Owner: "almost perfect" (2026-09-30) | **Available at D1** |
+| 2 | Membrane kick | Kick | Live | to be mapped | M | Its heads and shell | The physical kick of `drum.rs` (`reference::kick_22`) | Owner: "sounds good" (2026-09-29) | Reserved; available when its controls are mapped |
+| 3 | Membrane snare | Snare | Live | to be mapped | M | Its heads, shell and wires | The finished Frankensnare-derived snare (plan-mxm-model-drums revision 21) | Owner: "good enough" (2026-09-27) | Reserved; available when its controls are mapped |
+
+Later models take IDs 4 onward in the order they render.
+
+## The Ringing kick's controls
+
+| Control | Panel name | Moves (`Controls`) |
+|---|---|---|
+| 1 | Tune | every table's pitch and the noise's rings |
+| 2 | Decay | every table's and the noise's decays together |
+| 3 | Tone | the tables' low-pass corners, the noise's tilt |
+| 4 | Attack | the tables' rise, the contact's level |
+| 5 | Velocity | how far the softest strike's controls reach (the velocity morph) |
+| 6 | Pitch drop | the glide's depth, both stages |
+| 7 | Pitch decay | the glide's time, both stages |
+| 8 | Body | the body table's level |
+| 9 | Body decay | the body table's decays |
+| 10 | Skin | the second skin table's level |
+| 11 | Skin decay | the second skin table's decays |
+| 12 | Ring | the long ring table's level |
+| 13 | Ring decay | the long ring table's decays |
+| 14 | Click | the click's level |
+| 15 | Noise | the animated filter's level |
+| 16 | Noise decay | the animated filter's decays |
+| 17–20 | — | unused: exact no-ops, not on the panel |
+
+---
+
+# Event and capability contracts
+
+## Same-offset event order
+
+As `mxm-drum-machine`'s brief: at each sample offset the shell hands the DSP one complete event group,
+resolved in a fixed order independent of host iteration — CC120 panic; targeted `NoteChoke`;
+zero-velocity NoteOn/NoteOff releases; parameter and model changes coherent before triggers;
+positive NoteOns reduced to one strike per slot, the winning owner's own velocity; choke groups before
+the new outputs (slots struck on the same sample exempt); new note IDs own their per-note tuning.
+
+## Retrigger
+
+A new strike on a sounding slot restarts its drum; the ring it replaces fades over the choke's
+bounded de-click while the new strike begins (the owner, 2026-09-30).
+
+## Capability
+
+An axis a model does not use is an exact no-op for that model. Changing a slot's model never changes
+the host's parameter list. A model's building (its tables) happens off the audio thread, once per
+model, shared by every slot; `process()` never allocates.
+
+---
+
+# Recognisability and sign-off
+
+Before final composition, a musician should, without a manual:
+
+1. tell that there are sixteen slots, each a drum of its own;
+2. return a slot's every control to the real drum and then make it a sound no drum makes;
+3. find Model, Tune, Decay, Tone and Master within ten seconds each;
+4. assign two slots to one choke group and say which hit will cut the other.
+
+**Signed by the owner on 2026-09-30** ("signed"): the model selector's domain and catalogue, the per-slot
+suffixes and their host names, the seven common controls, the global and route IDs, and Init. They are
+permanent from here; later models and controls are added, never renumbered.
