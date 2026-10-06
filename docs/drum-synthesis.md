@@ -69,7 +69,8 @@ together:
   hangs on;
 - it passes a **low-pass whose corner moves** from `c₀` to `c₁` as
   `c(t) = c₁·(c₀/c₁)^(e^(−t/τ))`, with its own resonance: a drum's higher overtones die first. The
-  filter is a trapezoidal state-variable filter (`docs/filters/02-topologies.md` §2.2).
+  filter is a trapezoidal state-variable filter (mxm-kit's
+  [`docs/filters/02-topologies.md`](https://github.com/mxm-audio/mxm-kit/blob/main/docs/filters/02-topologies.md) §2.2).
 
 **Why groups, and what they cost.** Three tables were enough for the kick: body, second skin with
 the strike's lines, long ring. The first tuned set read 51 established differences against the

@@ -114,7 +114,7 @@ implementations*).
   kick against every drum, `--set axis=value` probes one setting, `--from-fit` goes on from a saved
   fit (`fit-named.tsv`, by name), `--freeze` holds settings, `--drum a+b` fits one drum's sessions
   as one drum, and `page` writes a local listening site from saved fits. `render` is the fast loop
-  of fine-tuning (`docs/drum-model-fitting.md` §7): one layer's takes read once, each `--try` read
+  of fine-tuning (mxm-drum-machine's `docs/drum-model-fitting.md` §7): one layer's takes read once, each `--try` read
   against them in seconds; `force` prints the beater's contact force through the strike.
 - `examples/model_drums_kick_synth_fit.rs`: the synthesized kick fitted to a recorded kick by the
   same ruler, one rung of the plan's ladder at a time (`--rung N` searches that rung's settings and
@@ -134,7 +134,7 @@ implementations*).
   named settings (each round renders one point per thread across the setting's interval and keeps the
   best point's neighbours; settings one after another, passes repeated while the loss falls; never
   worse than its start) — the fast way to polish what a search leaves, where hand sweeps were slow. And
-  `step_search`, the owner's method (`docs/drum-model-fitting.md` §7): from a first try measured off
+  `step_search`, the owner's method (mxm-drum-machine's `docs/drum-model-fitting.md` §7): from a first try measured off
   the takes, each setting one step to each side, the closer side kept or the step halved, passes
   until one brings nothing — the fits' `steps` mode and the default search.
   `--bands lo,hi` and `--window lo,hi` focus the cost on one part of the sound (a reading counts when
@@ -386,18 +386,19 @@ each.
   - From there, work §5's order: onset, sweep and rest pitch, decay, balance. Read each of the
     owner's phrases through §7's tables, *Acoustic drum models in particular* first, and measure it
     as a profile per window.
-  - **Run the listener first.** `listen site <site>` (`crates/mxm-listening`) writes what differs on
+  - **Run the listener first.** `listen site <site>` (mxm-tools' `crates/mxm-listening`) writes what differs on
     every row, ranked by audibility and in the owner's words, and `listen compare --set` reads a render
     against every round robin of its layer; read the reports before asking the owner what a sound
     does, and before a page goes to them.
   - Serve the comparison site in the guide's §2 format with `ab_serve.py`, so the owner can draw on
-    the four views, and run `ab_resonance.py` and `ab_residuals.py` before they listen.
+    the four views, and run `ab_resonance.py` and `ab_residuals.py` before they listen (all three in
+    mxm-drum-machine's `crates/mxm-drum-machine-dsp/tools/`).
   - `ab_residuals.py` takes each row's pitch from `mxm-drum-machine-dsp`'s `model.rs` by row id. On a
     model-drums site that hands a row some drum-machine voice's pitch, and its pitch checks
     (harmonics, strongest partial, early pitch) are then wrong or skipped. Call its `check` with the
     site's own rest-pitch table (revision 21 reported flags from the wrong table before this was
     found).
-- Measure with `docs/drum-model-fitting.md`'s tools, not with local metrics. Every drum's realism
+- Measure with mxm-drum-machine's `docs/drum-model-fitting.md` tools, not with local metrics. Every drum's realism
   target is research-only acoustic references. **Only the kick** is also measured beside the 909
   bass drum, and only for impact. The owner's clarifications of 2026-09-24: kicks should sound like
   real kicks with the 909 bass drum's power, not like a 909, and no other drum is compared with a
@@ -406,7 +407,7 @@ each.
   other things and effects etc on them. There is no point it getting too accurate with a single
   drum. They must just be good enough."*). A drum is finished when it holds up beside its recording
   and in a mix, not when every reading matches one hit; stop at differences near the owner's
-  thresholds (`crates/mxm-listening`, calibrated locally) rather than chasing them.
+  thresholds (mxm-tools' `crates/mxm-listening`, calibrated locally) rather than chasing them.
 - **Owner listening is the last gate, not a tuning loop** (the owner, 2026-09-24: *"Why are you making
   me judge such unfinished work? It is a waste of time"*). Bring a render to the owner only when the
   fitting tools show it inside the reference ranges on all three of: the attack, the ring's spectral
@@ -421,7 +422,7 @@ each.
     came from the snare, whose stick was measured; no kick beater was, a kit's pedal and beater differ
     from recording to recording as its tuning does, and the parent plan's §4.5 makes the implement a
     strike axis.
-  - A layer's velocity comes from its takes' loudness (`docs/drum-model-fitting.md` §7), not from a
+  - A layer's velocity comes from its takes' loudness (mxm-drum-machine's `docs/drum-model-fitting.md` §7), not from a
     fit: the kick fit's `--map-velocity`.
   - Before a value lands in `reference.rs`, check it on drums held out of the fit.
   - A constant that has to move from drum to drum is missing physics, not a setting.

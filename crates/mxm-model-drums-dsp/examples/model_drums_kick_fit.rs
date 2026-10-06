@@ -483,10 +483,11 @@ impl Problem {
         f64::from(mxm_listening::prep::body_rms(&out, t.rate))
     }
 
-    /// The velocity map from the recordings' loudness (`docs/drum-model-fitting.md` §7): each
-    /// session's hardest layer keeps its velocity, and each softer layer gets the velocity whose own
-    /// body loudness stands as far under the hardest render's as its takes' stand under the hardest
-    /// takes'. Bisection: a harder strike is never quieter.
+    /// The velocity map from the recordings' loudness (mxm-drum-machine's
+    /// `docs/drum-model-fitting.md` §7): each session's hardest layer keeps its velocity, and each
+    /// softer layer gets the velocity whose own body loudness stands as far under the hardest
+    /// render's as its takes' stand under the hardest takes'. Bisection: a harder strike is never
+    /// quieter.
     fn map_velocities(&self, x: &mut [f64]) {
         self.map_velocities_with(x, true, 20);
     }

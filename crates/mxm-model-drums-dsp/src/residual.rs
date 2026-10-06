@@ -18,8 +18,9 @@
 //! at only 6 dB an octave down: a felt beater's 17 ms push, whose energy is below about 60 Hz, reached
 //! a 5 kHz band only 38 dB down, where the push's own content there is some 40–60 dB lower still, so
 //! every band filled for as long as the beater pressed and a kick's top rang through the contact
-//! (`docs/drum-model-fitting.md` §7, *A filter bank's skirts set its top*). Steep input runs the force
-//! through the band-pass twice, 12 dB an octave, so a band takes the force's content there.
+//! (mxm-drum-machine's `docs/drum-model-fitting.md` §7, *A filter bank's skirts set its top*).
+//! Steep input runs the force through the band-pass twice, 12 dB an octave, so a band takes the
+//! force's content there.
 
 /// Energy below which a band is silent and parks, in the band's own (force² · s) units.
 const PARK_ENERGY: f64 = 1e-24;

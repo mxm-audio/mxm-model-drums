@@ -36,4 +36,4 @@ cargo xtask bundle mxm-model-drums --release
 clap-validator validate target/bundled/mxm-model-drums.clap
 ```
 
-Licence: MIT (`LICENSE`).
+Licence: GPL-3.0-or-later — see the repository's [`LICENSE`](../../LICENSE).

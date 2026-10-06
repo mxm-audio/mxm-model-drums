@@ -1,6 +1,6 @@
 # mxm-model-drums — UI and catalogue brief
 
-Required by `MXM_DESIGN_SYSTEM.md` §14 and written before the plugin exists. Product architecture:
+Required by mxm-kit's `docs/MXM_DESIGN_SYSTEM.md` §14 and written before the plugin exists. Product architecture:
 `plans/plan-mxm-model-drums.md` (its D0) and `plans/plan-mxm-model-drums-plugin-v1.md` (the first
 version). The first model's sound: `plans/plan-mxm-model-drums-synth-kick.md`.
 
@@ -210,7 +210,7 @@ with `r` 1…4. Three LFO values are made once per sample for the whole kit; rou
 15 ms; a route with Off as its source or target contributes nothing and keeps its amount. Velocity
 reaches each hit directly (through Control 5) and is also a route source.
 
-**A recorded deviation.** The collection's modulation standard (`crates/mxm-modulation-params`,
+**A recorded deviation.** The collection's modulation standard (mxm-kit's `crates/mxm-modulation-params`,
 `plans/plan-modulation-routing.md`) gives every target a presence and an amount for every source;
 `mxm-drum-machine`'s sixteen slots made that 2,912 ids. Here each drum has four route slots instead —
 650 parameters in all, where the full grid would have been about 4,700 — by the owner's ruling. The

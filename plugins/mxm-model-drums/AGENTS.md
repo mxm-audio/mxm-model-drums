@@ -16,7 +16,8 @@ DAW and the owner's ear on a kit of kicks remain.
 
 # Ownership
 
-Owns `Cargo.toml`, `LICENSE`, `README.md`, `control-map.json` and `src/`. It owns the permanent CLAP and parameter identity, parameter reading and smoothing, host
+Owns `Cargo.toml`, `README.md`, `control-map.json` and `src/` (no `LICENSE` of its own since the
+split, 2026-10-06: the repository's root `LICENSE` covers it). It owns the permanent CLAP and parameter identity, parameter reading and smoothing, host
 event translation and telemetry. The drums, the slot engine and the catalogue's behaviour belong to
 [`../../crates/mxm-model-drums-dsp/AGENTS.md`](../../crates/mxm-model-drums-dsp/AGENTS.md).
 
@@ -109,7 +110,7 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 # Work Guidance
 
 - Keep maker, library and model names out of labels, presets and parameter values; the research
-  mapping lives in the plans.
+  mapping lives in the plans (in the private archive).
 - A new model is a catalogue row in the DSP crate and an `AVAILABLE_MODELS` entry here, never a new
   parameter; its whole route is [`../../docs/adding-a-drum-model.md`](../../docs/adding-a-drum-model.md).
 

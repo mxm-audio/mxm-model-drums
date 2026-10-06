@@ -16,11 +16,13 @@ complicated as it needs to be; the controls stay few and plain.
 ## 1. The ruler, not the source
 
 - Pick **one drum at one listening point** from the research-only recordings, with several takes of
-  a soft, a middle and a hard layer. The manifest naming them is local and never committed (root
+  a soft, a middle and a hard layer. The manifest naming them is local and never committed (the root
+  [`AGENTS.md`](../AGENTS.md) *Research citations*; in full, mxm-kit's
+  [`docs/collection-rules.md`](https://github.com/mxm-audio/mxm-kit/blob/main/docs/collection-rules.md#research-boundary)
   *Research boundary*).
-- **The recordings are the ruler.** The listener (`crates/mxm-listening`) judges a render against the
-  takes of its layer and counts *established differences*; the takes against each other set the
-  floor (Virtuosity's hard kick: 3–12). The owner's ear is the last gate, not a tuning loop.
+- **The recordings are the ruler.** The listener (mxm-tools' `crates/mxm-listening`) judges a render
+  against the takes of its layer and counts *established differences*; the takes against each other
+  set the floor (Virtuosity's hard kick: 3–12). The owner's ear is the last gate, not a tuning loop.
 - **Nothing read from a recording ships as a curve.** Stored per-partial pitch and amplitude
   envelopes split from a recording, plus a residual, is Roland US 11,127,387's claim 1. What ships is a
   patch of laws — a few waveforms of set overtones under **shared** envelopes, a filter law — tuned by
@@ -126,4 +128,6 @@ Only with the owner's approval of the tuned patch as the model's reference.
    reference, a turned control changing the next hit through the player
    (`plugins/mxm-model-drums/host-tests/tests/behaviour.rs`), `clap-validator` on both bundles, the cost
    probe; then the owner plays a kit of it.
-6. **DOX**: the crate's and the plugin's `AGENTS.md`, the plans, the brief.
+6. **DOX**: the crate's and the plugin's `AGENTS.md`, the plans, the brief. *Since the split
+   (2026-10-06):* the plans are in the read-only private archive; their history and measurements go
+   in the `NOTES.md` beside each `AGENTS.md`.

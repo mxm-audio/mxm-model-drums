@@ -14,7 +14,8 @@
 //! **The plugin's reference.** `export` writes a tuned patch as the body of
 //! `ringing_kick::reference()`, rounded to six figures, and `reference` renders that function beside
 //! the patch it came from and prints how far apart they are — the only way a patch reaches the
-//! plugin, and the owner's approval is needed before one does (root `AGENTS.md`, *Research boundary*).
+//! plugin, and the owner's approval is needed before one does (root `AGENTS.md`, *Research
+//! citations*; in full, mxm-kit's `docs/collection-rules.md`, *Research boundary*).
 //!
 //! **The rungs.** Every axis belongs to the rung that brings its element in; a rung searches its own
 //! and every earlier rung's axes, and holds every later one at its start, where each element is off

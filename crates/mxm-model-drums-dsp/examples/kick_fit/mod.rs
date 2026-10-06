@@ -358,9 +358,10 @@ pub fn session_targets(
 
 /// A room for the comparison only (`--room gain,t60`), never part of the drum: the takes were
 /// recorded in one, and a damped kick falls into its early reflections within 50–150 ms, so the
-/// comparison hears the render in a room like it (`docs/drum-model-fitting.md` §7, *Tell the drum
-/// from the room*). An eight-line feedback delay network with a Householder mix, each line losing
-/// what the T60 asks for its length; the render plus `gain` times the network's output.
+/// comparison hears the render in a room like it (mxm-drum-machine's `docs/drum-model-fitting.md`
+/// §7, *Tell the drum from the room*). An eight-line feedback delay network with a Householder mix,
+/// each line losing what the T60 asks for its length; the render plus `gain` times the network's
+/// output.
 pub static ROOM: std::sync::OnceLock<(f64, f64)> = std::sync::OnceLock::new();
 
 thread_local! {
@@ -433,7 +434,7 @@ pub fn write_kit(path: &Path, lines: &[KitLine]) -> Result<(), String> {
 }
 
 /// The trapezoidal state-variable filter's band output, unity at its centre
-/// (`docs/filters/02-topologies.md` §2.2).
+/// (mxm-kit's `docs/filters/02-topologies.md` §2.2).
 struct Band {
     k: f64,
     a1: f64,
@@ -1241,11 +1242,11 @@ pub fn layer_takes(hits: &[Hit], drum: &str, layer: u32) -> Result<LayerTakes, S
     })
 }
 
-/// The fast loop (`docs/drum-model-fitting.md` §7): the setting `base` and each `--try` on top of it
-/// rendered at this layer's velocity, and the listener's established differences against the
-/// layer's takes — only the parts asked for, only before the room — most audible first. With
-/// `--yardstick`, each take against the others; with `--neighbours`, other layers' takes; with
-/// `--shape`, the envelope a millisecond at a time.
+/// The fast loop (mxm-drum-machine's `docs/drum-model-fitting.md` §7): the setting `base` and each
+/// `--try` on top of it rendered at this layer's velocity, and the listener's established
+/// differences against the layer's takes — only the parts asked for, only before the room — most
+/// audible first. With `--yardstick`, each take against the others; with `--neighbours`, other
+/// layers' takes; with `--shape`, the envelope a millisecond at a time.
 #[allow(clippy::too_many_arguments)]
 pub fn fast_loop<V: Voice>(
     voice: &V,

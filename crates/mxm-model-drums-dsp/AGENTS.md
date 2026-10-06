@@ -148,12 +148,14 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
 - **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md)
   §7, not fitting** (the owner, 2026-09-25). A corpus fit's score is not a verdict on the sound. Work
   §5's order: onset, sweep and rest pitch, decay, balance; read the owner's phrases through §7's tables.
-- **Run the listener first** (`listen site <site>`, `listen compare --set`; `crates/mxm-listening`)
-  and read its reports before asking the owner what a sound does, and before a page goes to them.
+- **Run the listener first** (`listen site <site>`, `listen compare --set`; mxm-tools'
+  `crates/mxm-listening`) and read its reports before asking the owner what a sound does, and before
+  a page goes to them.
 - Serve the comparison site in the guide's §2 format with `ab_serve.py`, and run `ab_resonance.py`
-  and `ab_residuals.py` before the owner listens. On a model-drums site, call `ab_residuals.py`'s
+  and `ab_residuals.py` before the owner listens (all three in mxm-drum-machine's
+  `crates/mxm-drum-machine-dsp/tools/`). On a model-drums site, call `ab_residuals.py`'s
   `check` with the site's own rest-pitch table (it otherwise takes drum-machine pitches).
-- Measure with `docs/drum-model-fitting.md`'s tools, not with local metrics. Realism targets are
+- Measure with mxm-drum-machine's `docs/drum-model-fitting.md` tools, not with local metrics. Realism targets are
   research-only acoustic references. **Only the kick** is also measured beside the 909 bass drum,
   and only for impact; no other drum is compared with a 909.
 - **Good enough in a mix is the bar** (the owner, 2026-09-27): stop at differences near the owner's
@@ -167,7 +169,8 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   and a kick's beater). A layer's velocity comes from its takes' loudness (`--map-velocity`). Check a
   value on held-out drums before it lands in `reference.rs`. A constant that has to move from drum to
   drum is missing physics, not a setting. A listening point is never absorbed into the drum's settings.
-- Record each P1a measurement in the plan's revision table, not here.
+- Record each P1a measurement in the plan's revision table, not here. *Since the split
+  (2026-10-06):* the plan is in the read-only private archive; a new measurement goes in NOTES.md.
 
 # Verification
 
