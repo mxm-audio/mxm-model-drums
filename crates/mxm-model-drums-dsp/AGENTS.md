@@ -5,412 +5,168 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md)
 # Purpose
 
 Framework-free DSP for `mxm-model-drums`, the collection's realistic acoustic drum and percussion
-instrument: realism is the goal, physical modelling one of its tools (the owner, 2026-09-29). The
-product contract is `../../plans/plan-mxm-model-drums.md` (`plans/plan-mxm-model-drums.md` in the private archive); the
-first version's is `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive),
-its frozen surfaces [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
+instrument: realism is the goal, physical modelling one of its tools (the owner, 2026-09-29).
+Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
+(both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
-**Status: the plugin's engine, and the P1a spike beside it.** The sixteen-slot engine (`engine.rs`)
-plays the one available model, the Ringing kick (`ringing_kick.rs`, the synthesized kick of
-`synth_kick.rs` at its tuned reference); the plugin `mxm-model-drums` is being built on it. The
-physical side holds one membrane drum voice (batter, optional resonant head, optional snare wires)
-and three reference instruments — a kick, a snare, and the snare with its wires off — each fitted by
-scored grids against research-only recordings (the plan's revision table holds the fits); they are
-reserved in the catalogue (IDs 2 and 3) and play nothing until their controls are mapped.
+- **Status:** the sixteen-slot engine (`engine.rs`) plays the one available model, the Ringing kick
+  (`ringing_kick.rs`); beside it the P1a spike's physical membrane voice and three reference
+  instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
+- **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law) and
+  `mxm-part-routing` (the outputs), both framework-free. No GUI or plugin-framework types.
+- **Method:** `research:physical-modelling/physical-modelling-synthesis.md`, `drum-membranes.md` and
+  `snare-wires.md`. **No existing physical-modelling implementation was opened, and none may be**
+  (`research:physical-modelling/AGENTS.md`, *Don't open existing implementations*).
+- The synthesis technique, described: [`../../docs/drum-synthesis.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/drum-synthesis.md).
+  A new model's route, from a recording to a slot, as the Ringing kick took it:
+  [`../../docs/adding-a-drum-model.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/adding-a-drum-model.md).
 
-**Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law) and
-`mxm-part-routing` (the outputs), both framework-free. No GUI or plugin-framework types.
-
-The method is `research:physical-modelling/physical-modelling-synthesis.md` (§5 exciters and contact,
-§6 modes and gains) and `research:physical-modelling/drum-membranes.md` (§2 glide, §3 air loading,
-§4 two heads, §5 damping, §6 the strike) and `research:physical-modelling/snare-wires.md` (§2 the
-wires' physics, §5 what a reduced model keeps, §7 the method). No existing physical-modelling implementation was
-opened, and none may be (`research:physical-modelling/AGENTS.md`, *Don't open existing
-implementations*).
-
-The synthesis technique, described: [`../../docs/drum-synthesis.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/drum-synthesis.md).
-A new model's route, from a recording to a slot, as the Ringing kick took it:
-[`../../docs/adding-a-drum-model.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/adding-a-drum-model.md).
+Sources and status in full: [NOTES.md § Status and sources](NOTES.md#status-and-sources).
 
 # Ownership
 
-- `src/bessel.rs`: `J_m` by Bessel's integral, `J_m'`, and their zeros, for building membranes and
-  cavities only.
-- `src/membrane.rs`: the ideal circular membrane's modes: shapes, norms, gradient and mean weights.
-- `src/head.rs`: one head: air-loaded modes, internal, radiation and muffle loss and mass (a pillow
-  by mode shape), the calibrated glide, footprint-averaged strike gains and the microphone's complex weights.
-- `src/striker.rs`: the Hunt–Crossley striker and its one-sample-delay contact loop.
-- `src/residual.rs`: the dense band-energy residual above the explicit modes, with a spectral tilt.
-- `src/wires.rs`: snare wires — lumped wire groups against the resonant head, the re-contacts' buzz.
-- `src/cavity.rs`: the shell's air beyond its uniform compression: the rigid-walled cylinder's
-  acoustic modes, driven by both heads' positions and pushing back on their modes. The couplings
-  are held as one dense table per angular order and walked a whole row or column at a time.
-- `src/drum.rs`: the voice: batter and resonant head coupled by the shell's air and, optionally,
-  by radiating together; what the microphone hears, parking and reset.
-- `src/reference.rs`: the reference instruments, every value marked measured-from, calibrated or
-  chosen.
-- `src/synth_kick.rs`: the synthesized kick, a second kick model beside the physical one
-  (`plans/plan-mxm-model-drums-synth-kick.md`), built as the drum synth it becomes: separate
-  sections — a body (an oscillator with a pitch drop linear in hertz, a two-stage envelope, its own
-  drive), a second oscillator, up to 32 partials (the drum's lines: ratio to the body's pitch, level,
-  one or two stages, start phase, an own attack for a line that builds up), a band-passed noise click,
-  two noise bodies (one or two stages each), the owner's **tables** — up to three wavetables of
-  set, editable overtones (ratio, level, start phase), each overtone at a whole multiple of a common
-  step so one period loops, each table with its glide in two stages (a slow drop and a fast chirp),
-  two-stage envelope and moving low-pass (a subtractive
-  synth's oscillator and filter with a drum's overtones; built when the voice is, off the audio
-  thread) — and the owner's **animated filter** — white noise
-  through third-octave bands whose levels follow a law: a broad band (spectrum, rise, two stages, a
-  tilt that darkens it), the strike's contact (a level and a T60 per band) and four rings whose
-  centres move. Each band has its own noise (one noise summed across overlapping bands cancelled 12
-  dB), and a band's gain is calibrated as `bank_levels` reads it, every band playing, so the voice
-  plays the law the analysis fits (`bank_bands`, `bank_levels` and `Bank::level_db` are public for
-  that). Each section has its own velocity routes, is off at level 0, and shares only the strike and
-  the recording's low cut on the mix. The mix is the sum of the sections rendered alone, which a test
-  holds; internal complexity is free, the editor is what stays small (the owner, 2026-09-29). The
-  editor's controls are `Controls` — tune, the three waveforms' mix and decays, pitch depth and time,
-  attack, click, noise level and decay, tone — each neutral at the preset, mapped onto the engine by
-  `Controls::apply`, a pure function (the fit's `ctl_*` settings audition them). Velocity morphs
-  them: `SynthKickSpec::velocity` is the controls at the softest strike, and each strike plays the
-  preset under `Controls::default().toward(&velocity, 1 − v)` (the fit's `vs_*` settings); the hard
-  strike is the preset exactly.
-  The tables are shared (`Arc`): a clone, or `at_rate` at another sample rate, plays the same tables
-  without building them; `strike_with` strikes under the player's controls, velocity's own reaching
-  `reach` times as far (`Controls::scaled`), the two joined by `Controls::and`.
-- `src/ringing_kick.rs`: the Ringing kick, the plugin's model 1 — `controls`, the slot's twenty
-  general controls onto `Controls` and the velocity morph's reach (the brief's Appendix A: ranges an
-  eighth to eight times, off to +12 dB, ±24 semitones; 17–20 unused), `reading`, each control's
-  effect in its own unit taken from that mapping (what the panel reads), and `reference()`, the
-  tuned patch (see *Local Contracts*).
-- `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger groups, choke
-  groups, two voices a slot so a retrigger's cut ring fades over 5 ms, three kit LFOs, four routes a
-  slot (a hit reads the controls plus their routes and the keyboard's pitch, `SlotPatch::pitch`; Level and Pan follow theirs every sample), the
-  outputs through `mxm-part-routing`, peaks and reset. Model IDs are the brief's; an unavailable one
-  is silence.
+One line each; what every module and example holds, and the costs measured, is in
+[NOTES.md § Modules and examples in full](NOTES.md#modules-and-examples-in-full).
+
+- Physical voice: `src/bessel.rs` (Bessel functions and zeros, for building membranes and cavities
+  only), `src/membrane.rs`, `src/head.rs`, `src/striker.rs` (Hunt–Crossley), `src/residual.rs`,
+  `src/wires.rs`, `src/cavity.rs`, `src/drum.rs` (the voice, microphone, parking and reset), and
+  `src/reference.rs` (the reference instruments, every value marked measured-from, calibrated or chosen).
+- `src/synth_kick.rs`: the synthesized kick, built as separate sections (body, second oscillator,
+  partials, click, noise bodies, the owner's **tables** and **animated filter**). The mix is the sum
+  of the sections rendered alone, which a test holds; internal complexity is free, the editor is
+  what stays small (the owner, 2026-09-29). `Controls::apply` is a pure function; the hard strike is
+  the preset exactly. The tables are built off the audio thread and shared (`Arc`).
+- `src/ringing_kick.rs`: the Ringing kick, the plugin's model 1 — `controls` (the slot's twenty
+  general controls; 17–20 unused), `reading` (what the panel reads) and `reference()`, the tuned patch.
+- `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
+  two voices a slot (a retrigger's cut ring fades over 5 ms), three kit LFOs, four routes a slot, the
+  outputs through `mxm-part-routing`. Model IDs are the brief's; an unavailable one is silence.
 - `src/lib.rs`: the slot count and the Kit notes (36–51).
-- `tests/physics.rs`: the plan's §8 physics-sanity row for membranes.
-- `tests/engine.rs`: exact idle silence; a slot at zero playing the reference bit for bit and parking;
-  every control at its ends finite and under 16; the retrigger's fade and the new hit as if alone;
-  the choke group's fade; controls 17–20 exact no-ops; routes as source times amount, and Level's
-  amplitude law; unavailable models silent; reset at once; the general controls' stated reaches.
-- `tests/synth_kick.rs`: the synthesized kick's laws on synthetic signals, its sections'
-  separateness, the animated filter playing its law as the analysis reads it, a table playing its
-  overtones rounded to its step and joining its period without a step, the controls neutral at
-  the preset and moving what they name, and velocity moving them as far as the strike is soft.
-- `examples/model_drums_synth_kick_cost.rs`: what the synthesized kick costs to play, each section
-  alone and together (a voice of three tables and the animated filter: about 1.0 % of one core at
-  48 kHz, from 2.3 % once the filter worked its law out every 256 samples after the strike's first
-  50 ms and stopped running bands 100 dB under the strike's loudest; one filter stage a band instead
-  of two saved a further 0.16 % and cost 3–7 differences a layer, so two stay; building the voice 24
-  ms).
-- `examples/model_drums_engine_cost.rs`: what the sixteen-slot engine costs as the plugin plays it,
-  at 48 kHz in release (2026-09-30): idle 0.1 % of one core (1.0 % before silent slots were
-  skipped), one slot hit every 0.5 s 1.2 %, sixteen together 18.4 %, sixteen retriggered every 0.1 s
-  26.6 % (two voices a slot through each fade, and the filter's law worked out every 32 samples
-  through each strike), every control at +1 no dearer.
-- `examples/model_drums_p1a.rs`: the P1a renders and per-strike report.
-- `examples/model_drums_velocity_sweep.rs`, `model_drums_wire_sweep.rs`, `model_drums_kick_sweep.rs`:
-  the fit grids for the snare body, the wires and the kick; `model_drums_residual_probe.rs`,
-  `model_drums_wire_probe.rs`, `model_drums_kick_parts.rs`: probes that isolate one part.
-- `examples/model_drums_glide_check.rs`: the glide against Wagner's measured snare, read at the strike
-  and over the measured 340 ms window.
-- `examples/model_drums_kick_fit.rs`: the kick's corpus fit (the plan's revisions 22–23) — each real
-  kick's own settings and each of its listening points fitted by the cross-entropy method, every
-  candidate judged by the listener against the layer's real takes; `baseline` reads the reference
-  kick against every drum, `--set axis=value` probes one setting, `--from-fit` goes on from a saved
-  fit (`fit-named.tsv`, by name), `--freeze` holds settings, `--drum a+b` fits one drum's sessions
-  as one drum, and `page` writes a local listening site from saved fits. `render` is the fast loop
-  of fine-tuning (`docs/drum-model-fitting.md` §7): one layer's takes read once, each `--try` read
-  against them in seconds; `force` prints the beater's contact force through the strike.
-- `examples/model_drums_kick_synth_fit.rs`: the synthesized kick fitted to a recorded kick by the
-  same ruler, one rung of the plan's ladder at a time (`--rung N` searches that rung's settings and
-  every earlier one's, holding the later ones off); `render` is its fast loop, `page` its listening
-  page. `export` writes a tuned patch as `ringing_kick::reference()`'s body and `reference` checks
-that function against the patch (both need `--from-fit`). `analyse --layer N --take K` reads the whole patch from one take, no search: the listener's
-  modes linked into tracks (`mxm_listening::resynth::tracks`) give each line's first law, phase
-  coherent across the windows; the lines whose bands overlap are fitted together to the take's
-  waveform in their band (analysis by synthesis, the body with its glide, a thump line beside it);
-  what they leave is read in the filter's own bands (`bank_levels`) and the filter's ring law fitted
-  from 8 ms, then ring and contact together over every reading, each reading counted as far as its
-  window resolves its band. It writes `fit-named.tsv`, and `lines.wav` / `remainder.wav` beside it.
-- `examples/kick_fit/mod.rs`: the kick fits' shared machinery, included by each fit with `#[path]`
-  (the manifest and takes, the listener's reading and cost, the cross-entropy search, the comparison
-  room, the fast loop, the listening page, the shared options) and `tune`, a parallel bisection of
-  named settings (each round renders one point per thread across the setting's interval and keeps the
-  best point's neighbours; settings one after another, passes repeated while the loss falls; never
-  worse than its start) — the fast way to polish what a search leaves, where hand sweeps were slow. And
-  `step_search`, the owner's method (`docs/drum-model-fitting.md` §7): from a first try measured off
-  the takes, each setting one step to each side, the closer side kept or the step halved, passes
-  until one brings nothing — the fits' `steps` mode and the default search.
-  `--bands lo,hi` and `--window lo,hi` focus the cost on one part of the sound (a reading counts when
-  its band and window overlap them; one without either always counts), so one element of a voice is
-  fitted against what it makes, holding the others. `--kit FILE` hears a render with the kit it was
-  recorded in, for the comparison only (resonators at the sympathetic snare's and toms' pitches with
-  their decays, driven by the render, and the snare's wires as noise following them; `tune-kit`
-  finds their coupling levels with the voice held); without it nothing changes, to the byte. A voice gives only what differs,
-  through `Voice`: its setting's layout, its layers' velocities, the room's level and a raw render.
-  Moving it out of the physical fit left that fit's renders, pages and seeded searches byte-identical;
-  a change here must do the same, or say what it changes. It never holds a `main.rs`, which would make
-  it an example of its own.
+- Tests: `tests/physics.rs` (the plan's §8 physics-sanity row), `tests/engine.rs`, `tests/synth_kick.rs`.
+- Examples: `model_drums_synth_kick_cost.rs` and `model_drums_engine_cost.rs` (costs);
+  `model_drums_p1a.rs`; the sweeps and probes; `model_drums_glide_check.rs`;
+  `model_drums_kick_fit.rs` (the kick's corpus fit); `model_drums_kick_synth_fit.rs` (the
+  synthesized kick's fit, `export` and `reference`, `analyse`).
+- `examples/kick_fit/mod.rs`: the kick fits' shared machinery, included by each fit with `#[path]`.
+  A change here must leave the physical fit's renders, pages and seeded searches byte-identical, or
+  say what it changes. It never holds a `main.rs`, which would make it an example of its own.
 
 # Local Contracts
+
+Each rule's revision, measurement and reason: [NOTES.md § Laws, measurements and their history](NOTES.md#laws-measurements-and-their-history).
+
+## Constants and laws
 
 - **Every constant is labelled for what it is.** In a reference instrument it is *measured-from*
   (cited), *calibrated* (the measured quantity named) or *chosen*. In a law it is *published*, with
   the research section, or *derived*, with the derivation in the module's doc comment. No kick drum
-  was measured in any document the research obtained, so the kick's values are chosen.
-- **Published laws:** air mass loading, the quadratic internal loss, the two heads' air spring on
-  their mean displacements, the energy-driven glide with Berger's constant calibrated down (§2.4).
-  **Derived here, each stated where it is used:** every mode's baffled radiation loss (closed back,
-  and the dipole law for a head open behind), the two heads' mutual radiation (the two-source law),
-  a pillow's loss and mass by mode shape and its loss on the dense residual, the contact solved
-  within the sample, the residual's steep input, the closed-cylinder air spring constant, the
-  microphone as each mode's retarded Rayleigh integral with its gradient share, the dense residual, and the dense head's resistance at the contact (its values
-  calibrated to the measured stick force and contact). **Chosen stand-in:** the residual's drive grows
-  with the local strain under the tip, for the upward energy and local stiffening a linear head does
-  not have; it is calibrated to a wires-off snare's brightness against velocity. The research page lists the close perspective as
-  unverified; it stays derived until a measurement settles it.
-- **A listening point is a label of the recording, and it sets signs, not only distances** (the
-  plan's revision 22; the owner: the kick's inside microphone "sounded very different"). Heads count
-  inward as positive. Inside the shell (`mic_inside`) both heads' inward motion comes towards the
-  microphone: a strike starts as a compression and both heads add. From the front, the resonant
-  head is near and the batter, heard through the drum, pushes the other way (`batter_mix` negative);
-  from the beater side, the resonant head does (`resonant_mix` negative). The defaults, `batter_mix`
-  1 and `mic_inside` false, are the outside sign every render before revision 22 used, so they are
-  bit-identical. A recording's absolute polarity is its microphone's wiring: a fit matches each
-  listening point's sign to its takes' first swing.
-- **The kick's corpus fit is judged by the listener** (`examples/model_drums_kick_fit.rs`). Its loss
-  is `compare_to_set` against each layer's real takes: every reading's difference beyond the takes'
-  own spread, in thresholds, capped at eight and weighted by salience, and a penalty for a reading
-  the takes hold and the render lacks. Two lessons are built in. A kick's glide read in a 40 ms
-  window holds two or three periods and swings hundreds of cents between takes, so only what lies
-  beyond the spread counts. The late 2–8 kHz level on a kit's kick microphone is the snare's wires
-  and the room (kit bleed); bleed only adds, so the late high frequencies (the texture readings, the
-  spectral median and centroid from 60 ms) count one way, where the render holds more than the takes
-  (left out altogether, a fit gave the model 18–21 dB more than any take). A difference counts as
-  `8·ln(1 + u/8)` thresholds, growing slowly but still pulling: a hard cap at eight left a rest pitch
-  50 % off costing what 10 % off did, and the fit never retuned. Renders are matched to the takes'
-  body loudness, and a drum's batter starts from its takes' fundamental while it is loud (the lowest
-  strong line at 10–60 ms), not their late rest.
-- **A pillow damps by mode shape** (`HeadSetup::muffle_spread`, the plan's revision 22). A damper
-  touching a head in one place takes the axisymmetric modes fully; each pair with nodal diameters
-  keeps one orientation with its node through the damper, which rings on, and the head's one
-  orientation per pair takes a share of the loss between the two. A share of 1 is the uniform muffle
-  every render before it used, bit-identical. A pillowed 24-inch kick's fundamental falls about 30 dB
-  in its first 60 ms while its (1,1) and higher lines ring about a second: its late rest pitch is the
-  surviving (1,1), and a fit that read it as the fundamental tuned the whole drum a fifth high. The
-  part of a pillow that moves with the head adds its mass the same way (`HeadSetup::muffle_mass`,
-  0 in the references): the tension is set from the head's own tuning, so the pillow lowers what it
-  touches. Big Rusty's two sessions need none (the plan's revision 23).
-- **Laws the kick's fine-tuning found, each off in the references** (so every render before
-  them is bit-identical; `plans/plan-mxm-model-drums-kick-alike.md`), each with its test:
-  - *A pillow damps the dense residual too* (`DrumSpec::residual_muffled`): the residual stands for
-    the head's dense upper modes, nearly all with nodal diameters. Without it a pillowed kick carried
-    20 dB more 1.6–6.4 kHz at 30–150 ms than its takes.
-  - *The contact solved within the sample* (`DrumSpec::implicit_contact`, `striker.rs`): read one
-    sample late, the force chased the head's yielding patch and chattered at a fixed number of samples
-    per swing — 43, 85 and 161 turns in one felt contact at 44.1, 96 and 192 kHz — and a lossy felt
-    nearly doubled its own peak force.
-  - *The residual's steep input* (`DrumSpec::residual_steep_input`, `residual.rs`): a two-pole
-    band-pass let a felt beater's slow push into every band at 6 dB an octave, so a kick's top rang
-    through the whole contact; the force now reaches each band at 12 dB an octave, as the law says.
-  - *The port as a Helmholtz resonator* (`DrumSpec::port_radius_m`, `port_damping`,
-    `port_heard_m`; 0 keeps the static `port_relief`): the air in the hole is a plug the shell's
-    pressure moves and that relieves it. The pillow does not touch it, so its ring outlives the
-    heads' — Big Rusty's damped takes hold their 25–50 Hz octave within a few dB of the fundamental's
-    and past it (−23 dB at 80 ms against −40). Outside the drum it takes from the heads below its
-    resonance, as a ported box does.
-  - *A filled shell loses as it is compressed* (`DrumSpec::air_loss_s`): a pillow filling part of the
-    shell is a porous absorber, so the pressure gains a lossy part in the compression's rate — a
-    dashpot on the heads' breathing alone. With the port's resonator the full air spring lifted Big
-    Rusty's breathing member 11–17 dB over its takes at 100–200 Hz; a loss time near 1 ms holds it.
-  - *A filled shell's air slows* (`DrumSpec::shell_fill`): in a porous fill the compression tends to
-    isothermal, so the air spring softens by up to 1/γ and the cavity's modes drop by up to √γ. An
-    18-inch shell's first axial mode moves from 375 Hz towards 317 Hz, where Big Rusty's damped takes
-    hold their strongest resonance above 300 Hz; it removed the model's resonance differences.
-  - *A pillow that lets go* (`DrumSpec::pillow_resistance`, `pillow_stiffness`, `pillow_preload_m`,
-    `pillow_at`, `pillow_patch`): a one-sided spring and dashpot on a patch of each head, pressing only
-    while the head bulges into the shell. It roughened Big Rusty's body as the takes' is roughened but
-    traded as many differences as it removed; off in every fitted setting so far.
-  - *How much of the force's instantaneous share is heard* (`DrumSpec::direct_share`, 1 in the
-    references): the share, derived for a stick's crack, made a felt kick's first push nearly as loud
-    as its swing back; Big Rusty's takes hold it 7 dB under. A drum-type value while the corpus says
-    whether it is one constant.
-  - *The microphone's low cut* (`DrumSpec::mic_low_cut_hz`, 0 in the references; the fit's
-    `low_cut_hz` per listening point): a microphone and its preamplifier pass no steady pressure, so
-    no take holds the net push of a head driven into the shell. The model's output did — Big Rusty's
-    damped kick carried a mean 31 dB under its RMS where the takes' lie 60–70 dB under — and its first
-    half-cycle stood as high as the swing back. A second-order Butterworth high-pass on the output at
-    the recording's corner; 25 Hz took Big Rusty's three layers from 25, 24 and 34 established
-    differences to 24, 20 and 32 before anything was retuned. A per-recording setting, as the beater
-    is.
-- **Two heads may radiate together** (`DrumSpec::mutual_radiation`, 0 in the references, so every
-  render before it is bit-identical; the plan's revision 23). Like axisymmetric modes of the two
-  heads share a mutual resistance `sinc(kL)·√(R_b·R_r)`, the two-source law, symmetric and never
-  more than the heads' own, so the pair stays passive (`tests/physics.rs` holds both). The member
-  that breathes loses about twice one head's radiation; the member whose heads move in and out in
-  turn hardly radiates and rings on. Revision 21 took the whole-drum form out of the snare, whose
-  recordings lose both members alike; a kick's heads are tuned alike and its recordings hold pairs of
-  lines a few hertz apart, one dying in under a second and the other ringing five to seven. The kick
-  fit sets it per drum until the corpus says whether it is one constant.
-- **One drum recorded in several sessions is fitted as one drum** (`--drum a+b`, the plan's revision
-  23): every setting shared except what changes between recordings — each session's pillow, its
-  velocities and its microphones. Big Rusty's damped and undamped kick fit as one drum better than
-  as two, and the undamped session's pillow went to nothing on its own: a pillow is a setting of one
-  drum, which is what presets from few models need.
-- **The wires' contact is read between the free motion and the kick** (the plan's revision 21):
-  the heads `rotate`, the wire groups `drift`, then `Wires::step` reads the contact from where both
-  stand and kicks both. Until revision 21 it closed a sample late, as the stick's contact still does
-  (`research:physical-modelling/physical-modelling-synthesis.md` §5.3); wires resting on or pressed
-  onto the head stay in contact, and the lag held a snare at −33 dB indefinitely. It is still not
-  the SAV scheme the snare-wire page recommends (§7.5); a contact loss of 5 s/m went unstable on a
-  hard strike, and the fits stayed at 2.
-- **The wires' buzz follows what they do now** (revision 21). Each landing after a flight of at
-  least 0.5 ms drives it by its impact speed (`impact_gain`, optionally capped at
-  `impact_saturation_mps`), beside the contact force's high frequencies; a group's share of the
-  drive ramps in over its first `randomised_after_returns` landings; wires may rest on the head
-  (a zero gap) or be pressed on (a negative gap, counted from rest so the drum at rest is still).
-  With wires held off by a gap and a buzz that stored 0.6 s of hiss, a snare's wires fell silent at
-  about 400 ms and its late buzz was a smooth decay; the recordings' keep slapping, in clusters, as
-  long as the head rings. `tests/physics.rs` guards both (`resting_wires_keep_slapping_after_gapped_ones_stop`,
-  `preloaded_wires_come_to_rest`).
+  was measured, so the kick's values are chosen. Which laws are published, derived or a chosen
+  stand-in: [NOTES.md § Labelling](NOTES.md#labelling-and-the-laws-used).
+- **The laws the kick's fine-tuning found are each off in the references**, so every render before
+  them is bit-identical, and each has its test: `DrumSpec::residual_muffled`, `implicit_contact`,
+  `residual_steep_input`, the port's resonator, `air_loss_s`, `shell_fill`, the pillow that lets go,
+  `direct_share` (1 in the references) and `mic_low_cut_hz`
+  ([NOTES.md § Pillows and the kick's laws](NOTES.md#pillows-and-the-laws-the-kicks-fine-tuning-found)).
+- **A pillow damps by mode shape** (`HeadSetup::muffle_spread`; a share of 1 is the uniform muffle,
+  bit-identical) and adds its mass the same way (`HeadSetup::muffle_mass`, 0 in the references).
+- **Two heads may radiate together** (`DrumSpec::mutual_radiation`, 0 in the references): symmetric
+  and never more than the heads' own, so the pair stays passive (`tests/physics.rs` holds both).
 - **The model keeps its full band; brightness a user can EQ away is not cut** (the owner, revision
-  21: "The user can do that themselves with an EQ if the want. But they cannot get it back if it is
-  never there"). The picked snare's buzz runs 2-18 dB over its recording above 6.4 kHz; a low-pass
-  at 8 kHz matched it and was removed. Fix what an EQ cannot: the physics, the timing, the balance
-  between parts. The buzz's top cannot be shaped by its tilt or top band anyway: each half-octave
-  band's skirt falls only 6 dB an octave, so the lower bands' skirts set it.
-- **A force that depends on both heads' positions is read after their free motion** (the plan's
-  revision 19). Each sample: both heads `rotate` (free motion), the shell's air force is read from
-  the positions that leaves, then every force is applied with `kick`. Read before the motion and
-  applied after it, the air spring's force lagged by a sample and fed energy in. The cap on
-  internal loss had hidden that gain; with a 2 s loss and no cascade it grew a snare to 10⁴ times
-  full scale. `tests/physics.rs` guards it (`a_long_ringing_pair_of_heads_does_not_gain_energy`).
-  The stick's contact, one-sided and dissipative, keeps its one-sample delay; the wires' no longer
-  does (below).
-- **The glide keeps each mode's action** (the plan's revision 20). A tension change slow against a
-  mode's period keeps E/ω, so a retuned mode's amplitude goes as ω^(-1/2). Keeping its displacement
-  added energy on every rise, and on a slack head the energy the glide reads fed its own rise, up to
-  the frequency ceiling. The glide is also capped at an octave (`GLIDE_MAX_RATIO`).
-- **The wires' late contact is kept inside its stability limit** (revision 20). Its stiffness
-  k·α·δ^(α−1) may reach half of 4·m_eff/dt² (the wire group and the head at the contact in
-  series). Past that compression the law continues as a straight line, and the Hunt–Crossley loss
-  at most doubles the force. A slack resonant head had let the wires sink deep enough to blow up.
-  The research's SAV scheme (`research:physical-modelling/snare-wires.md` §7.5) remains the full
-  answer. `tests/physics.rs` guards the case (`wires_under_a_slack_resonant_head_stay_bounded`).
-- **The microphone hears each mode through one complex weight** (the plan's revision 20): the
-  retarded Rayleigh integral over the head, with the gradient share from the same integral's
-  normal derivative, applied as a phase turn of the mode's phasor. It replaced static weights
-  through one low-pass at `c/(2πR)` and a point-source proximity term, which heard a close
-  microphone's asymmetric modes 4–23 dB short and lifted the lows as if the head were a point. A
-  head pushed into the shell sounds as a rarefaction first, as 46 of 70 recorded snares do.
-- **Every mode radiates** (revision 20): the exact baffled radiation of its shape, not a piston's
-  for the axisymmetric modes only. The drum's radiation scale is a per-drum calibration on the modes
-  with a mean displacement, each head radiating alone. The whole drum as one small source (a damper
-  on both heads' net volume velocity) was built and rejected in revision 21: it keeps the (0,1)
-  member whose heads move together ringing for seconds, where recorded snares lose both members at
-  nearly the same rate. `head::tests::modal_radiation_meets_the_small_piston` pins the small-`ka`
-  limit.
-- **The shell's air has modes, not only a spring** (revision 21, `cavity.rs`). Each rigid-wall
-  cavity mode is an oscillator driven by both heads' displacements projected on its shape, read
-  between the heads' free motion and their kick, and it follows the same drift, one pressure, kick
-  order. Kicked with one pressure while the heads felt another, the cavity lagged a sample and grew
-  a snare to +160 dB within 0.25 s. The cavity modes' own damping is chosen at 0.2 % (the walls'
-  boundary layers); at 1 % the batter's (1,1) ring, heavily loaded by the cavity's air, died two to
-  three times faster than any recording's.
-- **The forces' direct share of the heard acceleration is low-passed at the top explicit mode**
-  (revision 21). Heard sample by sample it passed the stick's first contact step to the microphone
-  as a click 18 dB over any recording's content above 5 kHz; left out, it took the struck
-  membrane's early pressure pulse with it.
-- **A wire group's return counts only after a real flight** of at least 0.5 ms (`wires.rs`). Contact
-  chatter during the head's push counted as returns ran the buzz's ramp to full within the push.
-- **The stick's contact is calibrated at `mode_ratio_limit` 9.** At 20× the contact rattled
-  against the top modes (revision 20); recalibrate the contact patch before raising it.
-- **A strike meets the head where it is.** The striker reads the head's current displacement and
-  velocity at the strike point, and mode gains apply at the modes' inputs, so a re-strike, a roll or
-  a moved strike point behave physically (`tests/physics.rs`). After a bounce the tip flies free for a
-  window longer than the measured re-contacts, so the head can meet it again; a strike's reported
-  contact is its span, re-contacts included.
-- **The Ringing kick's reference is tuned, and approved to ship.** It is the tables' patch tuned by
-  listening against Virtuosity's hard kick, which the owner made the kick's reference and Init
-  (2026-09-30) under his reading of the patent: three shared envelopes on three waveforms, no partial
-  followed (`plans/plan-mxm-model-drums-plugin-v1.md` revision 2). It changes only by the fit tool's
+  21). Fix what an EQ cannot: the physics, the timing, the balance between parts.
+
+## Listening points and fits
+
+- **A listening point is a label of the recording, and it sets signs, not only distances.** Heads
+  count inward as positive; `mic_inside`, `batter_mix` and `resonant_mix` set the signs. The
+  defaults (`batter_mix` 1, `mic_inside` false) are bit-identical to the outside sign. A fit matches
+  each listening point's sign to its takes' first swing.
+- **The kick's corpus fit is judged by the listener** (`compare_to_set` against each layer's real
+  takes): only a difference beyond the takes' own spread counts, as `8·ln(1 + u/8)` thresholds; the
+  late high frequencies count one way (kit bleed only adds). Renders are matched to the takes' body
+  loudness ([NOTES.md § Listening points](NOTES.md#listening-points-and-the-kicks-corpus-fit)).
+- **One drum recorded in several sessions is fitted as one drum** (`--drum a+b`): every setting
+  shared except each session's pillow, velocities and microphones.
+
+## Order of operations within a sample
+
+Why each, and what broke: [NOTES.md § The order of forces](NOTES.md#the-order-of-forces-the-glide-the-microphone-radiation-and-the-cavity).
+
+- **A force that depends on both heads' positions is read after their free motion**: both heads
+  `rotate`, the shell's air force is read from where they stand, then every force is applied with
+  `kick` (`a_long_ringing_pair_of_heads_does_not_gain_energy`).
+- **The wires' contact is read between the free motion and the kick**: heads `rotate`, wire groups
+  `drift`, then `Wires::step` reads and kicks both. The stick's contact keeps its one-sample delay.
+- **The cavity modes follow the same drift, one pressure, kick order** (`cavity.rs`); their own
+  damping is chosen at 0.2 %.
+- **The glide keeps each mode's action** (E/ω), capped at an octave (`GLIDE_MAX_RATIO`).
+
+## Stability and the strike
+
+- **The wires' late contact is kept inside its stability limit**: stiffness may reach half of
+  4·m_eff/dt², then the law continues as a straight line
+  (`wires_under_a_slack_resonant_head_stay_bounded`). The SAV scheme (`research:physical-modelling/snare-wires.md`
+  §7.5) remains the full answer.
+- **The wires' buzz follows what they do now**: each landing after a flight of at least 0.5 ms drives
+  it by impact speed; **a return counts only after a real flight** of at least 0.5 ms (`wires.rs`).
+  `resting_wires_keep_slapping_after_gapped_ones_stop`, `preloaded_wires_come_to_rest`.
+- **The microphone hears each mode through one complex weight** (the retarded Rayleigh integral with
+  its gradient share). **Every mode radiates** its exact baffled radiation
+  (`head::tests::modal_radiation_meets_the_small_piston`). **The forces' direct share of the heard
+  acceleration is low-passed at the top explicit mode.**
+- **The stick's contact is calibrated at `mode_ratio_limit` 9.** Recalibrate the contact patch before
+  raising it.
+- **A strike meets the head where it is**: the striker reads the head's current displacement and
+  velocity, so a re-strike, a roll or a moved strike point behave physically (`tests/physics.rs`); a
+  strike's reported contact is its span, re-contacts included.
+
+## The Ringing kick, the engine and realtime
+
+- **The Ringing kick's reference is tuned, and approved to ship.** It changes only by the fit tool's
   `export` from a patch the owner has approved, and its `reference` mode must then show the function
-  within −100 dB of the patch at every velocity (it reads −110 to −119). Its values are six figures of
-  the patch, kept as tuned (the tables' Q is the patch's 0.7071, not 1/√2). `OUTPUT_TRIM` is measured:
-  the hardest strike at zero alone peaks at −1 dBFS, the drum machine's plane.
-- **The engine's realtime shape.** `Engine::new` builds the kick's tables and every slot, and
-  `set_sample_rate` rebuilds the voices at a new rate with the tables shared: both allocate and run
-  where the host allows, never in `process`. `trigger_group`, `choke`, `process_routed` and `reset`
-  allocate and free nothing. A silent slot is not rendered, routed or metered (the owner, 2026-09-30:
-  "skip the silent slots"), and the LFOs' values are worked out only where a sounding slot's Level or
-  Pan, or a hit, reads them; their phases move every sample. The slots live on the heap (two voices a slot, about half a megabyte in
-  all, overflowed a test thread's stack).
+  within −100 dB of the patch at every velocity. Its values are six figures of the patch, kept as
+  tuned (the tables' Q is the patch's 0.7071, not 1/√2). `OUTPUT_TRIM` is measured: the hardest
+  strike at zero alone peaks at −1 dBFS ([NOTES.md § The Ringing kick](NOTES.md#the-ringing-kick-and-the-engine)).
+- **The engine's realtime shape.** `Engine::new` and `set_sample_rate` allocate and run where the host
+  allows, never in `process`. `trigger_group`, `choke`, `process_routed` and `reset` allocate and
+  free nothing. A silent slot is not rendered, routed or metered (the owner, 2026-09-30); LFO values
+  are worked out only where read, their phases move every sample. The slots live on the heap.
 - **Realtime shape, even as a spike:** `MembraneDrum::new` allocates and evaluates Bessel functions,
   so it is never called on an audio thread. `tick`, `strike` and `set_strike_point` allocate nothing.
   A drum parks at exact zeros once its output and every mode's bound fall below the park level, and
   costs nothing while parked.
 - **Recursion is `f64`**, and the output is `f32`.
-- **Speed work leaves every render bit-identical** (the plan's revision 21). A layout change keeps
-  each sum's terms and their order: loops may run side by side (every wire group's contact point in
-  one pass over the modes, a cavity order's modes a row at a time), and a dropped coupling may
-  become an exact zero, but a sum is never split or reassociated. Check it by rendering the
-  reference kick and snare and a fine-tuning row before and after and comparing the files byte for
-  byte. Anything that changes the output, such as fewer cavity modes, is a model change: at a
-  1.5 kHz cavity top the kick's octave levels moved up to 9 dB, because the high cavity modes load
-  the heads together even far off resonance.
+- **Speed work leaves every render bit-identical.** A layout change keeps each sum's terms and their
+  order; a sum is never split or reassociated. Check by rendering the reference kick and snare and a
+  fine-tuning row before and after and comparing the files byte for byte. Anything that changes the
+  output, such as fewer cavity modes, is a model change ([NOTES.md § Speed work](NOTES.md#speed-work)).
 
 # Work Guidance
 
+The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fine-tuning-a-drum-in-full).
+
 - **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/drum-model-fitting.md)
-  §7, not fitting** (the owner, 2026-09-25: "Remember there are instructions in the dox for what you
-  should look out for when fitting these models", "Finetuning, not fitting").
-  - A corpus fit places each drum's settings and the shared constants. Its score is not a verdict on
-    the sound.
-  - From there, work §5's order: onset, sweep and rest pitch, decay, balance. Read each of the
-    owner's phrases through §7's tables, *Acoustic drum models in particular* first, and measure it
-    as a profile per window.
-  - **Run the listener first.** `listen site <site>` (`crates/mxm-listening`) writes what differs on
-    every row, ranked by audibility and in the owner's words, and `listen compare --set` reads a render
-    against every round robin of its layer; read the reports before asking the owner what a sound
-    does, and before a page goes to them.
-  - Serve the comparison site in the guide's §2 format with `ab_serve.py`, so the owner can draw on
-    the four views, and run `ab_resonance.py` and `ab_residuals.py` before they listen.
-  - `ab_residuals.py` takes each row's pitch from `mxm-drum-machine-dsp`'s `model.rs` by row id. On a
-    model-drums site that hands a row some drum-machine voice's pitch, and its pitch checks
-    (harmonics, strongest partial, early pitch) are then wrong or skipped. Call its `check` with the
-    site's own rest-pitch table (revision 21 reported flags from the wrong table before this was
-    found).
-- Measure with `docs/drum-model-fitting.md`'s tools, not with local metrics. Every drum's realism
-  target is research-only acoustic references. **Only the kick** is also measured beside the 909
-  bass drum, and only for impact. The owner's clarifications of 2026-09-24: kicks should sound like
-  real kicks with the 909 bass drum's power, not like a 909, and no other drum is compared with a
-  909.
-- **Good enough in a mix is the bar** (the owner, 2026-09-27: *"The drums will be used in a mix with
-  other things and effects etc on them. There is no point it getting too accurate with a single
-  drum. They must just be good enough."*). A drum is finished when it holds up beside its recording
-  and in a mix, not when every reading matches one hit; stop at differences near the owner's
-  thresholds (`crates/mxm-listening`, calibrated locally) rather than chasing them.
-- **Owner listening is the last gate, not a tuning loop** (the owner, 2026-09-24: *"Why are you making
-  me judge such unfinished work? It is a waste of time"*). Bring a render to the owner only when the
-  fitting tools show it inside the reference ranges on all three of: the attack, the ring's spectral
-  shape over time, and the change from soft to hard. Until then, iterate against the measurements.
-- **Fit calibrations across the corpus, not one drum** (the owner, 2026-09-25, on overfitting; the
-  plan's §4.9).
-  - A drum type's shared physics constants take one value for every recording of that type.
-    Radiation, the glide constant, the loss law and the cascade are such constants.
-  - Each recording gets only its own physical settings: tunings, damping, head thickness, strike
-    point, microphone and depth — and, for a kick, its beater: mass, stiffness and felt
-    (`plans/plan-mxm-model-drums-kick-alike.md` §4, approved by the owner on 2026-09-28). This list
-    came from the snare, whose stick was measured; no kick beater was, a kit's pedal and beater differ
-    from recording to recording as its tuning does, and the parent plan's §4.5 makes the implement a
-    strike axis.
-  - A layer's velocity comes from its takes' loudness (`docs/drum-model-fitting.md` §7), not from a
-    fit: the kick fit's `--map-velocity`.
-  - Before a value lands in `reference.rs`, check it on drums held out of the fit.
-  - A constant that has to move from drum to drum is missing physics, not a setting.
-  - Each recording's listening point (inside, batter side, front, under the wires) is a label of the
-    recording, never absorbed into the drum's settings (§4.6).
+  §7, not fitting** (the owner, 2026-09-25). A corpus fit's score is not a verdict on the sound. Work
+  §5's order: onset, sweep and rest pitch, decay, balance; read the owner's phrases through §7's tables.
+- **Run the listener first** (`listen site <site>`, `listen compare --set`; `crates/mxm-listening`)
+  and read its reports before asking the owner what a sound does, and before a page goes to them.
+- Serve the comparison site in the guide's §2 format with `ab_serve.py`, and run `ab_resonance.py`
+  and `ab_residuals.py` before the owner listens. On a model-drums site, call `ab_residuals.py`'s
+  `check` with the site's own rest-pitch table (it otherwise takes drum-machine pitches).
+- Measure with `docs/drum-model-fitting.md`'s tools, not with local metrics. Realism targets are
+  research-only acoustic references. **Only the kick** is also measured beside the 909 bass drum,
+  and only for impact; no other drum is compared with a 909.
+- **Good enough in a mix is the bar** (the owner, 2026-09-27): stop at differences near the owner's
+  thresholds rather than chasing them.
+- **Owner listening is the last gate, not a tuning loop** (the owner, 2026-09-24): bring a render only
+  when the tools show it inside the reference ranges on the attack, the ring's spectral shape over
+  time, and the change from soft to hard.
+- **Fit calibrations across the corpus, not one drum** (the plan's §4.9). Shared physics constants
+  (radiation, glide constant, loss law, cascade) take one value per drum type; each recording gets
+  only its own physical settings (tunings, damping, head thickness, strike point, microphone, depth,
+  and a kick's beater). A layer's velocity comes from its takes' loudness (`--map-velocity`). Check a
+  value on held-out drums before it lands in `reference.rs`. A constant that has to move from drum to
+  drum is missing physics, not a setting. A listening point is never absorbed into the drum's settings.
 - Record each P1a measurement in the plan's revision table, not here.
 
 # Verification
