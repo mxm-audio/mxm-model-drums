@@ -17,9 +17,9 @@ Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mx
 - **Method:** `research:physical-modelling/physical-modelling-synthesis.md`, `drum-membranes.md` and
   `snare-wires.md`. **No existing physical-modelling implementation was opened, and none may be**
   (`research:physical-modelling/AGENTS.md`, *Don't open existing implementations*).
-- The synthesis technique, described: [`../../docs/drum-synthesis.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/drum-synthesis.md).
+- The synthesis technique, described: [`../../docs/drum-synthesis.md`](../../docs/drum-synthesis.md).
   A new model's route, from a recording to a slot, as the Ringing kick took it:
-  [`../../docs/adding-a-drum-model.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/adding-a-drum-model.md).
+  [`../../docs/adding-a-drum-model.md`](../../docs/adding-a-drum-model.md).
 
 Sources and status in full: [NOTES.md § Status and sources](NOTES.md#status-and-sources).
 
@@ -145,7 +145,7 @@ Why each, and what broke: [NOTES.md § The order of forces](NOTES.md#the-order-o
 
 The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fine-tuning-a-drum-in-full).
 
-- **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/drum-model-fitting.md)
+- **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md)
   §7, not fitting** (the owner, 2026-09-25). A corpus fit's score is not a verdict on the sound. Work
   §5's order: onset, sweep and rest pitch, decay, balance; read the owner's phrases through §7's tables.
 - **Run the listener first** (`listen site <site>`, `listen compare --set`; `crates/mxm-listening`)

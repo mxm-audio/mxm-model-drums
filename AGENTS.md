@@ -111,6 +111,8 @@ technique or paper it comes from.
 
 # Ownership
 
+- `docs/drum-synthesis.md`: the Ringing kick's synthesis as a technique. A guide, owned here since the split (2026-10-06).
+- `docs/adding-a-drum-model.md`: the route from a recorded drum to a model a slot plays. A guide, owned here since the split (2026-10-06).
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,
 `CONTRIBUTING.md`, `.cargo/`, `.github/`, `bundler.toml`, `test-bundles.txt` and `xtask/`.
 Each folder with an `AGENTS.md` owns its contents; the index is below.

@@ -378,7 +378,7 @@ each.
 
 ## Fine-tuning a drum, in full
 
-- **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/drum-model-fitting.md)
+- **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md)
   §7, not fitting** (the owner, 2026-09-25: "Remember there are instructions in the dox for what you
   should look out for when fitting these models", "Finetuning, not fitting").
   - A corpus fit places each drum's settings and the shared constants. Its score is not a verdict on

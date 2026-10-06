@@ -111,7 +111,7 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 - Keep maker, library and model names out of labels, presets and parameter values; the research
   mapping lives in the plans.
 - A new model is a catalogue row in the DSP crate and an `AVAILABLE_MODELS` entry here, never a new
-  parameter; its whole route is [`../../docs/adding-a-drum-model.md`](https://github.com/mxm-audio/newdawn-workspace/blob/main/docs/adding-a-drum-model.md).
+  parameter; its whole route is [`../../docs/adding-a-drum-model.md`](../../docs/adding-a-drum-model.md).
 
 # Verification
 
