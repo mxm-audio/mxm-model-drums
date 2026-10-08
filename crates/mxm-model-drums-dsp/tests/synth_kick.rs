@@ -2,7 +2,8 @@
 //! `plans/plan-mxm-model-drums-synth-kick.md` §3).
 
 use mxm_model_drums_dsp::synth_kick::{
-    BANK_OFF_DB, Bank, Body, Broad, Noise, Overtone, PARTIALS, Partial, Partials, Ring, Table, Tone,
+    BANK_OFF_DB, Bank, Body, Broad, Noise, Overtone, PARTIALS, Partial, Partials, Ring, Table,
+    Tone, Wires,
 };
 use mxm_model_drums_dsp::{SynthKick, SynthKickSpec};
 
@@ -496,4 +497,67 @@ fn velocity_moves_the_controls_as_far_as_the_strike_is_soft() {
         (hz / want - 1.0).abs() < 2e-3,
         "{hz:.3} Hz, not {want:.3} Hz"
     );
+}
+
+/// A snare's wires are silent until their return, then sound; a softer strike's controls bring them
+/// back sooner (`Controls::wires_delay`).
+#[test]
+fn the_wires_wait_for_their_return() {
+    use mxm_model_drums_dsp::Controls;
+    let d = SynthKickSpec::default();
+    let wired = SynthKickSpec {
+        body: Body {
+            level: 0.0,
+            ..d.body
+        },
+        bank: Bank {
+            level: 1.0,
+            wires: Wires {
+                band: Broad {
+                    level_db: -20.0,
+                    t60_s: 0.3,
+                    ..d.bank.broad
+                },
+                delay_s: 0.015,
+            },
+            ..d.bank
+        },
+        ..d
+    };
+    let ms = |t: f64| (t * RATE / 1000.0) as usize;
+    let out = render(wired, 1.0, 0.05);
+    assert!(rms(&out[..ms(14.0)]) < 1e-6, "sound before the return");
+    assert!(rms(&out[ms(17.0)..ms(30.0)]) > 1e-3, "no wires after it");
+    let mut voice = SynthKick::new(wired, RATE);
+    let sooner = Controls {
+        wires_delay: 0.5,
+        ..Controls::default()
+    };
+    voice.strike_with(&sooner, 1.0, 1.0);
+    let mut out = vec![0.0f32; ms(14.0)];
+    voice.render(&mut out);
+    assert!(rms(&out[ms(9.0)..]) > 1e-3, "no wires at half the delay");
+}
+
+/// With `fresh_noise` each strike after a voice's first has noise of its own, the first as without it;
+/// without, every strike replays the first's.
+#[test]
+fn fresh_noise_moves_the_seed_each_strike() {
+    let strikes = |spec: SynthKickSpec| -> [Vec<f32>; 2] {
+        let mut voice = SynthKick::new(spec, RATE);
+        std::array::from_fn(|_| {
+            voice.strike(0.8);
+            let mut out = vec![0.0f32; (0.2 * RATE) as usize];
+            voice.render(&mut out);
+            out
+        })
+    };
+    let [a, b] = strikes(everything());
+    assert_eq!(a, b);
+    let [c, e] = strikes(SynthKickSpec {
+        fresh_noise: true,
+        ..everything()
+    });
+    assert_eq!(a, c);
+    assert_ne!(c, e);
 }

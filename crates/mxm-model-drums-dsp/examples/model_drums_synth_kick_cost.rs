@@ -1,12 +1,15 @@
 //! What the synthesized kick costs to play: a voice shaped like the tables' Virtuosity patch (three
 //! tables of eight overtones with moving low-passes, the animated filter with its broad band, four
-//! rings and a contact on every band, a click), each section alone and all together, rendered for
-//! ten seconds of strikes at 48 kHz and timed. Prints the share of one core a voice takes, and what
+//! rings and a contact on every band, a click), each section alone and all together, and with a
+//! snare's wires added (as the wired Virtuosity snare's build read them), rendered for ten seconds
+//! of strikes at 48 kHz and timed. Prints the share of one core a voice takes, and what
 //! building the voice (its tables) takes.
 //!
 //! `cargo run --release -p mxm-model-drums-dsp --example model_drums_synth_kick_cost`
 
-use mxm_model_drums_dsp::synth_kick::{Bank, Body, Broad, MAX_BANDS, Noise, Overtone, Ring, Table};
+use mxm_model_drums_dsp::synth_kick::{
+    Bank, Body, Broad, MAX_BANDS, Noise, Overtone, Ring, Table, Wires,
+};
 use mxm_model_drums_dsp::{SynthKick, SynthKickSpec};
 use std::time::Instant;
 
@@ -83,6 +86,28 @@ fn patch() -> SynthKickSpec {
     }
 }
 
+/// `spec` with a snare's wires: a band near 3.5 kHz from 20 ms on, falling over 0.3 s, new noise
+/// every strike.
+fn wired(spec: SynthKickSpec) -> SynthKickSpec {
+    let mut s = spec;
+    s.bank.wires = Wires {
+        band: Broad {
+            level_db: -94.0,
+            slope_db: 39.0,
+            curve_db: -6.9,
+            rise_s: 0.001,
+            t60_s: 0.32,
+            tail: 0.0,
+            tail_s: 1.0,
+            tilt_db: 0.0,
+            tilt_s: 0.05,
+        },
+        delay_s: 0.02,
+    };
+    s.fresh_noise = true;
+    s
+}
+
 /// Seconds of one core to play `seconds` of audio: a strike every second.
 fn cost(spec: SynthKickSpec, seconds: usize) -> f64 {
     let mut kick = SynthKick::new(spec, RATE);
@@ -126,6 +151,7 @@ fn main() {
         ("the click", only("click")),
         ("everything but the tables", off_tables),
         ("everything", full),
+        ("everything, with wires", wired(full)),
     ] {
         let took = cost(spec, seconds);
         println!(

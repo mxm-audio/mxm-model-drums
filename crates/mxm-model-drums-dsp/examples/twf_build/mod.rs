@@ -162,6 +162,17 @@ pub(super) fn named_of(p: &SynthKickSpec) -> Vec<(String, f64)> {
         set(&r_("tail"), r.tail);
         set(&r_("tail_s"), r.tail_s);
     }
+    let w = &b.wires;
+    set("wires_db", w.band.level_db);
+    set("wires_slope", w.band.slope_db);
+    set("wires_curve", w.band.curve_db);
+    set("wires_delay_ms", 1000.0 * w.delay_s);
+    set("wires_rise_ms", 1000.0 * w.band.rise_s);
+    set("wires_s", w.band.t60_s);
+    set("wires_tail", w.band.tail);
+    set("wires_tail_s", w.band.tail_s);
+    set("wires_tilt", w.band.tilt_db);
+    set("wires_tilt_ms", 1000.0 * w.band.tilt_s);
     for (n, t) in p.tables.iter().enumerate() {
         let t_ = |k: &str| format!("t{}_{k}", n + 1);
         set(&t_("db"), db(t.level));
@@ -199,6 +210,9 @@ pub(super) fn named_of(p: &SynthKickSpec) -> Vec<(String, f64)> {
     set("vs_noise_db", s.noise_db);
     set("vs_noise_decay", s.noise_decay);
     set("vs_tone", s.tone);
+    set("vs_wires_db", s.wires_db);
+    set("vs_wires_decay", s.wires_decay);
+    set("vs_wires_delay", s.wires_delay);
     set("low_cut_hz", p.low_cut_hz);
     v
 }
@@ -725,7 +739,129 @@ pub(super) fn peaks_first_try(
             None => out.push((r("db"), BANK_OFF_DB)),
         }
     }
+    out.extend(wires_first_try(measured, centres, times));
     out
+}
+
+/// A snare's wires' first try, if what is left has them: its bands from 3 kHz up, summed, dip after
+/// the strike and rise again by 6 dB or more within 60 ms (the wires' return; a kick's high band and
+/// a wires-off snare's only fall). They return at the last reading before the rise's peak still
+/// within 3 dB of the dip; their spectrum is a parabola through the bands from 2 to 12.8 kHz over
+/// 40 ms from the peak, bending down by 0.5 to 5 dB an octave squared: never up (it would rise
+/// without end below them), and never so sharply that its slope leaves its axis (through every band
+/// to 20 kHz, the wired snare's bent by 10 and its first try fell off the axes, the band off). Their
+/// fall is the high band's over 200 ms from the peak. Otherwise they stay off.
+fn wires_first_try(measured: &[Vec<f64>], centres: &[f64], times: &[f64]) -> Vec<(String, f64)> {
+    use mxm_listening::numeric::{Matrix, least_squares};
+    let off = vec![("wires_db".to_string(), BANK_OFF_DB)];
+    let high = |j: usize| -> f64 {
+        let p: f64 = measured
+            .iter()
+            .zip(centres)
+            .filter(|&(_, &c)| c >= 3000.0)
+            .map(|(b, _)| 10f64.powf(b[j] / 10.0))
+            .sum();
+        10.0 * p.max(1e-30).log10()
+    };
+    let Some(dip) = (0..times.len())
+        .filter(|&j| (0.002..=0.02).contains(&times[j]))
+        .min_by(|&a, &b| high(a).total_cmp(&high(b)))
+    else {
+        return off;
+    };
+    let Some(peak) = (dip + 1..times.len())
+        .filter(|&j| times[j] <= times[dip] + 0.06)
+        .max_by(|&a, &b| high(a).total_cmp(&high(b)))
+    else {
+        return off;
+    };
+    if high(peak) - high(dip) < 6.0 {
+        return off;
+    }
+    let back = (dip..peak)
+        .rev()
+        .find(|&j| high(j) <= high(dip) + 3.0)
+        .unwrap_or(dip);
+    let (from, at) = (times[back], times[peak]);
+    // Each band's mean over 40 ms from the peak, power.
+    let used: Vec<(f64, f64)> = measured
+        .iter()
+        .zip(centres)
+        .filter(|&(_, &c)| (2000.0..=12_800.0).contains(&c))
+        .map(|(b, &c)| {
+            let p: Vec<f64> = b
+                .iter()
+                .zip(times)
+                .filter(|&(_, &t)| (at..=at + 0.04).contains(&t))
+                .map(|(&y, _)| 10f64.powf(y / 10.0))
+                .collect();
+            let mean = p.iter().sum::<f64>() / p.len().max(1) as f64;
+            ((c / 500.0).log2(), 10.0 * mean.max(1e-30).log10())
+        })
+        .collect();
+    let fit = |curve: Option<f64>| -> Option<Vec<f64>> {
+        let columns = if curve.is_some() { 2 } else { 3 };
+        let mut a = Matrix::zeros(used.len(), columns);
+        let mut y = vec![0.0; used.len()];
+        for (r, &(x, level)) in used.iter().enumerate() {
+            a.set(r, 0, 1.0);
+            a.set(r, 1, x);
+            y[r] = level;
+            match curve {
+                Some(k) => y[r] -= k * x * x,
+                None => a.set(r, 2, x * x),
+            }
+        }
+        let mut f = least_squares(&a, &y)?;
+        if let Some(k) = curve {
+            f.push(k);
+        }
+        Some(f)
+    };
+    let Some(shape) = fit(None).and_then(|f| {
+        if (-5.0..=-0.5).contains(&f[2]) {
+            Some(f)
+        } else {
+            fit(Some(f[2].clamp(-5.0, -0.5)))
+        }
+    }) else {
+        return off;
+    };
+    // The high band's fall from the peak, by least squares.
+    let fall: Vec<(f64, f64)> = (peak..times.len())
+        .filter(|&j| times[j] <= at + 0.2)
+        .map(|j| (times[j], high(j)))
+        .collect();
+    let m = fall.len().max(1) as f64;
+    let (mt, my) = fall
+        .iter()
+        .fold((0.0, 0.0), |(a, b), &(t, l)| (a + t / m, b + l / m));
+    let (num, den) = fall.iter().fold((0.0, 0.0), |(a, b), &(t, l)| {
+        (a + (t - mt) * (l - my), b + (t - mt).powi(2))
+    });
+    let slope = if den > 0.0 { num / den } else { -200.0 };
+    println!(
+        "  the wires: back at {:.1} ms, {:.1} dB over the dip by {:.1} ms; their band at its height near {:.0} Hz",
+        1000.0 * from,
+        high(peak) - high(dip),
+        1000.0 * at,
+        500.0 * 2f64.powf(-shape[1] / (2.0 * shape[2]))
+    );
+    [
+        ("wires_db", shape[0]),
+        ("wires_slope", shape[1]),
+        ("wires_curve", shape[2]),
+        ("wires_delay_ms", 1000.0 * from),
+        ("wires_rise_ms", (1000.0 * (at - from)).max(0.5)),
+        ("wires_s", (-60.0 / slope.min(-1.0)).clamp(0.02, 4.0)),
+        ("wires_tail", 0.05),
+        ("wires_tail_s", 1.0),
+        ("wires_tilt", 0.0),
+        ("wires_tilt_ms", 50.0),
+    ]
+    .iter()
+    .map(|&(n, v)| (n.to_string(), v))
+    .collect()
 }
 
 /// The settings a patch uses, in the fitting guide's order — the tables' strike and fall, their
@@ -768,7 +904,7 @@ fn live_settings(x: &[f64]) -> Vec<(usize, String)> {
     }
     if on("bank_db") {
         names.push("bank_db".into());
-        for name in BANK_LAW {
+        for name in BANK_LAW.iter().chain(&WIRES_LAW) {
             let element = name.split('_').next().unwrap_or(name);
             if law_on(&format!("{element}_db")) {
                 names.push(name.to_string());
@@ -798,7 +934,14 @@ fn coarse_settings(x: &[f64]) -> Vec<(usize, String)> {
             .any(|k| n.ends_with(k));
         let filter = matches!(
             n,
-            "bank_db" | "broad_db" | "broad_s" | "broad_tail" | "broad_tilt"
+            "bank_db"
+                | "broad_db"
+                | "broad_s"
+                | "broad_tail"
+                | "broad_tilt"
+                | "wires_db"
+                | "wires_delay_ms"
+                | "wires_s"
         ) || (n.starts_with('r') && n.ends_with("_db"));
         (table && table_kept) || filter
     };
@@ -808,8 +951,9 @@ fn coarse_settings(x: &[f64]) -> Vec<(usize, String)> {
         .collect()
 }
 
-/// Passes at least for the softest strike's controls: fourteen settings, cheap, and still gaining
-/// after two (the kick's soft layer 71 established after two, 61 after six; the snare's 41 and 37).
+/// Passes at least for the softest strike's controls: fourteen settings (seventeen with wires),
+/// cheap, and still gaining after two (the kick's soft layer 71 established after two, 61 after six;
+/// the snare's 41 and 37).
 const SOFTEST_PASSES: usize = 6;
 
 /// The softest strike's controls (`SynthKickSpec::velocity`), fitted on the softer layers.
@@ -829,6 +973,9 @@ const SOFTEST: [&str; 14] = [
     "vs_noise_decay",
     "vs_tone",
 ];
+
+/// The softest strike's controls of a snare's wires, fitted with the rest when the patch has them.
+const SOFTEST_WIRES: [&str; 3] = ["vs_wires_db", "vs_wires_decay", "vs_wires_delay"];
 
 /// The whole route on `problem`'s layers (soft, middle, hard), writing each stage's patch under
 /// `out`: `tables-N/` for each table count read, `steps/` after the hardest layer's fine-tuning,
@@ -1021,8 +1168,12 @@ pub(super) fn build(
 
     // The softer layers as the softest strike's controls, the hardest held.
     if !softer.targets.is_empty() {
-        let soft: Vec<(usize, String)> =
-            SOFTEST.iter().map(|n| (index(n), n.to_string())).collect();
+        let wires = SETTINGS[index("wires_db")].axis.at(x[index("wires_db")]) > -150.0;
+        let soft: Vec<(usize, String)> = SOFTEST
+            .iter()
+            .chain(SOFTEST_WIRES.iter().filter(|_| wires))
+            .map(|n| (index(n), n.to_string()))
+            .collect();
         println!("{drum}: the softest strike's controls on the softer layers");
         let signs = signs_for(&softer, &x);
         (x, _) = step_search(

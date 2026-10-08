@@ -103,7 +103,7 @@ the centre. Two things matter more than they look:
   (through its own filter): a band calibrated alone misses its neighbours' leakage by 1.5 dB. A test
   holds the bank to its law within 1 dB.
 
-**The law.** Each band's level, in dB of its RMS, is the power sum of three kinds of term, with
+**The law.** Each band's level, in dB of its RMS, is the power sum of four kinds of term, with
 `x = log₂(f/500 Hz)` and `t` the time since the strike:
 
 - a **broad band**: `L + slope·x + curve·x² + rise(t) + stages(t) + tilt·x·(1 − e^(−t/τ))` — a
@@ -113,7 +113,9 @@ the centre. Two things matter more than they look:
   in 2);
 - up to four **rings**: `L + shape + rise(t) + stages(t)`, a resonance of width `q`,
   `shape = −10·log₁₀(1 + q²(ρ − 1/ρ)²)` with `ρ = f/centre(t)`, whose centre moves
-  `centre(t) = c₁·(c₀/c₁)^(e^(−t/τ))` — a ring sinks as it dies (the kick's, 580 → 450 Hz).
+  `centre(t) = c₁·(c₀/c₁)^(e^(−t/τ))` — a ring sinks as it dies (the kick's, 580 → 450 Hz);
+- a snare's **wires**: a broad band of their own, its time counted from their first return, silent
+  before it (below).
 
 `rise(t)` is a linear rise in amplitude, `20·log₁₀(t/t_rise)` until it arrives; `stages(t)` is the
 two-stage fall above.
@@ -122,6 +124,15 @@ two-stage fall above.
 bands' measured curves did — 390 numbers (45 audible differences against another hit, 49 for the
 curves). The contact is a term of its own because fitted together with the rings, the rings were
 spent on the strike: +33 dB bursts dying in 3 ms instead of the drum's ring.
+
+**The wires.** A snare's wires leave the snare-side head at the strike and slap it when they come
+back; the head radiates the slaps. So the buzz is the skin's noise, caused by the wires (the owner
+asked, 2026-10-08), and it comes late: on Virtuosity's snare, wires on against off at matched
+layers, 20–39 dB more above 4 kHz from 10 ms after a soft strike and 13–15 ms after a hard one,
+falling twice as fast after the soft one. It does not pulse with the head's cycle (its level folded
+over the cycle varies about 2 dB, as without wires), so a law carries it: no follower of the tables,
+nothing more a sample than the bands it keeps sounding. Its controls at the softest strike are its
+own — level, fall and return (§6).
 
 **Playing it.** The gains are worked out from the law every 32 samples through the strike's first
 50 ms and every 256 after, eased in a line between; a band 100 dB below the strike's loudest band is
@@ -157,7 +168,7 @@ The plugin's Velocity control scales how far the morph reaches, from level alone
 
 At 48 kHz in release: one voice about 1.0 % of one core, most of it the animated filter (2.3 % before
 the law was worked out less often late in the ring and silent bands skipped, with the same counts on
-every layer); sixteen kicks struck together 18 %. The tables are built once per model — about
+every layer); sixteen kicks struck together 18 %. A snare's wires add 0.08 % to a voice (1.08 %). The tables are built once per model — about
 24 ms — and shared by every voice.
 
 ## 8. How close it came
@@ -170,14 +181,12 @@ cycles about 3 ms late, and the late decay a little long, which the Decay contro
 
 ## 9. Beyond the kick
 
-Nothing in the parts is a kick's: a snare's heads are tables, its wires a moving noise, its stick a
-contact and a click. What the next drums are expected to add, each to be kept only if it earns its
-place:
-
-- **noise that follows the tones**: a snare's wires rattle in time with the head, so the filter's
-  level modulated by the tables' output;
-- **new noise on every hit**, for drums whose noise is most of the sound; the kick replays one;
-- **more tables**, where a drum has more groups than three.
+Nothing in the parts is a kick's: a snare's heads are tables, its wires a late band of the filter's
+(§3), its stick a contact and a click. For drums whose noise is most of the sound there is **new
+noise on every hit** (`fresh_noise`): each strike after a voice's first moves the seed on, so a
+roll's hits are not one noise again and again; the kick keeps it off and replays one. Still
+expected, and kept only if it earns its place: **more tables**, where a drum has more groups than
+three.
 
 ## 10. Where it lives
 

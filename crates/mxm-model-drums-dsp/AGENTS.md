@@ -33,10 +33,13 @@ One line each; what every module and example holds, and the costs measured, is i
   `src/wires.rs`, `src/cavity.rs`, `src/drum.rs` (the voice, microphone, parking and reset), and
   `src/reference.rs` (the reference instruments, every value marked measured-from, calibrated or chosen).
 - `src/synth_kick.rs`: the synthesized kick, built as separate sections (body, second oscillator,
-  partials, click, noise bodies, the owner's **tables** and **animated filter**). The mix is the sum
-  of the sections rendered alone, which a test holds; internal complexity is free, the editor is
-  what stays small (the owner, 2026-09-29). `Controls::apply` is a pure function; the hard strike is
-  the preset exactly. The tables are built off the audio thread and shared (`Arc`).
+  partials, click, noise bodies, the owner's **tables** and **animated filter**, whose law holds a
+  snare's **wires**). The mix is the sum of the sections rendered alone, which a test holds; internal
+  complexity is free, the editor is what stays small (the owner, 2026-09-29). `Controls::apply` is a
+  pure function; the hard strike is the preset exactly. The tables are built off the audio thread
+  and shared (`Arc`). **A feature added for another drum is off in the Ringing kick and leaves its
+  renders bit-identical** (the wires, `fresh_noise`): render its layers with the fit's `render`
+  before and after and compare the files.
 - `src/ringing_kick.rs`: the Ringing kick, the plugin's model 1 — `controls` (the slot's twenty
   general controls; 17–20 unused), `reading` (what the panel reads) and `reference()`, the tuned patch.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,

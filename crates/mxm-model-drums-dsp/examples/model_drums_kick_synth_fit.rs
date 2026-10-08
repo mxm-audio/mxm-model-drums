@@ -57,7 +57,7 @@ mod twf_build;
 use mxm_listening::Sound;
 use mxm_model_drums_dsp::synth_kick::{
     Bank, Body, Broad, Contact, MAX_BANDS, Noise, OVERTONES, Overtone, PARTIALS, Partial, Partials,
-    RINGS, Ring, TABLES, Table, Tone,
+    RINGS, Ring, TABLES, Table, Tone, Wires,
 };
 use mxm_model_drums_dsp::{SynthKick, SynthKickSpec};
 use std::path::{Path, PathBuf};
@@ -83,7 +83,7 @@ const fn s(name: &'static str, lo: f64, hi: f64, log: bool, rung: u8, start: f64
 
 /// Every setting, in order, by section. Level axes (`*_db`) are decibels against the body; their
 /// bottom is off.
-static SETTINGS: [Setting; 531] = [
+static SETTINGS: [Setting; 544] = [
     // 1: the classic kick — the body, a click, the recording chain, the velocities.
     s("body_hz", 30.0, 120.0, true, 1, 55.0),
     s("drop", 0.0, 8.0, false, 1, 1.0),
@@ -629,6 +629,22 @@ static SETTINGS: [Setting; 531] = [
     s("vs_noise_db", -40.0, 20.0, false, 9, 0.0),
     s("vs_noise_decay", 0.1, 10.0, true, 9, 1.0),
     s("vs_tone", 0.05, 10.0, true, 9, 1.0),
+    // 10: a snare's wires, a broad band of the animated filter's from their first return on, and
+    // their own controls at the softest strike. A rung of their own, so no earlier rung's search
+    // moves.
+    s("wires_db", -200.0, 60.0, false, 10, -200.0),
+    s("wires_slope", -40.0, 40.0, false, 10, 0.0),
+    s("wires_curve", -20.0, 20.0, false, 10, 0.0),
+    s("wires_delay_ms", 0.5, 40.0, true, 10, 10.0),
+    s("wires_rise_ms", 0.01, 100.0, true, 10, 1.0),
+    s("wires_s", 0.01, 8.0, true, 10, 0.3),
+    s("wires_tail", 0.0, 1.0, false, 10, 0.0),
+    s("wires_tail_s", 0.05, 8.0, true, 10, 1.0),
+    s("wires_tilt", -40.0, 40.0, false, 10, 0.0),
+    s("wires_tilt_ms", 1.0, 3000.0, true, 10, 50.0),
+    s("vs_wires_db", -40.0, 20.0, false, 10, 0.0),
+    s("vs_wires_decay", 0.1, 10.0, true, 10, 1.0),
+    s("vs_wires_delay", 0.2, 5.0, true, 10, 1.0),
 ];
 
 /// A section: its settings, and the part of the sound it makes — the focus `tune --section` fits it
@@ -1043,6 +1059,20 @@ const BANK_LAW: [&str; 45] = [
     "r4_tail_s",
 ];
 
+/// A snare's wires' law, fitted with the rest of the law when the first try finds them.
+const WIRES_LAW: [&str; 10] = [
+    "wires_db",
+    "wires_slope",
+    "wires_curve",
+    "wires_delay_ms",
+    "wires_rise_ms",
+    "wires_s",
+    "wires_tail",
+    "wires_tail_s",
+    "wires_tilt",
+    "wires_tilt_ms",
+];
+
 /// The animated filter's law from its settings by name (its level on top is the caller's).
 fn bank_of(v: &dyn Fn(&str) -> f64) -> Bank {
     let ms = |n: &str| v(n) / 1000.0;
@@ -1078,6 +1108,20 @@ fn bank_of(v: &dyn Fn(&str) -> f64) -> Bank {
                 tail_s: v(&format!("r{k}_tail_s")),
             }
         }),
+        wires: Wires {
+            band: Broad {
+                level_db: v("wires_db"),
+                slope_db: v("wires_slope"),
+                curve_db: v("wires_curve"),
+                rise_s: ms("wires_rise_ms"),
+                t60_s: v("wires_s"),
+                tail: v("wires_tail"),
+                tail_s: v("wires_tail_s"),
+                tilt_db: v("wires_tilt"),
+                tilt_s: ms("wires_tilt_ms"),
+            },
+            delay_s: ms("wires_delay_ms"),
+        },
         vel_level: 0.0,
     }
 }
@@ -1114,6 +1158,9 @@ impl SynthProblem {
             noise_db: v("vs_noise_db"),
             noise_decay: v("vs_noise_decay"),
             tone: v("vs_tone"),
+            wires_db: v("vs_wires_db"),
+            wires_decay: v("vs_wires_decay"),
+            wires_delay: v("vs_wires_delay"),
         };
         let mut engine = self.engine(x);
         engine.velocity = soft;
@@ -1128,6 +1175,7 @@ impl SynthProblem {
             noise_db: v("ctl_noise_db"),
             noise_decay: v("ctl_noise_decay"),
             tone: v("ctl_tone"),
+            ..mxm_model_drums_dsp::Controls::default()
         }
         .apply(&engine)
     }
@@ -1245,6 +1293,7 @@ impl SynthProblem {
             velocity: mxm_model_drums_dsp::Controls::default(),
             low_cut_hz: v("low_cut_hz"),
             seed: SEED.get().copied().unwrap_or(1),
+            fresh_noise: false,
             output_gain: 1.0,
         }
     }
@@ -1658,7 +1707,9 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
             f(&r("tail_s")),
         ));
     }
-    o.push_str("            ],\n            vel_level: 0.0,\n        },\n        tables: [\n");
+    o.push_str(
+        "            ],\n            vel_level: 0.0,\n            ..Bank::default()\n        },\n        tables: [\n",
+    );
     for n in 1..=TABLES {
         let t = |k: &str| format!("t{n}_{k}");
         let overtones: Vec<String> = (1..=OVERTONES)
@@ -1693,7 +1744,7 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
         ));
     }
     o.push_str(&format!(
-        "        ],\n        velocity: Controls {{\n            tune: {},\n            mix_db: [{}, {}, {}],\n            decay: [{}, {}, {}],\n            pitch_depth: {},\n            pitch_time: {},\n            attack: {},\n            click_db: {},\n            noise_db: {},\n            noise_decay: {},\n            tone: {},\n        }},\n        low_cut_hz: {},\n        seed: {},\n        output_gain: OUTPUT_TRIM,\n        ..off\n    }}\n",
+        "        ],\n        velocity: Controls {{\n            tune: {},\n            mix_db: [{}, {}, {}],\n            decay: [{}, {}, {}],\n            pitch_depth: {},\n            pitch_time: {},\n            attack: {},\n            click_db: {},\n            noise_db: {},\n            noise_decay: {},\n            tone: {},\n            ..Controls::default()\n        }},\n        low_cut_hz: {},\n        seed: {},\n        output_gain: OUTPUT_TRIM,\n        ..off\n    }}\n",
         f("vs_tune"),
         f("vs_mix1_db"),
         f("vs_mix2_db"),
@@ -2357,6 +2408,18 @@ fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try:
             }
         }
     }
+    // A snare's wires, when the first try found them, are fitted after the rest of the law, to what
+    // it leaves, the rest held, and are not moved by the contact's fit: fitted together, the broad
+    // band was reshaped around them (Virtuosity's wired snare: 11 dB louder and darkening within
+    // 67 ms, its 1 kHz octave 4–9 dB short from 30 ms on), and the build read 65, 71, 59 established
+    // against 62, 67, 57 without wires. Only their level and spectrum: their course is the first
+    // try's, read from the high band's dip and rise (with it free they came back at 5 ms, brightening
+    // 14 dB an octave within 8 ms — the strike's spectrum mended, not a buzz). Off, the law fit is
+    // the one it was.
+    let wires_db = index("wires_db");
+    let wires_first = x[wires_db];
+    let wires_on = wires_first > SETTINGS[wires_db].axis.inverse(-150.0);
+    x[wires_db] = SETTINGS[wires_db].axis.inverse(SETTINGS[wires_db].start);
     let law_index: Vec<usize> = BANK_LAW.iter().map(|n| index(n)).collect();
     // The ring from 8 ms on; the strike is the contact's.
     let weights: Vec<Vec<f64>> = measured
@@ -2376,30 +2439,50 @@ fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try:
                 .collect()
         })
         .collect();
-    let residuals = |u: &[f64]| -> Vec<f64> {
-        let mut y = x.to_vec();
-        for (&i, &v) in law_index.iter().zip(u) {
-            y[i] = v;
-        }
-        let bank = bank_of(&|n| {
-            let i = index(n);
-            SETTINGS[i].axis.at(y[i])
-        });
-        let mut r = Vec::with_capacity(centres.len() * times.len());
-        for (b, &centre) in centres.iter().enumerate() {
-            for (j, &t) in times.iter().enumerate() {
-                r.push((bank.level_db(centre, t) - measured[b][j]) * weights[b][j]);
+    // The settings `set` of the law fitted by least squares, every other held; the weighted residuals
+    // before and after.
+    let fit_law = |x: &mut [f64], set: &[usize]| -> (Vec<f64>, Vec<f64>) {
+        let held = x.to_vec();
+        let residuals = |u: &[f64]| -> Vec<f64> {
+            let mut y = held.clone();
+            for (&i, &v) in set.iter().zip(u) {
+                y[i] = v;
             }
+            let bank = bank_of(&|n| {
+                let i = index(n);
+                SETTINGS[i].axis.at(y[i])
+            });
+            let mut r = Vec::with_capacity(centres.len() * times.len());
+            for (b, &centre) in centres.iter().enumerate() {
+                for (j, &t) in times.iter().enumerate() {
+                    r.push((bank.level_db(centre, t) - measured[b][j]) * weights[b][j]);
+                }
+            }
+            r
+        };
+        let first: Vec<f64> = set.iter().map(|&i| held[i]).collect();
+        let before = residuals(&first);
+        let u = fewest_squares(&residuals, &first, 300);
+        let after = residuals(&u);
+        for (&i, &v) in set.iter().zip(&u) {
+            x[i] = v;
         }
-        r
+        (before, after)
     };
-    let first: Vec<f64> = law_index.iter().map(|&i| x[i]).collect();
-    let before = residuals(&first);
-    let u = fewest_squares(&residuals, &first, 300);
-    let after = residuals(&u);
+    let (before, after) = fit_law(x, &law_index);
     let rms = |r: &[f64]| (r.iter().map(|v| v * v).sum::<f64>() / r.len() as f64).sqrt();
-    for (&i, &v) in law_index.iter().zip(&u) {
-        x[i] = v;
+    if wires_on {
+        x[wires_db] = wires_first;
+        let wires_index: Vec<usize> = ["wires_db", "wires_slope", "wires_curve", "wires_tilt"]
+            .iter()
+            .map(|n| index(n))
+            .collect();
+        let (from, to) = fit_law(x, &wires_index);
+        println!(
+            "the wires on what the law leaves: weighted rms {:.2} dB from {:.2} dB",
+            rms(&to),
+            rms(&from)
+        );
     }
     // The contact's first try: in each band, what the lines and the ring's law leave over the first
     // 3 ms, falling in 5 ms. Then the ring and the contact together over every reading: fitted
@@ -2529,7 +2612,7 @@ fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try:
         "ring and contact together, every reading: weighted rms {:.2} dB from {:.2} dB",
         contact_rms[0], contact_rms[1]
     );
-    for name in BANK_LAW {
+    for name in BANK_LAW.iter().chain(WIRES_LAW.iter().filter(|_| wires_on)) {
         let i = index(name);
         println!("  {name:14} {:.4}", SETTINGS[i].axis.at(x[i]));
     }

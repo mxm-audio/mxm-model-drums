@@ -92,6 +92,7 @@ pub fn controls(c: &[f32; CONTROLS]) -> (Controls, f64) {
         noise_db: level_db(c(15)),
         noise_decay: decay * times(c(16)),
         tone: times(c(3)),
+        ..Controls::default()
     };
     (controls, stretch(c(5), REACH_ABOVE))
 }
@@ -258,6 +259,7 @@ pub fn reference() -> SynthKickSpec {
                 },
             ],
             vel_level: 0.0,
+            ..Bank::default()
         },
         tables: [
             Table {
@@ -356,6 +358,7 @@ pub fn reference() -> SynthKickSpec {
             noise_db: -4.5,
             noise_decay: 0.707946,
             tone: 0.935917,
+            ..Controls::default()
         },
         low_cut_hz: 0.0,
         seed: 1,
