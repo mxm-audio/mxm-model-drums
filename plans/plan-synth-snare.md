@@ -1,0 +1,156 @@
+# plan-synth-snare — the snare by TWF, built by a tool
+
+**Revision 2 (2026-10-08).** The second model for `mxm-model-drums`: a snare by Targeted Wavetable
+Filtering (TWF), the owner's name for the Ringing kick's method ([`docs/drum-synthesis.md`](../docs/drum-synthesis.md)),
+taken by the route in [`docs/adding-a-drum-model.md`](../docs/adding-a-drum-model.md). It replaces the
+2026-09-30 draft (the archived monorepo's `plans/plan-mxm-model-drums-synth-snare.md`), which was
+never committed there.
+
+| Rev | Change |
+|---|---|
+| 1 | The owner: "lets get started with the snare drum on the model drums. Using TWF for that too", and asked whether a sound could be "automated so you analyse a sound and then generate the waveforms, the filters the envelopes, the noise etc. automatically. ANd then finetune it too". The kick's hand steps become steps of a tool, proved on the kick first. The first reading of the snare (§2). |
+| 2 | The owner: "yes" (build the grouping step and the general fitter, the kick first). **Built:** the synth fit's `build` (`examples/twf_build/mod.rs`; steps 1–5 of §3, no hand step), `judge`, and `shipped`, which writes the Ringing kick's reference as a patch (−240 dB from the function: exact). `analyse` shares its line reading and filter fit and reads a byte-identical patch. **The ruler** (established differences soft, middle, hard; Virtuosity's kick layers 1, 3, 4): the shipped kick 52, 53, 38, as its plan recorded. **First build** (one envelope per table, lines weighted by level in dB): 84 on the hard layer before fine-tuning (one table 94, two 89); the halves swapped showed where — the built tables under the shipped filter 84, 76, 73, the shipped tables under the built filter 51, 55, 46: the tables, not the filter. After the step method on the hard layer and the softest strike's controls on the others: 62, 56, 53. **Second build** (each table's two-stage envelope fitted to its lines' summed power, lines weighted by energy, the corner never below the strongest line): 66 before fine-tuning, then **62, 58, 44**: the hard layer within 6 of the hand-tuned kick, 164 in all against its 143, no hand step. **The snare, wires off** (layers 2, 7, 11; one take each): its neighbouring layers read 8 and 30, 20 and 29, 21 and 10 against each layer — the yardstick. Built: one table read best before fine-tuning (65; two 74, three 71), then **60, 55, 54**, mostly tone (26) and pitch (11): one table holds eight of the snare's twenty lines, so the count was chosen before the fine-tuning could use the rest. Next: choose the table count after a short fine-tuning; whether a snare needs more than eight overtones a table; the snare's contact. Each `build` takes about 25 minutes on the kick's three layers. |
+
+## Context
+
+The Ringing kick (three tables, the animated filter, a click, a handful of controls, velocity as a
+morph) reached 36 established differences against Virtuosity's hard kick, where the takes differ
+from each other by 3–12, and plays in the plugin. Half its route was already a tool: `analyse` reads
+a take's lines and noise; `tune` steps the settings against the listener; the velocity morph is fitted.
+The other half was done by hand: which lines go in which table, each table's settings, the 531
+settings of the fit tool, written for a kick.
+
+**Outcome:** a TWF snare, model 4 of the catalogue, tuned against one recorded snare, with its
+controls and velocity morph; and a tool that makes a TWF patch from a recorded drum's layers with no
+hand step before the fine-tuning, so the next drum costs a run, not a week.
+
+## 1. The reference
+
+**Virtuosity's snare, centre hits, its snare microphone**: the kick's kit, so the two models belong
+together. 36 velocity layers with the wires on and 12 with them off, no round robins: the
+neighbouring layers are the yardstick, as the listener's neighbour comparison already reads them.
+The wires-off layers let the heads be fitted alone before the wires go on. The draft proposed it; it
+stands unless the owner picks another (Frankensnare, Big Rusty's 14-inch, Swirly's, VCSL's). The
+manifest is local and never committed.
+
+## 2. The first reading (2026-10-08)
+
+`analyse` on the wires-off hardest layer (`snareoff_center_vl12`), unchanged from the kick:
+
+- **The lines fall into three lives, as the kick's did.** The strike's lines die in 40–170 ms (549,
+  613, 671 and 757 Hz); the heads' middle in 0.3–0.7 s (226, 331, 839, 1190, 1341 Hz); a long ring
+  in 0.9–2.2 s (180, 285, 389, 489 and 891 Hz, the last a beating pair). The kick's three tuned tables
+  hold the same three: a strike table (T60 24 ms), the body (0.65 s), a long ring (1.35 s).
+- **A snare has no body line.** The listener's rest pitch read 331 Hz while the strongest line is
+  226 Hz, 17 dB above it, and 549 Hz is 15 dB above it. `analyse` takes the rest line as the body that
+  leads and glides; for a snare no line leads. The glide it read is small: 1.9 % over 0.5 s.
+- **The strike's noise law failed.** Fitted after the lines, the contact sat at its 5 ms start in
+  every band and one ring went to +50 dB for 3 ms: the stick's contact needs fitting on its own
+  terms, before the rings, and is the first thing to fix for a snare.
+
+## 3. The route, as a tool
+
+Each step the kick took by hand becomes a step the tool takes. The kick is the check: run from
+nothing on Virtuosity's kick, the tool must come near the hand-tuned Ringing kick (36 established
+differences on the hard layer, 52 and 53 on the soft and middle). How far it stays is the measured
+cost of the automation, and the owner hears both.
+
+1. **Read** (exists: `analyse`). Generalised: no line is assumed to be a body; each line's glide is
+   read on its own.
+2. **Group the lines into tables** (new; the step done by hand on the kick). Lines are grouped by
+   their life: attack, both decay stages and glide, weighted by level. Within a group, higher lines
+   dying faster is the table's moving low-pass, not a reason to split. A table's pitch is its
+   strongest line's, the others ratios to it, rounded to the table's step; their phases are the
+   analysis's. How many tables: one more while it removes established differences beyond the takes'
+   own spread, so a drum gets the tables it needs, not three because the kick had three.
+3. **The animated filter** (exists): the contact first, then the broad band and the rings on what
+   the tables leave.
+4. **Fine-tune** (exists as `tune`, the step method of `drum-model-fitting.md` §7). Its settings are
+   made from the patch's structure (its tables, rings and bands), not from a list written for one
+   drum.
+5. **The softer layers** (exists): the controls at the softest strike, fitted on the soft and middle
+   layers, the hardest layer held.
+
+Order of work: steps 1–2 and the generalised fitter, checked on the kick; then the snare's heads on
+the wires-off layers; then the wires on the wires-on layers, the heads held; then the softer hits.
+The tool's analysis is a diagnosis and a start, never a curve that ships: what ships is a patch of
+laws, a few tables under shared envelopes ([`docs/adding-a-drum-model.md`](../docs/adding-a-drum-model.md) §1).
+
+## 4. What a snare may add
+
+Each built only when the listener shows the lack, and taken out again if it earns nothing:
+
+- **Wires that follow the heads**: their noise pulses with the heads in the first tens of
+  milliseconds (`drum-model-fitting.md` §7's wire rows). The smallest form: the filter's level
+  modulated by the tables' output.
+- **New noise on every hit**: a snare is mostly noise, and one noise replayed sounds like a machine
+  gun. The seed moves each hit and stays reproducible.
+- **Wires that start late**, if the takes show the buzz behind the stick.
+- **More tables** than three, if step 2 finds them.
+
+## 5. Into the plugin
+
+By `docs/adding-a-drum-model.md` §8, on the owner's approval of the tuned patch: the patch exported
+as the model's reference, a model module beside `ringing_kick.rs`, model 4 in the catalogue, its
+names on the panel. The voice (`SynthKick`) is a TWF voice, not a kick's; it is renamed when the snare
+lands, the kick's renders bit-identical. **The engine learns to hold a second model, built for a
+catalogue of hundreds** (the owner, 2026-09-30: "When/if we get 200 drum/percussion models will the
+startup time and memory not suffer when they are all pre calculated on plugin load, instead of on
+model load?"):
+
+- a model is built when a slot loads it, off the audio thread, and handed over lock-free; until it
+  arrives the slot keeps its old model's ring; a kit load builds only its distinct models;
+- slots playing one model share its tables, and a model no slot uses is freed;
+- the animated filter's calibration is built once per sample rate and shared by every model;
+- a table is as long as its highest overtone needs, measured before it lands.
+
+## 6. Beyond drums
+
+The owner's further aim: a soft, a medium and a loud recording of one sound, a guitar's say, turned
+by the tool into a model of its own; after several, a look at whether one engine holds them all,
+which would be `mxm-twf` (`ops/notes/synths.md`, after this product is finished). This plan only keeps
+the tool's core free of anything a drum alone needs, so it can be tried on other instruments. What
+they will ask of it is in `ops/notes/todo.md`: a held note and its release, stiff strings' stretched
+overtones, a keyboard's range of pitch.
+
+**Family starting points** (the owner, 2026-10-08: "Perhaps it will need some pre-tried models for
+different sounds? Like drums, percussion, guitar/bass, violins, flutes etc. Ther is probably some
+families that can be easier analysed if there is a known starting point"). A family's patch — how
+many tables and what each holds, the shapes of their envelopes, the filter's rings and contact — as
+the build's start, so a new drum begins from the kick's or the snare's structure rather than from
+nothing, and the fine-tuning searches near a known answer. The drums are the first family; each
+drum the tool builds is a candidate member. Kept in mind for the tool: what it reads and how it
+starts stay separate, so a family's start can replace the read one.
+
+## 7. Related techniques
+
+Partials grouped by shared envelope into one wavetable each is **group additive synthesis**
+(Kleczkowski, *Computer Music Journal*, 1989; Eaglestone and Oates, 1990). Choosing a few wavetables
+automatically to match a recorded tone is **wavetable matching** (Horner, Beauchamp and Haken,
+*Methods for multiple wavetable synthesis of musical instrument tones*, *JAES*, 1993, by genetic
+algorithm; surveyed in Horner, *Auto-programmable FM and wavetable synthesizers*, *Contemporary Music
+Review*, 2003). Sonic Charge's Synplant 2 (2023) makes a patch of its own synth from a sample. TWF's
+own parts beside them: each table's glide, linear in hertz, in two stages; each table's moving
+low-pass; the noise as a law of third-octave bands with moving rings and a contact; velocity as a
+morph of the controls. Step 2 starts from the group additive literature's grouping methods, read
+before it is built.
+
+## 8. What must not break
+
+The Ringing kick's reference renders unchanged (its tests and the fit's `reference` mode); the kick's
+fits read the same (`examples/kick_fit/mod.rs`' contract); the plugin's 650 parameters, the model
+domain and Init unchanged but for model 4 becoming available. No recording, render or value read from
+one is committed; the tuned patch crosses only as the owner-approved reference.
+
+## 9. Decisions
+
+- **The owner:** the reference snare (§1 stands until the owner picks another), the model's name, whether
+  the tuned snare ships.
+- **Settled by measurement:** the number of tables, which of §4's additions stay, the controls'
+  curves.
+
+## Verification
+
+The listener's established differences per layer beside the neighbouring layers' spread; the tool on
+the kick beside the hand-tuned kick; the voice's cost; the owner's ear on a listening page; then the
+plugin's gates as the kick's.

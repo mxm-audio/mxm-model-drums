@@ -105,16 +105,19 @@ It is one of the MXM products, each in its own repository under
 [github.com/mxm-audio](https://github.com/mxm-audio), built on the MIT-licensed
 [mxm-kit](https://github.com/mxm-audio/mxm-kit) — the design system, keyboard navigation, presets,
 modulation, the control map and the checks every plugin shares. Until 2026-10 all of it was one
-repository (`mxm-collection`); references to `plans/` name its design history, which stays in
-a private archive.
+repository (`mxm-collection`); references to its `plans/plan-mxm-…` files name its design history,
+which stays in a private archive. This repository's own `plans/` begin after the split.
 
 Reference-quality open source: clarity beats cleverness, and every nontrivial algorithm names the
 technique or paper it comes from.
 
 # Ownership
 
-- `docs/drum-synthesis.md`: the Ringing kick's synthesis as a technique. A guide, owned here since the split (2026-10-06).
+- `docs/drum-synthesis.md`: the Ringing kick's synthesis as a technique, Targeted Wavetable
+  Filtering (TWF). A guide, owned here since the split (2026-10-06).
 - `docs/adding-a-drum-model.md`: the route from a recorded drum to a model a slot plays. A guide, owned here since the split (2026-10-06).
+- `plans/`: the plans of work since the split. `plan-synth-snare.md` is the snare by TWF, and the
+  tool that builds a TWF patch from a recorded drum (2026-10-08).
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,
 `CONTRIBUTING.md`, `.cargo/`, `.github/`, `bundler.toml` and `xtask/`; a `test-bundles.txt` would
 join them if a test here loaded another product's bundle (none does since the split, 2026-10-06).

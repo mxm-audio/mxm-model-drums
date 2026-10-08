@@ -9,7 +9,15 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum D --rung N --from DIR --site SITE
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export --drum D --from-fit DIR > body.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--passes 2] [--step 0.05] --out DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> judge --drum D --from-fit DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> shipped --drum D --out DIR
 //! ```
+//!
+//! **A patch built, not tuned by hand** (`build`, `twf_build/mod.rs`): the TWF route from a
+//! drum's layers to a fine-tuned patch, no hand step on the way. `judge` prints a saved patch's loss
+//! and each layer's established differences as `build` reads them; `shipped` writes the Ringing
+//! kick's reference as a patch, so the hand-tuned kick is judged by the same ruler.
 //!
 //! **The plugin's reference.** `export` writes a tuned patch as the body of
 //! `ringing_kick::reference()`, rounded to six figures, and `reference` renders that function beside
@@ -42,6 +50,9 @@
 #[path = "kick_fit/mod.rs"]
 mod kick_fit;
 use kick_fit::*;
+
+#[path = "twf_build/mod.rs"]
+mod twf_build;
 
 use mxm_listening::Sound;
 use mxm_model_drums_dsp::synth_kick::{
@@ -2011,29 +2022,43 @@ fn fit_lines(
     *glide = g;
 }
 
-/// The owner's engine read from one take (`analyse`): its lines as laws, from the listener's modes
-/// linked window to window (`resynth::tracks`) — each line's level at the strike, one or two stages,
-/// its phase traced back to the strike, an attack for a line that builds up; the body the rest line,
-/// gliding as the listener's glide readings say; then what the lines leave, read in the animated
-/// filter's own bands from the strike on, and the filter's law fitted to it. Writes the patch.
-fn analyse(
-    sound: &Sound,
-    reading: &mxm_listening::Report,
-    out: &Path,
-    drum: &str,
-) -> Result<(), String> {
-    use mxm_listening::parts::{Context, pitch};
-    use mxm_model_drums_dsp::synth_kick::{bank_bands, bank_levels};
-    use std::f64::consts::{FRAC_PI_2, TAU};
+/// Which line leads a reading: it carries the glide, and the others are kept against its level.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lead {
+    /// The strongest line near the listener's rest pitch: a kick's body (`analyse`).
+    NearRest,
+    /// The strongest line, gliding only where it is the rest line (`build`): a snare has no body,
+    /// its strongest line 17 dB over the rest line on Virtuosity's wires-off hard hit.
+    Strongest,
+}
 
-    let c = Context::new(&sound.samples, sound.rate).ok_or("the take cannot be read")?;
+/// A take's lines as laws, the lead first, and the lead's glide `(k, τ)` when it glides.
+struct Lines {
+    laws: Vec<LineLaw>,
+    glide: Option<(f64, f64)>,
+}
+
+/// A take's lines read as laws (`analyse`, `build`), from the listener's modes linked window to
+/// window (`resynth::tracks`): each line's level at the strike, its T60, its phase traced back to the
+/// strike, an attack for a line that builds up; the lead gliding as the listener's glide readings
+/// say; a short low line for the strike's push; then each group of lines whose bands overlap fitted
+/// to the take's waveform together (`fit_lines`).
+fn read_lines(
+    c: &mxm_listening::parts::Context,
+    reading: &mxm_listening::Report,
+    lead: Lead,
+) -> Result<Lines, String> {
+    use mxm_listening::parts::pitch;
+    use std::f64::consts::{FRAC_PI_2, TAU};
     let rate = c.rate;
-    let windows = pitch::analyse(&c);
+    let windows = pitch::analyse(c);
     let tracks = mxm_listening::resynth::tracks(&windows);
-    let rest = reading
-        .find("pitch.rest", None)
-        .and_then(|r| r.value)
-        .ok_or("the take has no rest pitch")?;
+    let rest = match (reading.find("pitch.rest", None).and_then(|r| r.value), lead) {
+        (Some(rest), _) => rest,
+        (None, Lead::NearRest) => return Err("the take has no rest pitch".into()),
+        // No line is near a pitch that is not there.
+        (None, Lead::Strongest) => f64::INFINITY,
+    };
     let start_s = |w: usize| windows[w].window_ms.0 / 1000.0;
 
     // The glide, `f = f_rest·(1 + k·e^(−t/τ))`, fitted to the glide readings (cents over rest, each
@@ -2141,7 +2166,7 @@ fn analyse(
         |t: &Vec<(usize, mxm_listening::repr::modes::Mode)>| (t[0].1.hz / rest - 1.0).abs() < 0.08;
     let body_track = tracks
         .iter()
-        .filter(|t| near_rest(t))
+        .filter(|t| lead == Lead::Strongest || near_rest(t))
         .max_by(|a, b| law(a, None).1.total_cmp(&law(b, None).1))
         .ok_or("no line near the rest pitch")?;
     // Every track, window by window: what each line's law is read from.
@@ -2169,7 +2194,10 @@ fn analyse(
         phase: l.5,
         attack: l.6,
     };
-    let first = law(body_track, Some((k, tau)));
+    // The lead glides only where it is the rest line, whose glide the listener read.
+    let glides = lead == Lead::NearRest || near_rest(body_track);
+    let k = if glides { k } else { 0.0 };
+    let first = law(body_track, glides.then_some((k, tau)));
     let mut laws: Vec<LineLaw> = vec![as_law(first)];
     for t in &tracks {
         if std::ptr::eq(t, body_track) {
@@ -2189,7 +2217,7 @@ fn analyse(
         phase: 0.0,
         attack: 0.0,
     });
-    let mut glide = Some((k, tau));
+    let mut glide = glides.then_some((k, tau));
     let reach = |i: usize, l: &LineLaw| {
         let up = if i == 0 { 1.18 * (1.0 + k) } else { 1.18 };
         (0.85 * l.hz, up * l.hz)
@@ -2233,6 +2261,293 @@ fn analyse(
                 .join(", ")
         );
     }
+    Ok(Lines { laws, glide })
+}
+
+/// Where the animated filter's law starts (`fit_bank`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FirstTry {
+    /// What the Virtuosity kick's remainder held (`analyse`).
+    Kick,
+    /// The remainder's own spectrum and peaks (`peaks_first_try`, `build`).
+    Peaks,
+}
+
+/// The animated filter's law fitted to what the lines or tables leave (`analyse`, `build`), in its
+/// own bands from the strike on: the ring's law from 8 ms, then the contact and the ring together
+/// over every reading. `offset` is the level, dB in the take's units, the patch's level 1 stands for.
+fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try: FirstTry) {
+    use mxm_model_drums_dsp::synth_kick::{bank_bands, bank_levels};
+    let n = remainder.len();
+    let knots: Vec<usize> = LAW_KNOTS_MS
+        .iter()
+        .map(|ms| (ms / 1000.0 * rate) as usize)
+        .filter(|&i| i < n)
+        .collect();
+    let measured: Vec<Vec<f64>> = bank_levels(remainder, rate, &knots)
+        .into_iter()
+        .map(|b| b.into_iter().map(|db| db - offset).collect())
+        .collect();
+    let centres: Vec<f64> = bank_bands(rate)
+        .iter()
+        .map(|(lo, hi)| (lo * hi).sqrt())
+        .collect();
+    let top = measured
+        .iter()
+        .flatten()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let times: Vec<f64> = knots.iter().map(|&i| i as f64 / rate).collect();
+
+    match first_try {
+        FirstTry::Kick => {
+            // The law's first try: what the Virtuosity kick's remainder held (a broad band darkening, a ring
+            // near 570 Hz sinking, one near 350 Hz sinking, early resonances near 190 Hz and 1 kHz).
+            for (name, value) in [
+                ("broad_db", top - 10.0),
+                ("broad_slope", -3.0),
+                ("broad_curve", -2.0),
+                ("broad_rise_ms", 0.5),
+                ("broad_s", 0.4),
+                ("broad_tail", 0.02),
+                ("broad_tail_s", 1.5),
+                ("broad_tilt", -4.0),
+                ("broad_tilt_ms", 40.0),
+                ("r1_db", top - 6.0),
+                ("r1_from_hz", 574.0),
+                ("r1_to_hz", 418.0),
+                ("r1_move_s", 1.0),
+                ("r1_q", 30.0),
+                ("r1_rise_ms", 10.0),
+                ("r1_s", 0.1),
+                ("r1_tail", 0.3),
+                ("r1_tail_s", 1.3),
+                ("r2_db", top - 30.0),
+                ("r2_from_hz", 345.0),
+                ("r2_to_hz", 161.0),
+                ("r2_move_s", 3.0),
+                ("r2_q", 4.0),
+                ("r2_rise_ms", 1.0),
+                ("r2_s", 0.05),
+                ("r2_tail", 0.2),
+                ("r2_tail_s", 3.0),
+                ("r3_db", top - 12.0),
+                ("r3_from_hz", 190.0),
+                ("r3_to_hz", 190.0),
+                ("r3_q", 6.0),
+                ("r3_s", 0.15),
+                ("r4_db", top - 20.0),
+                ("r4_from_hz", 1030.0),
+                ("r4_to_hz", 1030.0),
+                ("r4_q", 10.0),
+                ("r4_s", 0.3),
+                ("r4_tail", 0.1),
+                ("r4_tail_s", 0.5),
+            ] {
+                put(x, name, value);
+            }
+        }
+        FirstTry::Peaks => {
+            for (name, value) in twf_build::peaks_first_try(&measured, &centres, &times) {
+                put(x, &name, value);
+            }
+        }
+    }
+    let law_index: Vec<usize> = BANK_LAW.iter().map(|n| index(n)).collect();
+    // The ring from 8 ms on; the strike is the contact's.
+    let weights: Vec<Vec<f64>> = measured
+        .iter()
+        .map(|b| {
+            b.iter()
+                .zip(&times)
+                .map(|(&y, &t)| {
+                    if t < 0.008 {
+                        0.0
+                    } else if y > top - 70.0 {
+                        1.0
+                    } else {
+                        0.05
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let residuals = |u: &[f64]| -> Vec<f64> {
+        let mut y = x.to_vec();
+        for (&i, &v) in law_index.iter().zip(u) {
+            y[i] = v;
+        }
+        let bank = bank_of(&|n| {
+            let i = index(n);
+            SETTINGS[i].axis.at(y[i])
+        });
+        let mut r = Vec::with_capacity(centres.len() * times.len());
+        for (b, &centre) in centres.iter().enumerate() {
+            for (j, &t) in times.iter().enumerate() {
+                r.push((bank.level_db(centre, t) - measured[b][j]) * weights[b][j]);
+            }
+        }
+        r
+    };
+    let first: Vec<f64> = law_index.iter().map(|&i| x[i]).collect();
+    let before = residuals(&first);
+    let u = fewest_squares(&residuals, &first, 300);
+    let after = residuals(&u);
+    let rms = |r: &[f64]| (r.iter().map(|v| v * v).sum::<f64>() / r.len() as f64).sqrt();
+    for (&i, &v) in law_index.iter().zip(&u) {
+        x[i] = v;
+    }
+    // The contact's first try: in each band, what the lines and the ring's law leave over the first
+    // 3 ms, falling in 5 ms. Then the ring and the contact together over every reading: fitted
+    // apart, the ring's law, read from 8 ms, was at its brightest at the strike, which it had not
+    // seen (1.6–3.2 kHz 4 dB loud on Virtuosity's hard hit), and the contact could not take it back.
+    let ring = bank_of(&|n| {
+        let i = index(n);
+        SETTINGS[i].axis.at(x[i])
+    });
+    put(x, "contact_rise_ms", 1.0);
+    let mut contact_names: Vec<String> = vec!["contact_rise_ms".to_string()];
+    for (b, &centre) in centres.iter().enumerate() {
+        let k = ((centre / 20.0).log2() * 3.0).floor() as usize;
+        // The contact is the knock and the tick; the thump below is a line.
+        if k >= 32 || centre < 150.0 {
+            continue;
+        }
+        let early: Vec<f64> = times
+            .iter()
+            .enumerate()
+            .filter(|&(_, &t)| (0.0005..=0.003).contains(&t))
+            .map(|(j, &t)| {
+                10f64.powf(measured[b][j] / 10.0) - 10f64.powf(ring.level_db(centre, t) / 10.0)
+            })
+            .collect();
+        let left = early.iter().sum::<f64>() / early.len().max(1) as f64;
+        let level = if left > 0.0 {
+            10.0 * left.log10()
+        } else {
+            top - 60.0
+        };
+        put(x, &format!("c{k}_db"), level.max(top - 60.0));
+        put(x, &format!("c{k}_ms"), 5.0);
+        contact_names.push(format!("c{k}_db"));
+        contact_names.push(format!("c{k}_ms"));
+    }
+    // From the remainder's own peaks (`build`), the law's times hold while the contact comes in:
+    // free, a ring took the stick's strike as a +50 dB burst of 3 ms (Virtuosity's wires-off snare).
+    let held = |i: &usize| {
+        let name = SETTINGS[*i].axis.name;
+        first_try == FirstTry::Peaks
+            && (name.ends_with("_ms") || name.ends_with("_s") || name.ends_with("_tail"))
+    };
+    let joint_index: Vec<usize> = law_index
+        .iter()
+        .copied()
+        .filter(|i| !held(i))
+        .chain(contact_names.iter().map(|n| index(n)))
+        .collect();
+    // A reading counts as far as its window holds two periods of its band: the first readings, a
+    // quarter of a millisecond, cannot read a 40 Hz band (fitted as if they could, the contact went
+    // to +40 dB ticks of 0.4 ms).
+    let spans: Vec<f64> = (0..times.len())
+        .map(|j| {
+            let a = if j == 0 {
+                times[0]
+            } else {
+                0.5 * (times[j - 1] + times[j])
+            };
+            let b = if j + 1 == times.len() {
+                times[j] + 0.001
+            } else {
+                0.5 * (times[j] + times[j + 1])
+            };
+            b - a
+        })
+        .collect();
+    let all_weights: Vec<Vec<f64>> = measured
+        .iter()
+        .zip(&centres)
+        .map(|(b, &centre)| {
+            b.iter()
+                .zip(&spans)
+                .map(|(&y, &span)| {
+                    let seen = (span * centre / 2.0).min(1.0);
+                    seen * if y > top - 70.0 { 1.0 } else { 0.05 }
+                })
+                .collect()
+        })
+        .collect();
+    let joint = |u: &[f64]| -> Vec<f64> {
+        let mut y = x.to_vec();
+        for (&i, &v) in joint_index.iter().zip(u) {
+            y[i] = v;
+        }
+        let bank = bank_of(&|n| {
+            let i = index(n);
+            SETTINGS[i].axis.at(y[i])
+        });
+        let mut r = Vec::with_capacity(centres.len() * times.len());
+        for (b, &centre) in centres.iter().enumerate() {
+            for (j, &t) in times.iter().enumerate() {
+                r.push((bank.level_db(centre, t) - measured[b][j]) * all_weights[b][j]);
+            }
+        }
+        r
+    };
+    let first_joint: Vec<f64> = joint_index.iter().map(|&i| x[i]).collect();
+    let joint_before = joint(&first_joint);
+    let uj = fewest_squares(&joint, &first_joint, 300);
+    let joint_after = joint(&uj);
+    for (&i, &v) in joint_index.iter().zip(&uj) {
+        x[i] = v;
+    }
+    let contact_rms = [rms(&joint_after), rms(&joint_before)];
+    for (b, &centre) in centres.iter().enumerate() {
+        let k = ((centre / 20.0).log2() * 3.0).floor() as usize;
+        if k < 32 && b % 3 == 0 {
+            println!(
+                "  contact {centre:7.0} Hz: {:6.1} dB, T60 {:5.1} ms",
+                SETTINGS[index(&format!("c{k}_db"))]
+                    .axis
+                    .at(x[index(&format!("c{k}_db"))]),
+                SETTINGS[index(&format!("c{k}_ms"))]
+                    .axis
+                    .at(x[index(&format!("c{k}_ms"))])
+            );
+        }
+    }
+    put(x, "bank_db", 0.0);
+    println!(
+        "the animated filter's ring law (from 8 ms): weighted rms {:.2} dB from the first try's {:.2} dB",
+        rms(&after),
+        rms(&before)
+    );
+    println!(
+        "ring and contact together, every reading: weighted rms {:.2} dB from {:.2} dB",
+        contact_rms[0], contact_rms[1]
+    );
+    for name in BANK_LAW {
+        let i = index(name);
+        println!("  {name:14} {:.4}", SETTINGS[i].axis.at(x[i]));
+    }
+}
+
+/// The owner's engine read from one take (`analyse`): its lines as laws, from the listener's modes
+/// linked window to window (`resynth::tracks`) — each line's level at the strike, one or two stages,
+/// its phase traced back to the strike, an attack for a line that builds up; the body the rest line,
+/// gliding as the listener's glide readings say; then what the lines leave, read in the animated
+/// filter's own bands from the strike on, and the filter's law fitted to it. Writes the patch.
+fn analyse(
+    sound: &Sound,
+    reading: &mxm_listening::Report,
+    out: &Path,
+    drum: &str,
+) -> Result<(), String> {
+    use mxm_listening::parts::Context;
+    use std::f64::consts::TAU;
+
+    let c = Context::new(&sound.samples, sound.rate).ok_or("the take cannot be read")?;
+    let rate = c.rate;
+    let Lines { laws, glide } = read_lines(&c, reading, Lead::NearRest)?;
     let (k, tau) = glide.unwrap_or((0.0, 0.05));
     let scale = 1.0 / laws[0].amp;
     let rest = laws[0].hz;
@@ -2363,240 +2678,13 @@ fn analyse(
         )
         .map_err(|e| format!("{e:?}"))?;
     }
-    let knots: Vec<usize> = LAW_KNOTS_MS
-        .iter()
-        .map(|ms| (ms / 1000.0 * rate) as usize)
-        .filter(|&i| i < n)
-        .collect();
-    let offset = 20.0 * body.1.log10();
-    let measured: Vec<Vec<f64>> = bank_levels(&remainder, rate, &knots)
-        .into_iter()
-        .map(|b| b.into_iter().map(|db| db - offset).collect())
-        .collect();
-    let centres: Vec<f64> = bank_bands(rate)
-        .iter()
-        .map(|(lo, hi)| (lo * hi).sqrt())
-        .collect();
-    let top = measured
-        .iter()
-        .flatten()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
-    let times: Vec<f64> = knots.iter().map(|&i| i as f64 / rate).collect();
-
-    // The law's first try: what the Virtuosity kick's remainder held (a broad band darkening, a ring
-    // near 570 Hz sinking, one near 350 Hz sinking, early resonances near 190 Hz and 1 kHz).
-    for (name, value) in [
-        ("broad_db", top - 10.0),
-        ("broad_slope", -3.0),
-        ("broad_curve", -2.0),
-        ("broad_rise_ms", 0.5),
-        ("broad_s", 0.4),
-        ("broad_tail", 0.02),
-        ("broad_tail_s", 1.5),
-        ("broad_tilt", -4.0),
-        ("broad_tilt_ms", 40.0),
-        ("r1_db", top - 6.0),
-        ("r1_from_hz", 574.0),
-        ("r1_to_hz", 418.0),
-        ("r1_move_s", 1.0),
-        ("r1_q", 30.0),
-        ("r1_rise_ms", 10.0),
-        ("r1_s", 0.1),
-        ("r1_tail", 0.3),
-        ("r1_tail_s", 1.3),
-        ("r2_db", top - 30.0),
-        ("r2_from_hz", 345.0),
-        ("r2_to_hz", 161.0),
-        ("r2_move_s", 3.0),
-        ("r2_q", 4.0),
-        ("r2_rise_ms", 1.0),
-        ("r2_s", 0.05),
-        ("r2_tail", 0.2),
-        ("r2_tail_s", 3.0),
-        ("r3_db", top - 12.0),
-        ("r3_from_hz", 190.0),
-        ("r3_to_hz", 190.0),
-        ("r3_q", 6.0),
-        ("r3_s", 0.15),
-        ("r4_db", top - 20.0),
-        ("r4_from_hz", 1030.0),
-        ("r4_to_hz", 1030.0),
-        ("r4_q", 10.0),
-        ("r4_s", 0.3),
-        ("r4_tail", 0.1),
-        ("r4_tail_s", 0.5),
-    ] {
-        put(&mut x, name, value);
-    }
-    let law_index: Vec<usize> = BANK_LAW.iter().map(|n| index(n)).collect();
-    // The ring from 8 ms on; the strike is the contact's.
-    let weights: Vec<Vec<f64>> = measured
-        .iter()
-        .map(|b| {
-            b.iter()
-                .zip(&times)
-                .map(|(&y, &t)| {
-                    if t < 0.008 {
-                        0.0
-                    } else if y > top - 70.0 {
-                        1.0
-                    } else {
-                        0.05
-                    }
-                })
-                .collect()
-        })
-        .collect();
-    let residuals = |u: &[f64]| -> Vec<f64> {
-        let mut y = x.clone();
-        for (&i, &v) in law_index.iter().zip(u) {
-            y[i] = v;
-        }
-        let bank = bank_of(&|n| {
-            let i = index(n);
-            SETTINGS[i].axis.at(y[i])
-        });
-        let mut r = Vec::with_capacity(centres.len() * times.len());
-        for (b, &centre) in centres.iter().enumerate() {
-            for (j, &t) in times.iter().enumerate() {
-                r.push((bank.level_db(centre, t) - measured[b][j]) * weights[b][j]);
-            }
-        }
-        r
-    };
-    let first: Vec<f64> = law_index.iter().map(|&i| x[i]).collect();
-    let before = residuals(&first);
-    let u = fewest_squares(&residuals, &first, 300);
-    let after = residuals(&u);
-    let rms = |r: &[f64]| (r.iter().map(|v| v * v).sum::<f64>() / r.len() as f64).sqrt();
-    for (&i, &v) in law_index.iter().zip(&u) {
-        x[i] = v;
-    }
-    // The contact's first try: in each band, what the lines and the ring's law leave over the first
-    // 3 ms, falling in 5 ms. Then the ring and the contact together over every reading: fitted
-    // apart, the ring's law, read from 8 ms, was at its brightest at the strike, which it had not
-    // seen (1.6–3.2 kHz 4 dB loud on Virtuosity's hard hit), and the contact could not take it back.
-    let ring = bank_of(&|n| {
-        let i = index(n);
-        SETTINGS[i].axis.at(x[i])
-    });
-    put(&mut x, "contact_rise_ms", 1.0);
-    let mut contact_names: Vec<String> = vec!["contact_rise_ms".to_string()];
-    for (b, &centre) in centres.iter().enumerate() {
-        let k = ((centre / 20.0).log2() * 3.0).floor() as usize;
-        // The contact is the knock and the tick; the thump below is a line.
-        if k >= 32 || centre < 150.0 {
-            continue;
-        }
-        let early: Vec<f64> = times
-            .iter()
-            .enumerate()
-            .filter(|&(_, &t)| (0.0005..=0.003).contains(&t))
-            .map(|(j, &t)| {
-                10f64.powf(measured[b][j] / 10.0) - 10f64.powf(ring.level_db(centre, t) / 10.0)
-            })
-            .collect();
-        let left = early.iter().sum::<f64>() / early.len().max(1) as f64;
-        let level = if left > 0.0 {
-            10.0 * left.log10()
-        } else {
-            top - 60.0
-        };
-        put(&mut x, &format!("c{k}_db"), level.max(top - 60.0));
-        put(&mut x, &format!("c{k}_ms"), 5.0);
-        contact_names.push(format!("c{k}_db"));
-        contact_names.push(format!("c{k}_ms"));
-    }
-    let joint_index: Vec<usize> = law_index
-        .iter()
-        .copied()
-        .chain(contact_names.iter().map(|n| index(n)))
-        .collect();
-    // A reading counts as far as its window holds two periods of its band: the first readings, a
-    // quarter of a millisecond, cannot read a 40 Hz band (fitted as if they could, the contact went
-    // to +40 dB ticks of 0.4 ms).
-    let spans: Vec<f64> = (0..times.len())
-        .map(|j| {
-            let a = if j == 0 {
-                times[0]
-            } else {
-                0.5 * (times[j - 1] + times[j])
-            };
-            let b = if j + 1 == times.len() {
-                times[j] + 0.001
-            } else {
-                0.5 * (times[j] + times[j + 1])
-            };
-            b - a
-        })
-        .collect();
-    let all_weights: Vec<Vec<f64>> = measured
-        .iter()
-        .zip(&centres)
-        .map(|(b, &centre)| {
-            b.iter()
-                .zip(&spans)
-                .map(|(&y, &span)| {
-                    let seen = (span * centre / 2.0).min(1.0);
-                    seen * if y > top - 70.0 { 1.0 } else { 0.05 }
-                })
-                .collect()
-        })
-        .collect();
-    let joint = |u: &[f64]| -> Vec<f64> {
-        let mut y = x.clone();
-        for (&i, &v) in joint_index.iter().zip(u) {
-            y[i] = v;
-        }
-        let bank = bank_of(&|n| {
-            let i = index(n);
-            SETTINGS[i].axis.at(y[i])
-        });
-        let mut r = Vec::with_capacity(centres.len() * times.len());
-        for (b, &centre) in centres.iter().enumerate() {
-            for (j, &t) in times.iter().enumerate() {
-                r.push((bank.level_db(centre, t) - measured[b][j]) * all_weights[b][j]);
-            }
-        }
-        r
-    };
-    let first_joint: Vec<f64> = joint_index.iter().map(|&i| x[i]).collect();
-    let joint_before = joint(&first_joint);
-    let uj = fewest_squares(&joint, &first_joint, 300);
-    let joint_after = joint(&uj);
-    for (&i, &v) in joint_index.iter().zip(&uj) {
-        x[i] = v;
-    }
-    let contact_rms = [rms(&joint_after), rms(&joint_before)];
-    for (b, &centre) in centres.iter().enumerate() {
-        let k = ((centre / 20.0).log2() * 3.0).floor() as usize;
-        if k < 32 && b % 3 == 0 {
-            println!(
-                "  contact {centre:7.0} Hz: {:6.1} dB, T60 {:5.1} ms",
-                SETTINGS[index(&format!("c{k}_db"))]
-                    .axis
-                    .at(x[index(&format!("c{k}_db"))]),
-                SETTINGS[index(&format!("c{k}_ms"))]
-                    .axis
-                    .at(x[index(&format!("c{k}_ms"))])
-            );
-        }
-    }
-    put(&mut x, "bank_db", 0.0);
-    println!(
-        "the animated filter's ring law (from 8 ms): weighted rms {:.2} dB from the first try's {:.2} dB",
-        rms(&after),
-        rms(&before)
+    fit_bank(
+        &mut x,
+        &remainder,
+        rate,
+        20.0 * body.1.log10(),
+        FirstTry::Kick,
     );
-    println!(
-        "ring and contact together, every reading: weighted rms {:.2} dB from {:.2} dB",
-        contact_rms[0], contact_rms[1]
-    );
-    for name in BANK_LAW {
-        let i = index(name);
-        println!("  {name:14} {:.4}", SETTINGS[i].axis.at(x[i]));
-    }
 
     let dir = out.join(drum);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -2652,6 +2740,9 @@ fn main() -> Result<(), String> {
             "--step" => first_step = v.parse().map_err(|_| "--step")?,
             "--focus" => focus = v == "yes",
             "--passes" => passes = v.parse().map_err(|_| "--passes")?,
+            "--lines" => {
+                let _ = twf_build::LINES.set(PathBuf::from(v));
+            }
             "--out" => out = PathBuf::from(v),
             "--from-fit" | "--from" => from_fit = Some(PathBuf::from(v)),
             "--site" => site = PathBuf::from(v),
@@ -2716,6 +2807,22 @@ fn main() -> Result<(), String> {
     let _ = FROZEN.set(frozen);
 
     let drum = drum.ok_or("--drum is needed")?;
+    if mode == "shipped" {
+        // The Ringing kick's reference as a patch, checked against the function it came from.
+        let x = twf_build::x_of(&mxm_model_drums_dsp::ringing_kick::reference());
+        let problem = SynthProblem {
+            drum: drum.clone(),
+            targets: Vec::new(),
+        };
+        check_reference(&problem, &x);
+        let path = twf_build::write_named(
+            &out.join(&drum),
+            "the Ringing kick's reference (shipped)",
+            &x,
+        )?;
+        println!("-> {}", path.display());
+        return Ok(());
+    }
     if mode == "export" || mode == "reference" {
         let problem = SynthProblem {
             drum: drum.clone(),
@@ -2803,6 +2910,15 @@ fn main() -> Result<(), String> {
         problem.map_velocities_with(&mut start, true, 20);
     }
     match mode {
+        "build" => twf_build::build(&problem, &out, passes, first_step),
+        "judge" => {
+            let (loss, counts) = twf_build::judge(&problem, &start);
+            for (layer, n) in counts {
+                println!("  L{layer}: {n} established");
+            }
+            println!("  loss {loss:.2}");
+            Ok(())
+        }
         "fit" => {
             println!(
                 "{drum}: rung {rung}, {} targets, {} settings searched",

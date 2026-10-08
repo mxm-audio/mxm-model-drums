@@ -47,10 +47,13 @@ One line each; what every module and example holds, and the costs measured, is i
 - Examples: `model_drums_synth_kick_cost.rs` and `model_drums_engine_cost.rs` (costs);
   `model_drums_p1a.rs`; the sweeps and probes; `model_drums_glide_check.rs`;
   `model_drums_kick_fit.rs` (the kick's corpus fit); `model_drums_kick_synth_fit.rs` (the
-  synthesized kick's fit, `export` and `reference`, `analyse`).
+  synthesized kick's fit, `export` and `reference`, `analyse`; `build`, `judge` and `shipped`).
 - `examples/kick_fit/mod.rs`: the kick fits' shared machinery, included by each fit with `#[path]`.
   A change here must leave the physical fit's renders, pages and seeded searches byte-identical, or
   say what it changes. It never holds a `main.rs`, which would make it an example of its own.
+- `examples/twf_build/mod.rs`: the synth fit's `build`, a TWF patch from a drum's layers with no
+  hand step (`plans/plan-synth-snare.md` §3), included by it with `#[path]`; no `main.rs` either.
+  `analyse` shares its line reading and filter fit and must read the same patch as before.
 
 # Local Contracts
 
@@ -171,6 +174,9 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   drum is missing physics, not a setting. A listening point is never absorbed into the drum's settings.
 - Record each P1a measurement in the plan's revision table, not here. *Since the split
   (2026-10-06):* the plan is in the read-only private archive; a new measurement goes in NOTES.md.
+  The snare's and the TWF build's go in `plans/plan-synth-snare.md`'s revision table.
+- **The TWF build is judged against the hand-tuned kick**: `shipped` writes the Ringing kick's
+  reference as a patch and `judge` reads both by one ruler (each layer's established differences).
 
 # Verification
 
@@ -180,6 +186,7 @@ cargo +1.87.0 test -p mxm-model-drums-dsp
 cargo run -p mxm-model-drums-dsp --release --example model_drums_p1a
 cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_fit -- <local manifest.tsv> baseline|fit
 cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <local manifest.tsv> reference --drum virtuosity --from-fit <patch>
+cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <local manifest.tsv> build --drum virtuosity --out <dir>
 ```
 
 The kick fit's manifest is local and never committed: it names research-only recordings (one hit per

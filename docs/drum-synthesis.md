@@ -1,8 +1,9 @@
-# Set-overtone tables and an animated filter: synthesizing an acoustic drum
+# Targeted Wavetable Filtering: synthesizing an acoustic drum
 
 The synthesis behind `mxm-model-drums`' Ringing kick (`crates/mxm-model-drums-dsp/src/synth_kick.rs`),
-described as a technique: what its parts are, the laws they follow, why each is built as it is, and
-what it measured. How a drum is taken through it, from a recording to a model a slot plays, is
+which the owner named **Targeted Wavetable Filtering (TWF)** (2026-10-08), described as a
+technique: what its parts are, the laws they follow, why each is built as it is, and what it
+measured. How a drum is taken through it, from a recording to a model a slot plays, is
 [`adding-a-drum-model.md`](adding-a-drum-model.md); the history with every number is
 `plans/plan-mxm-model-drums-synth-kick.md` (`plans/plan-mxm-model-drums-synth-kick.md` in the private archive).
 
@@ -44,6 +45,13 @@ envelopes read off a recording plus a residual, is close to a recording and is w
 US 11,127,387 claims; it is also hundreds of numbers no player can turn. A sample does not move. The
 tables and the animated filter sit between: a few laws, editable, cheap, and — by ear and by the
 listener — the drum.
+
+**Related techniques.** A group of partials sharing one envelope, held in one wavetable, is group
+additive synthesis (Kleczkowski, *Computer Music Journal*, 1989; Eaglestone and Oates, 1990), and
+choosing a few wavetables automatically to match a recorded tone is wavetable matching (Horner,
+Beauchamp and Haken, *JAES*, 1993). TWF's own parts beside them: each table's two-stage glide,
+linear in hertz; each table's moving low-pass; the noise as a law of third-octave bands with moving
+rings and a contact; velocity as a morph of the controls.
 
 ## 2. The tables
 

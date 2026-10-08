@@ -9,6 +9,12 @@ route rests on. The history, with every number, is
 `plans/plan-mxm-model-drums-synth-kick.md` (`plans/plan-mxm-model-drums-synth-kick.md` in the private archive) and
 `plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
 
+**The route as a tool** (2026-10-08): the synth fit's `build` mode takes §2 to §5 with no hand step —
+it reads the lines, groups them into tables by how they die, fits the animated filter to what they
+leave, and fine-tunes by the step method — and `judge` reads a patch by the same ruler as the
+hand-tuned kick. What it reaches, drum by drum: `plans/plan-synth-snare.md`. Its patch is a start
+for §4's hand, and §8 still needs the owner's approval.
+
 **The one rule** (the owner, 2026-09-29): "The goal is realistic drums. Not physical modelled in
 itself. That is just the tool." Any real-time synthesis is allowed, and the inside may be as
 complicated as it needs to be; the controls stay few and plain.

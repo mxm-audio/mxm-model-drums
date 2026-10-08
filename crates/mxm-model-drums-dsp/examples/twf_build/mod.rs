@@ -1,0 +1,912 @@
+//! `build`: a TWF patch made from a recorded drum's layers with no hand step before the fine-tuning
+//! (`plans/plan-synth-snare.md` §3; the owner, 2026-10-08: "analyse a sound and then generate the
+//! waveforms, the filters the envelopes, the noise etc. automatically. ANd then finetune it too").
+//! Included by `model_drums_kick_synth_fit` (`#[path]`), whose settings, renders and ruler it uses.
+//!
+//! 1. **Read** the hardest layer's first take into lines (`read_lines`, the strongest line leading).
+//! 2. **Group** the lines into tables by their life: contiguous runs of their T60s, in logarithm,
+//!    weighted by level, split where the weighted spread is least (`group_by_life`). One to three
+//!    tables are each built and judged, and the closest kept: a drum gets the tables it needs.
+//! 3. **Each table** from its lines (`put_table`): its pitch the strongest line's, the others as
+//!    ratios, each line's level and phase at the strike; the two-stage envelope of the group's
+//!    summed power (`group_envelope`), and a low-pass whose corner moves so higher lines die faster
+//!    (`group_lowpass`); the lead's glide.
+//! 4. **The animated filter** fitted to what the tables leave (`fit_bank`, from the remainder's own
+//!    peaks, the law's times held while the contact comes in).
+//! 5. **Fine-tune** by the step method on the hardest layer, every setting the patch uses
+//!    (`live_settings`), then the softest strike's controls on the soft and middle layers.
+//!
+//! What it reads from a recording is a start for the fine-tuning, never a curve that ships
+//! (`docs/adding-a-drum-model.md` §1). Its patches stay local.
+
+use super::*;
+use mxm_listening::compare::Comparison;
+use mxm_model_drums_dsp::synth_kick::BANK_OFF_DB;
+
+/// The lines a build read before (`--lines FILE`, the `lines.tsv` a build writes beside its patch):
+/// reading them again costs minutes, and the steps after it are what is being worked on.
+pub(super) static LINES: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The lines as read, one a row (`hz amp t60 phase attack`), the lead first; a `glide k tau` row when
+/// the lead glides.
+fn write_lines_file(path: &Path, lines: &Lines) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let mut text = String::from("# hz\tamp\tt60\tphase\tattack\n");
+    if let Some((k, tau)) = lines.glide {
+        text.push_str(&format!("glide\t{k}\t{tau}\n"));
+    }
+    for l in &lines.laws {
+        text.push_str(&format!(
+            "{}\t{}\t{}\t{}\t{}\n",
+            l.hz, l.amp, l.t60, l.phase, l.attack
+        ));
+    }
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+fn read_lines_file(path: &Path) -> Result<Lines, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut lines = Lines {
+        laws: Vec::new(),
+        glide: None,
+    };
+    for row in text
+        .lines()
+        .filter(|r| !r.starts_with('#') && !r.trim().is_empty())
+    {
+        let f: Vec<&str> = row.split('\t').collect();
+        let num = |i: usize| -> Result<f64, String> {
+            f.get(i)
+                .and_then(|v| v.trim().parse().ok())
+                .ok_or_else(|| format!("{}: a bad row: {row}", path.display()))
+        };
+        if f[0] == "glide" {
+            lines.glide = Some((num(1)?, num(2)?));
+        } else {
+            lines.laws.push(LineLaw {
+                hz: num(0)?,
+                amp: num(1)?,
+                t60: num(2)?,
+                phase: num(3)?,
+                attack: num(4)?,
+            });
+        }
+    }
+    Ok(lines)
+}
+
+/// The tables' low-pass resonance: the patch's own default, a plain two-pole low-pass.
+const LP_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
+
+/// A TWF patch by setting name: what `SynthProblem::spec` reads back — the tables, the animated
+/// filter, the click, the softest strike's controls and the recording's low cut — with every older
+/// section off and the editor's controls neutral (their starts).
+pub(super) fn named_of(p: &SynthKickSpec) -> Vec<(String, f64)> {
+    let db = |l: f64| if l > 0.0 { 20.0 * l.log10() } else { OFF_DB };
+    let mut v: Vec<(String, f64)> = Vec::new();
+    let mut set = |n: &str, value: f64| v.push((n.to_string(), value));
+    for n in ["body_db", "second_db", "noise_db", "noise2_db"] {
+        set(n, OFF_DB);
+    }
+    for k in 1..=PARTIALS {
+        set(&format!("p{k}_db"), OFF_DB);
+    }
+    let c = &p.click;
+    set("click_db", db(c.level));
+    set("click_hz", c.hz);
+    set("click_q", c.q);
+    set("click_ms", 1000.0 * c.t60_s);
+    set("vel.click", c.vel_level);
+    set("vel.click_hz", c.vel_hz);
+    let b = &p.bank;
+    set("bank_db", db(b.level));
+    set("broad_db", b.broad.level_db);
+    set("broad_slope", b.broad.slope_db);
+    set("broad_curve", b.broad.curve_db);
+    set("broad_rise_ms", 1000.0 * b.broad.rise_s);
+    set("broad_s", b.broad.t60_s);
+    set("broad_tail", b.broad.tail);
+    set("broad_tail_s", b.broad.tail_s);
+    set("broad_tilt", b.broad.tilt_db);
+    set("broad_tilt_ms", 1000.0 * b.broad.tilt_s);
+    set("contact_rise_ms", 1000.0 * b.contact.rise_s);
+    for k in 0..MAX_BANDS {
+        set(&format!("c{k}_db"), b.contact.level_db[k]);
+        set(&format!("c{k}_ms"), 1000.0 * b.contact.t60_s[k]);
+    }
+    for (k, r) in b.rings.iter().enumerate() {
+        let r_ = |n: &str| format!("r{}_{n}", k + 1);
+        set(&r_("db"), r.level_db);
+        set(&r_("from_hz"), r.from_hz);
+        set(&r_("to_hz"), r.to_hz);
+        set(&r_("move_s"), r.move_s);
+        set(&r_("q"), r.q);
+        set(&r_("rise_ms"), 1000.0 * r.rise_s);
+        set(&r_("s"), r.t60_s);
+        set(&r_("tail"), r.tail);
+        set(&r_("tail_s"), r.tail_s);
+    }
+    for (n, t) in p.tables.iter().enumerate() {
+        let t_ = |k: &str| format!("t{}_{k}", n + 1);
+        set(&t_("db"), db(t.level));
+        set(&t_("hz"), t.hz);
+        set(&t_("den"), 1.0 / t.step);
+        set(&t_("drop"), t.drop);
+        set(&t_("drop_ms"), 1000.0 * t.drop_s);
+        set(&t_("drop2"), t.drop2);
+        set(&t_("drop2_ms"), 1000.0 * t.drop2_s);
+        set(&t_("attack_ms"), 1000.0 * t.attack_s);
+        set(&t_("s"), t.t60_s);
+        set(&t_("tail"), t.tail);
+        set(&t_("tail_s"), t.tail_s);
+        set(&t_("lp_from"), t.lp_from_hz);
+        set(&t_("lp_to"), t.lp_to_hz);
+        set(&t_("lp_ms"), 1000.0 * t.lp_s);
+        set(&t_("q"), t.q);
+        for (k, o) in t.overtones.iter().enumerate() {
+            let o_ = |m: &str| format!("t{}o{}_{m}", n + 1, k + 1);
+            set(&o_("ratio"), o.ratio);
+            set(&o_("db"), db(o.level));
+            set(&o_("phase"), o.phase);
+        }
+    }
+    let s = &p.velocity;
+    set("vs_tune", s.tune);
+    for i in 0..TABLES {
+        set(&format!("vs_mix{}_db", i + 1), s.mix_db[i]);
+        set(&format!("vs_decay{}", i + 1), s.decay[i]);
+    }
+    set("vs_pitch_depth", s.pitch_depth);
+    set("vs_pitch_time", s.pitch_time);
+    set("vs_attack", s.attack);
+    set("vs_click_db", s.click_db);
+    set("vs_noise_db", s.noise_db);
+    set("vs_noise_decay", s.noise_decay);
+    set("vs_tone", s.tone);
+    set("low_cut_hz", p.low_cut_hz);
+    v
+}
+
+/// A TWF patch as the fit's setting, every other setting at its start; says which values its axes
+/// could not hold.
+pub(super) fn x_of(p: &SynthKickSpec) -> Vec<f64> {
+    let mut x: Vec<f64> = SETTINGS.iter().map(|s| s.axis.inverse(s.start)).collect();
+    for (name, value) in named_of(p) {
+        let i = index(&name);
+        x[i] = SETTINGS[i].axis.inverse(value);
+        let back = SETTINGS[i].axis.at(x[i]);
+        if (back - value).abs() > 1e-6 * value.abs().max(1.0) {
+            println!("  {name}: {value} lies outside its axis, held at {back}");
+        }
+    }
+    x
+}
+
+/// The setting by name in `dir/fit-named.tsv`, `saved`'s format.
+pub(super) fn write_named(dir: &Path, header: &str, x: &[f64]) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let mut named = format!("# {header}\n");
+    for (i, setting) in SETTINGS.iter().enumerate() {
+        named.push_str(&format!(
+            "{}\t{}\n",
+            setting.axis.name,
+            setting.axis.at(x[i])
+        ));
+    }
+    let path = dir.join("fit-named.tsv");
+    std::fs::write(&path, named).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// The fast loop's count: the listener's audible differences beyond the takes' spread, by the
+/// fast loop's rules (`fast_loop`: the parts counted, the room, the focus and the kit's bleed).
+fn established(c: &Comparison) -> usize {
+    let counted = |part: &str| PARTS.get().is_none_or(|p| p.iter().any(|q| q == part));
+    c.audible()
+        .filter(|f| {
+            counted(f.part) && !in_room(f.id, f.window_ms) && in_focus(f.band_hz, f.window_ms)
+        })
+        .filter(|f| !(bleed(f) && f.candidate <= f.reference))
+        .count()
+}
+
+/// A voice judged on a run of its layers: the same settings and renders, fewer targets.
+struct Layers<'a> {
+    voice: &'a SynthProblem,
+    targets: &'a [Target],
+}
+
+impl Voice for Layers<'_> {
+    fn dims(&self) -> usize {
+        self.voice.dims()
+    }
+
+    fn index_of(&self, name: &str) -> Option<usize> {
+        self.voice.index_of(name)
+    }
+
+    fn axis_of(&self, i: usize) -> Axis {
+        self.voice.axis_of(i)
+    }
+
+    fn targets(&self) -> &[Target] {
+        self.targets
+    }
+
+    fn velocity(&self, x: &[f64], point: usize, slot: usize) -> f64 {
+        self.voice.velocity(x, point, slot)
+    }
+
+    fn room_gain(&self, x: &[f64]) -> f64 {
+        self.voice.room_gain(x)
+    }
+
+    fn raw(&self, x: &[f64], point: usize, velocity: f64, rate: f64, seconds: f64) -> Vec<f32> {
+        self.voice.raw(x, point, velocity, rate, seconds)
+    }
+
+    fn label(&self, t: &Target) -> String {
+        self.voice.label(t)
+    }
+
+    fn map_velocities_quiet(&self, x: &mut [f64]) {
+        self.voice.map_velocities_quiet(x);
+    }
+}
+
+/// The loss and each layer's established differences.
+pub(super) fn judge<V: Voice>(voice: &V, x: &[f64]) -> (f64, Vec<(u32, usize)>) {
+    let signs = signs_for(voice, x);
+    let (loss, comparisons) = evaluate(voice, x, &signs, true);
+    let counts = voice
+        .targets()
+        .iter()
+        .zip(&comparisons)
+        .map(|(t, c)| (t.layer, c.as_ref().map_or(usize::MAX, established)))
+        .collect();
+    (loss, counts)
+}
+
+fn counts_line(counts: &[(u32, usize)]) -> String {
+    counts
+        .iter()
+        .map(|(layer, n)| format!("L{layer} {n}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A line's weight in a group: its energy, `A²·T60`, against the strongest line's level. Weighted by
+/// level in decibels instead, a line 30 dB down counted half as much as the strongest, and the kick's
+/// long ring took a 5.9 s envelope from its faint lines (Virtuosity's hard hit, 84 established
+/// differences before fine-tuning).
+fn weight(l: &LineLaw, strongest: f64) -> f64 {
+    ((l.amp / strongest).powi(2) * l.t60).max(1e-9)
+}
+
+/// The lines split into `tables` groups that live alike: sorted by T60, cut into contiguous runs so
+/// the energy-weighted spread of their log T60s is least (by dynamic programming, exact). Each group's
+/// lines strongest first.
+fn group_by_life(laws: &[LineLaw], tables: usize) -> Vec<Vec<usize>> {
+    let strongest = laws.iter().map(|l| l.amp).fold(0.0, f64::max);
+    let mut order: Vec<usize> = (0..laws.len()).collect();
+    order.sort_by(|&a, &b| laws[a].t60.total_cmp(&laws[b].t60));
+    let n = order.len();
+    let k = tables.min(n).max(1);
+    // The spread of a run, order[i..j].
+    let spread = |i: usize, j: usize| {
+        let (mut w, mut m) = (0.0, 0.0);
+        for &o in &order[i..j] {
+            let (wo, v) = (weight(&laws[o], strongest), laws[o].t60.ln());
+            w += wo;
+            m += wo * v;
+        }
+        let m = m / w;
+        order[i..j]
+            .iter()
+            .map(|&o| weight(&laws[o], strongest) * (laws[o].t60.ln() - m).powi(2))
+            .sum::<f64>()
+    };
+    // best[g][j]: the least spread of order[..j] in g runs; cut[g][j]: where its last run starts.
+    let mut best = vec![vec![f64::INFINITY; n + 1]; k + 1];
+    let mut cut = vec![vec![0usize; n + 1]; k + 1];
+    best[0][0] = 0.0;
+    for g in 1..=k {
+        for j in g..=n {
+            for i in (g - 1)..j {
+                let s = best[g - 1][i] + spread(i, j);
+                if s < best[g][j] {
+                    best[g][j] = s;
+                    cut[g][j] = i;
+                }
+            }
+        }
+    }
+    let mut groups = Vec::new();
+    let mut j = n;
+    for g in (1..=k).rev() {
+        let i = cut[g][j];
+        let mut run: Vec<usize> = order[i..j].to_vec();
+        run.sort_by(|&a, &b| laws[b].amp.total_cmp(&laws[a].amp));
+        groups.push(run);
+        j = i;
+    }
+    groups.reverse();
+    groups
+}
+
+/// A two-pole low-pass's gain at `f` with its corner at `c`, dB.
+fn lowpass_db(f: f64, c: f64) -> f64 {
+    let x = f / c;
+    -10.0 * ((1.0 - x * x).powi(2) + (x / LP_Q).powi(2)).log10()
+}
+
+/// The moving corner, `c(t) = c₁·(c₀/c₁)^(e^(−t/τ))`, as the voice moves it.
+fn corner(c0: f64, c1: f64, tau: f64, t: f64) -> f64 {
+    c1 * (c0 / c1).powf((-t / tau).exp())
+}
+
+/// The voice's two-stage fall in dB, `(1 − a)·10^(−3t/T₁) + a·10^(−3t/T₂)`.
+fn stages_db(t: f64, t1: f64, a: f64, t2: f64) -> f64 {
+    20.0 * ((1.0 - a) * 10f64.powf(-3.0 * t / t1) + a * 10f64.powf(-3.0 * t / t2))
+        .max(1e-12)
+        .log10()
+}
+
+/// A group's envelope `(T₁, a, T₂)`, the voice's two-stage fall fitted to the group's summed power
+/// (each line `A²·10^(−6t/T60)`) from 1 ms until it is 60 dB down: how the group dies as a whole, a
+/// fast fall after the strike and what hangs on (the hand-tuned kick's tables hang on with shares of
+/// 0.2–0.4).
+fn group_envelope(members: &[LineLaw]) -> (f64, f64, f64) {
+    let power = |t: f64| {
+        members
+            .iter()
+            .map(|l| l.amp * l.amp * 10f64.powf(-6.0 * t / l.t60))
+            .sum::<f64>()
+    };
+    let at_strike = power(0.0);
+    let times: Vec<f64> = (0..)
+        .map(|j| 0.001 * 1.15f64.powi(j))
+        .take_while(|&t| t <= 3.0 && power(t) > 1e-6 * at_strike)
+        .collect();
+    let lead_t60 = members[0].t60;
+    let longest = members.iter().map(|l| l.t60).fold(0.0, f64::max);
+    if members.len() < 2 || times.len() < 4 {
+        return (lead_t60, 0.0, longest.max(0.05));
+    }
+    let target: Vec<f64> = times
+        .iter()
+        .map(|&t| 10.0 * (power(t) / at_strike).log10())
+        .collect();
+    let decode = |u: &[f64]| {
+        (
+            0.02 * 400f64.powf(u[0]),
+            u[1].clamp(0.0, 1.0),
+            0.05 * 160f64.powf(u[2]),
+        )
+    };
+    let residuals = |u: &[f64]| -> Vec<f64> {
+        let (t1, a, t2) = decode(u);
+        times
+            .iter()
+            .zip(&target)
+            .map(|(&t, &y)| stages_db(t, t1, a, t2) - y)
+            .collect()
+    };
+    let start = [
+        ((lead_t60 / 0.02).ln() / 400f64.ln()).clamp(0.0, 1.0),
+        0.1,
+        ((longest.max(0.05) / 0.05).ln() / 160f64.ln()).clamp(0.0, 1.0),
+    ];
+    decode(&fewest_squares(&residuals, &start, 200))
+}
+
+/// A moving low-pass over a group's envelope, `(corner from, corner to, its time s)`: least squares
+/// on how each line falls over its own life against the envelope, energy-weighted, so a higher line
+/// dying faster than the group is the corner closing over it. The corner starts at twice the
+/// highest line, so the strike sounds every line as read, and never closes below the strongest line
+/// (left free, it sank below the lines and the levels undone at the strike went wrong).
+fn group_lowpass(members: &[LineLaw], envelope: (f64, f64, f64)) -> (f64, f64, f64) {
+    let open = (20_000.0, 20_000.0, 0.1);
+    if members.len() < 2 {
+        return open;
+    }
+    let strongest = members.iter().map(|l| l.amp).fold(0.0, f64::max);
+    let w_top = members
+        .iter()
+        .map(|l| weight(l, strongest))
+        .fold(0.0, f64::max);
+    let f_max = members.iter().map(|l| l.hz).fold(0.0, f64::max);
+    let from_floor = (2.0 * f_max).min(20_000.0);
+    let to_floor = (1.2 * members[0].hz).min(from_floor);
+    let decode = |u: &[f64]| {
+        (
+            from_floor * (20_000.0 / from_floor).powf(u[0]),
+            to_floor * (20_000.0 / to_floor).powf(u[1]),
+            0.001 * 5000f64.powf(u[2]),
+        )
+    };
+    let (t1, a, t2) = envelope;
+    const SHARES: [f64; 7] = [0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1.0];
+    let residuals = |u: &[f64]| -> Vec<f64> {
+        let (c0, c1, tau) = decode(u);
+        let mut r = Vec::new();
+        for l in members {
+            let w = (weight(l, strongest) / w_top).sqrt();
+            let at_strike = lowpass_db(l.hz, c0);
+            for share in SHARES {
+                let t = (share * l.t60).min(2.0);
+                let model =
+                    stages_db(t, t1, a, t2) + lowpass_db(l.hz, corner(c0, c1, tau, t)) - at_strike;
+                r.push(w * (model + 60.0 * t / l.t60));
+            }
+        }
+        r
+    };
+    // From a corner that does not move: the low-pass enters only where it helps.
+    let still = ((from_floor / to_floor).ln() / (20_000.0 / to_floor).ln()).clamp(0.0, 1.0);
+    let u = fewest_squares(&residuals, &[0.0, still, 0.5], 200);
+    decode(&u)
+}
+
+/// A group of lines as its table holds them.
+struct Group {
+    /// Strongest first, at most a table's overtones.
+    lines: Vec<LineLaw>,
+    /// Each line's level and phase at the strike with the low-pass's gain and lag at its first
+    /// corner undone, so the table sounds each line as the take held it.
+    undone: Vec<(f64, f64)>,
+    /// The loudest of them.
+    top: f64,
+    /// `group_envelope`.
+    t60: f64,
+    tail: f64,
+    tail_s: f64,
+    /// `group_lowpass`.
+    c0: f64,
+    c1: f64,
+    tau: f64,
+}
+
+fn group_of(members: &[LineLaw]) -> Group {
+    let lines: Vec<LineLaw> = members.iter().copied().take(OVERTONES).collect();
+    let (t60, tail, tail_s) = group_envelope(&lines);
+    let (c0, c1, tau) = group_lowpass(&lines, (t60, tail, tail_s));
+    let undone: Vec<(f64, f64)> = lines
+        .iter()
+        .map(|l| {
+            let x = l.hz / c0;
+            let lag = (x / LP_Q).atan2(1.0 - x * x);
+            (
+                l.amp / 10f64.powf(lowpass_db(l.hz, c0) / 20.0),
+                l.phase + lag,
+            )
+        })
+        .collect();
+    let top = undone.iter().map(|u| u.0).fold(0.0, f64::max);
+    Group {
+        lines,
+        undone,
+        top,
+        t60,
+        tail,
+        tail_s,
+        c0,
+        c1,
+        tau,
+    }
+}
+
+/// Table `n` (1-based) from a group: `scale` turns the take's units into the patch's.
+fn put_table(x: &mut [f64], n: usize, g: &Group, glide: Option<(f64, f64)>, scale: f64) {
+    use std::f64::consts::{PI, TAU};
+    let t = |k: &str| format!("t{n}_{k}");
+    // The table's pitch is its strongest line's, or its lowest's if that lies above the axis.
+    let lead = &g.lines[0];
+    let hz = if lead.hz <= 2_000.0 {
+        lead.hz
+    } else {
+        g.lines.iter().map(|l| l.hz).fold(f64::INFINITY, f64::min)
+    };
+    let widest = g.lines.iter().map(|l| l.hz / hz).fold(1.0, f64::max);
+    // A step of 1/256 of the pitch, coarser where the highest overtone would pass 4096 periods.
+    let den = (4096.0 / widest).min(256.0).floor().max(1.0);
+    put(x, &t("db"), 20.0 * (g.top * scale).log10());
+    put(x, &t("hz"), hz);
+    put(x, &t("den"), den);
+    let (drop, drop_s) = glide.unwrap_or((0.0, 0.05));
+    put(x, &t("drop"), drop);
+    put(x, &t("drop_ms"), 1000.0 * drop_s);
+    put(x, &t("drop2"), 0.0);
+    // A line that builds up gives the table its rise; otherwise the lines rise over 1 ms (switched
+    // on at full level at their phases they step: a click).
+    let attack_ms = if lead.attack > 0.0 {
+        1000.0 * lead.attack
+    } else {
+        1.0
+    };
+    put(x, &t("attack_ms"), attack_ms);
+    put(x, &t("s"), g.t60);
+    put(x, &t("tail"), g.tail);
+    put(x, &t("tail_s"), g.tail_s);
+    put(x, &t("lp_from"), g.c0);
+    put(x, &t("lp_to"), g.c1);
+    put(x, &t("lp_ms"), 1000.0 * g.tau);
+    put(x, &t("q"), LP_Q);
+    for k in 1..=OVERTONES {
+        let o = |m: &str| format!("t{n}o{k}_{m}");
+        match (g.lines.get(k - 1), g.undone.get(k - 1)) {
+            (Some(l), Some(&(amp, phase))) => {
+                put(x, &o("ratio"), l.hz / hz);
+                put(x, &o("db"), 20.0 * (amp / g.top).log10());
+                put(x, &o("phase"), (phase + PI).rem_euclid(TAU) - PI);
+            }
+            _ => put(x, &o("db"), OFF_DB),
+        }
+    }
+}
+
+/// The animated filter's first try from what is left (`FirstTry::Peaks`): each band's mean level
+/// from 8 to 300 ms, in power; the broad band a parabola in octaves through them, 6 dB over their
+/// mean for the strike before the fall; a ring at each of the four bands standing highest over the
+/// parabola, by 3 dB or more, a third of an octave wide; every fall the remainder's own, read from
+/// its total level over the same span; rises of a millisecond, a tenth hanging on for a second.
+pub(super) fn peaks_first_try(
+    measured: &[Vec<f64>],
+    centres: &[f64],
+    times: &[f64],
+) -> Vec<(String, f64)> {
+    use mxm_listening::numeric::{Matrix, least_squares};
+    let span = |t: f64| (0.008..=0.3).contains(&t);
+    let mean: Vec<f64> = measured
+        .iter()
+        .map(|b| {
+            let p: Vec<f64> = b
+                .iter()
+                .zip(times)
+                .filter(|&(_, &t)| span(t))
+                .map(|(&y, _)| 10f64.powf(y / 10.0))
+                .collect();
+            10.0 * (p.iter().sum::<f64>() / p.len().max(1) as f64)
+                .max(1e-30)
+                .log10()
+        })
+        .collect();
+    let top = mean.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let used: Vec<usize> = (0..mean.len()).filter(|&b| mean[b] > top - 60.0).collect();
+    let octave = |b: usize| (centres[b] / 500.0).log2();
+    let mut a = Matrix::zeros(used.len(), 3);
+    let mut y = vec![0.0; used.len()];
+    for (r, &b) in used.iter().enumerate() {
+        a.set(r, 0, 1.0);
+        a.set(r, 1, octave(b));
+        a.set(r, 2, octave(b).powi(2));
+        y[r] = mean[b];
+    }
+    let fit = least_squares(&a, &y).unwrap_or_else(|| vec![top - 10.0, 0.0, 0.0]);
+    let parabola = |b: usize| fit[0] + fit[1] * octave(b) + fit[2] * octave(b).powi(2);
+    // The remainder's fall: its total level against time, by least squares, over the span.
+    let total: Vec<(f64, f64)> = times
+        .iter()
+        .enumerate()
+        .filter(|&(_, &t)| span(t))
+        .map(|(j, &t)| {
+            let p: f64 = measured.iter().map(|b| 10f64.powf(b[j] / 10.0)).sum();
+            (t, 10.0 * p.max(1e-30).log10())
+        })
+        .collect();
+    let m = total.len().max(1) as f64;
+    let (mt, my) = total
+        .iter()
+        .fold((0.0, 0.0), |(a, b), &(t, l)| (a + t / m, b + l / m));
+    let (num, den) = total.iter().fold((0.0, 0.0), |(a, b), &(t, l)| {
+        (a + (t - mt) * (l - my), b + (t - mt).powi(2))
+    });
+    let slope = if den > 0.0 { num / den } else { -200.0 };
+    let t60 = (-60.0 / slope.min(-1.0)).clamp(0.01, 4.0);
+    let mut peaks: Vec<(f64, usize)> = (1..mean.len().saturating_sub(1))
+        .filter(|&b| mean[b] > top - 60.0 && mean[b] >= mean[b - 1] && mean[b] >= mean[b + 1])
+        .map(|b| (mean[b] - parabola(b), b))
+        .filter(|&(d, _)| d >= 3.0)
+        .collect();
+    peaks.sort_by(|p, q| q.0.total_cmp(&p.0));
+    let mut out: Vec<(String, f64)> = [
+        ("broad_db", fit[0] + 6.0),
+        ("broad_slope", fit[1]),
+        ("broad_curve", fit[2]),
+        ("broad_rise_ms", 1.0),
+        ("broad_s", t60),
+        ("broad_tail", 0.1),
+        ("broad_tail_s", 1.0),
+        ("broad_tilt", -3.0),
+        ("broad_tilt_ms", 50.0),
+    ]
+    .iter()
+    .map(|&(n, v)| (n.to_string(), v))
+    .collect();
+    for k in 1..=RINGS {
+        let r = |n: &str| format!("r{k}_{n}");
+        match peaks.get(k - 1) {
+            Some(&(_, b)) => {
+                for (n, v) in [
+                    ("db", mean[b] + 6.0),
+                    ("from_hz", centres[b]),
+                    ("to_hz", centres[b]),
+                    ("move_s", 1.0),
+                    ("q", 4.3),
+                    ("rise_ms", 1.0),
+                    ("s", t60),
+                    ("tail", 0.1),
+                    ("tail_s", 1.0),
+                ] {
+                    out.push((r(n), v));
+                }
+            }
+            None => out.push((r("db"), BANK_OFF_DB)),
+        }
+    }
+    out
+}
+
+/// The settings a patch uses, in the fitting guide's order — the tables' strike and fall, their
+/// overtones, then the animated filter: what the step method moves. Pitches and ratios are read,
+/// not stepped: an axis's step is octaves wide.
+fn live_settings(x: &[f64]) -> Vec<(usize, String)> {
+    let on = |name: &str| {
+        let i = index(name);
+        SETTINGS[i].axis.at(x[i]) > OFF_DB + 1e-9
+    };
+    let law_on = |name: &str| {
+        let i = index(name);
+        SETTINGS[i].axis.at(x[i]) > -150.0
+    };
+    let mut names: Vec<String> = Vec::new();
+    for n in 1..=TABLES {
+        if !on(&format!("t{n}_db")) {
+            continue;
+        }
+        for k in [
+            "db",
+            "attack_ms",
+            "drop",
+            "drop_ms",
+            "s",
+            "tail",
+            "tail_s",
+            "lp_from",
+            "lp_to",
+            "lp_ms",
+        ] {
+            names.push(format!("t{n}_{k}"));
+        }
+        for k in 1..=OVERTONES {
+            if on(&format!("t{n}o{k}_db")) {
+                names.push(format!("t{n}o{k}_db"));
+                names.push(format!("t{n}o{k}_phase"));
+            }
+        }
+    }
+    if on("bank_db") {
+        names.push("bank_db".into());
+        for name in BANK_LAW {
+            let element = name.split('_').next().unwrap_or(name);
+            if law_on(&format!("{element}_db")) {
+                names.push(name.to_string());
+            }
+        }
+        names.push("contact_rise_ms".into());
+        for k in 0..MAX_BANDS {
+            if law_on(&format!("c{k}_db")) {
+                names.push(format!("c{k}_db"));
+                names.push(format!("c{k}_ms"));
+            }
+        }
+    }
+    names.into_iter().map(|n| (index(&n), n)).collect()
+}
+
+/// The softest strike's controls (`SynthKickSpec::velocity`), fitted on the softer layers.
+const SOFTEST: [&str; 14] = [
+    "vs_tune",
+    "vs_mix1_db",
+    "vs_decay1",
+    "vs_mix2_db",
+    "vs_decay2",
+    "vs_mix3_db",
+    "vs_decay3",
+    "vs_pitch_depth",
+    "vs_pitch_time",
+    "vs_attack",
+    "vs_click_db",
+    "vs_noise_db",
+    "vs_noise_decay",
+    "vs_tone",
+];
+
+/// The whole route on `problem`'s layers (soft, middle, hard), writing each stage's patch under
+/// `out`: `tables-N/` for each table count read, `steps/` after the hardest layer's fine-tuning,
+/// and the result in `out/<drum>/`, with a render of each layer.
+pub(super) fn build(
+    problem: &SynthProblem,
+    out: &Path,
+    passes: usize,
+    first_step: f64,
+) -> Result<(), String> {
+    let drum = &problem.drum;
+    let targets = &problem.targets;
+    let hard_at = targets
+        .iter()
+        .position(|t| t.slot == 2)
+        .ok_or("no hardest layer")?;
+    let hard = Layers {
+        voice: problem,
+        targets: &targets[hard_at..=hard_at],
+    };
+    let softer = Layers {
+        voice: problem,
+        targets: &targets[..hard_at],
+    };
+    let take = &targets[hard_at];
+    let sound = &take.first;
+    let c = mxm_listening::parts::Context::new(&sound.samples, sound.rate)
+        .ok_or("the take cannot be read")?;
+    let rate = c.rate;
+    println!("{drum}: reading layer {}'s first take", take.layer);
+    let Lines { laws, glide } = match LINES.get() {
+        Some(path) => read_lines_file(path)?,
+        None => {
+            let lines = read_lines(&c, &take.takes[0], Lead::Strongest)?;
+            write_lines_file(&out.join(drum).join("lines.tsv"), &lines)?;
+            lines
+        }
+    };
+    let strongest = laws.iter().map(|l| l.amp).fold(0.0, f64::max);
+    for l in &laws {
+        println!(
+            "  line {:8.1} Hz {:6.1} dB, T60 {:.3} s, attack {:.0} ms",
+            l.hz,
+            20.0 * (l.amp / strongest).log10(),
+            l.t60,
+            1000.0 * l.attack
+        );
+    }
+    if let Some((k, tau)) = glide {
+        println!(
+            "  the lead glides {:.2} % over {:.1} ms",
+            100.0 * k,
+            1000.0 * tau
+        );
+    }
+
+    // Everything but the tables and the filter off; the recording's low cut off.
+    let mut base = problem.start();
+    for (name, value) in named_of(&SynthKickSpec {
+        click: mxm_model_drums_dsp::synth_kick::Noise {
+            level: 0.0,
+            ..SynthKickSpec::default().click
+        },
+        bank: Bank {
+            level: 0.0,
+            ..Bank::default()
+        },
+        tables: [Table::default(); TABLES],
+        low_cut_hz: 0.0,
+        ..SynthKickSpec::default()
+    }) {
+        put(&mut base, &name, value);
+    }
+    put(&mut base, "v_hard", 1.0);
+
+    let mut best: Option<(usize, f64, Vec<f64>)> = None;
+    for count in 1..=TABLES.min(laws.len()) {
+        let groups: Vec<(Group, bool)> = group_by_life(&laws, count)
+            .iter()
+            .map(|members| {
+                let lines: Vec<LineLaw> = members.iter().map(|&i| laws[i]).collect();
+                (group_of(&lines), members.contains(&0))
+            })
+            .collect();
+        // The patch's level 1 is the loudest line once its table's low-pass is undone.
+        let scale = 1.0 / groups.iter().map(|g| g.0.top).fold(0.0, f64::max);
+        let mut x = base.clone();
+        for (n, (g, has_lead)) in groups.iter().enumerate() {
+            put_table(&mut x, n + 1, g, has_lead.then_some(glide).flatten(), scale);
+            println!(
+                "  {count} tables: table {} holds {} Hz; T60 {:.3} s, {:.3} of it {:.2} s, low-pass {:.0} -> {:.0} Hz over {:.0} ms",
+                n + 1,
+                g.lines
+                    .iter()
+                    .map(|l| format!("{:.0}", l.hz))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                g.t60,
+                g.tail,
+                g.tail_s,
+                g.c0,
+                g.c1,
+                1000.0 * g.tau
+            );
+        }
+        // What the tables leave, from the strike on, in the take's units.
+        let n = c.x.len() - c.onset;
+        let mut voice = SynthKick::new(problem.spec(&x), rate);
+        voice.strike(1.0);
+        let mut rendered = vec![0.0f32; n];
+        voice.render(&mut rendered);
+        let remainder: Vec<f64> = (0..n)
+            .map(|i| c.x[c.onset + i] - f64::from(rendered[i]) / scale)
+            .collect();
+        fit_bank(
+            &mut x,
+            &remainder,
+            rate,
+            20.0 * (1.0 / scale).log10(),
+            FirstTry::Peaks,
+        );
+        let (loss, counts) = judge(&hard, &x);
+        println!(
+            "== {count} tables: {} established, loss {loss:.2}",
+            counts_line(&counts)
+        );
+        write_named(
+            &out.join(format!("tables-{count}")).join(drum),
+            &format!("build, {count} tables, loss {loss}"),
+            &x,
+        )?;
+        let n_est = counts.first().map_or(usize::MAX, |c| c.1);
+        let better = best
+            .as_ref()
+            .is_none_or(|(b, l, _)| n_est < *b || (n_est == *b && loss < *l));
+        if better {
+            best = Some((n_est, loss, x));
+        }
+    }
+    let (_, _, mut x) = best.ok_or("no table count could be built")?;
+
+    if passes == 0 {
+        // The tables and the filter as read, no fine-tuning: the build's own steps, judged alone.
+        return Ok(());
+    }
+    // The hardest layer by the step method, every setting the patch uses.
+    let live = live_settings(&x);
+    println!(
+        "{drum}: the step method on layer {}, {} settings",
+        take.layer,
+        live.len()
+    );
+    let signs = signs_for(&hard, &x);
+    (x, _) = step_search(&hard, &x, &signs, &live, first_step, passes);
+    write_named(&out.join("steps").join(drum), "build, stepped", &x)?;
+
+    // The softer layers as the softest strike's controls, the hardest held.
+    if !softer.targets.is_empty() {
+        let soft: Vec<(usize, String)> =
+            SOFTEST.iter().map(|n| (index(n), n.to_string())).collect();
+        println!("{drum}: the softest strike's controls on the softer layers");
+        let signs = signs_for(&softer, &x);
+        (x, _) = step_search(&softer, &x, &signs, &soft, first_step, passes);
+    }
+    let (loss, counts) = judge(problem, &x);
+    println!(
+        "== {drum} built: {} established, loss {loss:.2}",
+        counts_line(&counts)
+    );
+    let dir = out.join(drum);
+    write_named(&dir, &format!("build, loss {loss}"), &x)?;
+    let signs = signs_for(problem, &x);
+    for (t, sign) in targets.iter().zip(&signs) {
+        if let Some(s) = render_target(problem, &x, t, *sign, t.seconds) {
+            mxm_audio_file::write(
+                dir.join(format!("synth-L{}.wav", t.layer)),
+                &s.samples,
+                1,
+                s.rate,
+                mxm_audio_file::Target::WavFloat32,
+            )
+            .map_err(|e| format!("{e:?}"))?;
+        }
+    }
+    println!("-> {}", dir.display());
+    Ok(())
+}
