@@ -9,7 +9,7 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum D --rung N --from DIR --site SITE
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export --drum D --from-fit DIR > body.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
-//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--passes 2] [--step 0.05] --out DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--remainder lines|tables] [--passes 2] [--step 0.05] --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> judge --drum D --from-fit DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> shipped --drum D --out DIR
 //! ```
@@ -2742,6 +2742,9 @@ fn main() -> Result<(), String> {
             "--passes" => passes = v.parse().map_err(|_| "--passes")?,
             "--lines" => {
                 let _ = twf_build::LINES.set(PathBuf::from(v));
+            }
+            "--remainder" => {
+                let _ = twf_build::FROM_TABLES.set(v == "tables");
             }
             "--out" => out = PathBuf::from(v),
             "--from-fit" | "--from" => from_fit = Some(PathBuf::from(v)),

@@ -5,13 +5,14 @@
 //!
 //! 1. **Read** the hardest layer's first take into lines (`read_lines`, the strongest line leading).
 //! 2. **Group** the lines into tables by their life: contiguous runs of their T60s, in logarithm,
-//!    weighted by level, split where the weighted spread is least (`group_by_life`). One to three
-//!    tables are each built and judged, and the closest kept: a drum gets the tables it needs.
+//!    weighted by energy, split where the weighted spread is least (`group_by_life`). One to three
+//!    tables are each built, given a short pass of the step method (`coarse_settings`) and judged,
+//!    and the closest kept: a drum gets the tables it needs.
 //! 3. **Each table** from its lines (`put_table`): its pitch the strongest line's, the others as
 //!    ratios, each line's level and phase at the strike; the two-stage envelope of the group's
 //!    summed power (`group_envelope`), and a low-pass whose corner moves so higher lines die faster
 //!    (`group_lowpass`); the lead's glide.
-//! 4. **The animated filter** fitted to what the tables leave (`fit_bank`, from the remainder's own
+//! 4. **The animated filter** fitted to what the lines leave (`fit_bank`, from the remainder's own
 //!    peaks, the law's times held while the contact comes in).
 //! 5. **Fine-tune** by the step method on the hardest layer, every setting the patch uses
 //!    (`live_settings`), then the softest strike's controls on the soft and middle layers.
@@ -75,6 +76,36 @@ fn read_lines_file(path: &Path) -> Result<Lines, String> {
         }
     }
     Ok(lines)
+}
+
+/// The animated filter is fitted to what the tables leave (`--remainder tables`), not to what the
+/// lines leave.
+pub(super) static FROM_TABLES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// The lines as read, summed in the take's units, `fit_lines`' own law: each line's level at the
+/// strike, its rise, its fall and its phase, the lead gliding.
+fn lines_sound(laws: &[LineLaw], glide: Option<(f64, f64)>, rate: f64, n: usize) -> Vec<f64> {
+    use std::f64::consts::TAU;
+    let mut y = vec![0.0; n];
+    for (i, l) in laws.iter().enumerate() {
+        let g = if i == 0 { glide } else { None };
+        for (j, v) in y.iter_mut().enumerate() {
+            let t = j as f64 / rate;
+            let rise = if l.attack > 0.0 {
+                (t / l.attack).min(1.0)
+            } else {
+                1.0
+            };
+            let after = (t - l.attack).max(0.0);
+            let travelled = match g {
+                Some((k, tau)) => l.hz * (t + k * tau * (1.0 - (-t / tau).exp())),
+                None => l.hz * t,
+            };
+            *v +=
+                l.amp * rise * 10f64.powf(-3.0 * after / l.t60) * (TAU * travelled + l.phase).sin();
+        }
+    }
+    y
 }
 
 /// The tables' low-pass resonance: the patch's own default, a plain two-pole low-pass.
@@ -706,6 +737,33 @@ fn live_settings(x: &[f64]) -> Vec<(usize, String)> {
     names.into_iter().map(|n| (index(&n), n)).collect()
 }
 
+/// The settings that shape the whole, for the short pass that chooses the table count: each
+/// table's level, envelope, attack and closing corner; the filter's level, its broad band's level,
+/// fall and tilt, and each ring's level.
+fn coarse_settings(x: &[f64]) -> Vec<(usize, String)> {
+    let live: Vec<String> = live_settings(x).into_iter().map(|(_, n)| n).collect();
+    let coarse = |n: &str| {
+        // A table's own setting, `t1_s`, not an overtone's, `t1o1_db`.
+        let table = n.starts_with('t') && !n.split('_').next().is_some_and(|h| h.contains('o'));
+        let table_kept = ["_db", "_s", "_tail", "_tail_s", "_attack_ms", "_lp_to"]
+            .iter()
+            .any(|k| n.ends_with(k));
+        let filter = matches!(
+            n,
+            "bank_db" | "broad_db" | "broad_s" | "broad_tail" | "broad_tilt"
+        ) || (n.starts_with('r') && n.ends_with("_db"));
+        (table && table_kept) || filter
+    };
+    live.into_iter()
+        .filter(|n| coarse(n))
+        .map(|n| (index(&n), n))
+        .collect()
+}
+
+/// Passes at least for the softest strike's controls: fourteen settings, cheap, and still gaining
+/// after two (the kick's soft layer 71 established after two, 61 after six; the snare's 41 and 37).
+const SOFTEST_PASSES: usize = 6;
+
 /// The softest strike's controls (`SynthKickSpec::velocity`), fitted on the softer layers.
 const SOFTEST: [&str; 14] = [
     "vs_tune",
@@ -828,15 +886,21 @@ pub(super) fn build(
                 1000.0 * g.tau
             );
         }
-        // What the tables leave, from the strike on, in the take's units.
+        // What the lines leave, from the strike on, in the take's units: the filter holds what is
+        // not a line. Fitted to what the tables leave instead (`--remainder tables`), it took up
+        // where a table's shared envelope missed a line, and on the snare a broad band falling over
+        // 0.45 s covered the 400–800 Hz lines (32 % tonal from 20 ms, the take 87 %).
         let n = c.x.len() - c.onset;
-        let mut voice = SynthKick::new(problem.spec(&x), rate);
-        voice.strike(1.0);
-        let mut rendered = vec![0.0f32; n];
-        voice.render(&mut rendered);
-        let remainder: Vec<f64> = (0..n)
-            .map(|i| c.x[c.onset + i] - f64::from(rendered[i]) / scale)
-            .collect();
+        let held: Vec<f64> = if FROM_TABLES.get().copied().unwrap_or(false) {
+            let mut voice = SynthKick::new(problem.spec(&x), rate);
+            voice.strike(1.0);
+            let mut rendered = vec![0.0f32; n];
+            voice.render(&mut rendered);
+            rendered.iter().map(|&v| f64::from(v) / scale).collect()
+        } else {
+            lines_sound(&laws, glide, rate, n)
+        };
+        let remainder: Vec<f64> = (0..n).map(|i| c.x[c.onset + i] - held[i]).collect();
         fit_bank(
             &mut x,
             &remainder,
@@ -854,7 +918,23 @@ pub(super) fn build(
             &format!("build, {count} tables, loss {loss}"),
             &x,
         )?;
-        let n_est = counts.first().map_or(usize::MAX, |c| c.1);
+        // Each count is judged after one short pass of the step method over the settings that shape
+        // the whole, not as read: as read, the snare's one table beat three (65 against 71), and the
+        // fine-tuning then had no room for its long ring (838 and 335 Hz after 160 ms, 54 established).
+        let (x, n_est, loss) = if passes == 0 {
+            (x, counts.first().map_or(usize::MAX, |c| c.1), loss)
+        } else {
+            let coarse = coarse_settings(&x);
+            let signs = signs_for(&hard, &x);
+            let (tuned, _) = step_search(&hard, &x, &signs, &coarse, first_step, 1);
+            let (loss, counts) = judge(&hard, &tuned);
+            println!(
+                "== {count} tables after a short pass ({} settings): {} established, loss {loss:.2}",
+                coarse.len(),
+                counts_line(&counts)
+            );
+            (tuned, counts.first().map_or(usize::MAX, |c| c.1), loss)
+        };
         let better = best
             .as_ref()
             .is_none_or(|(b, l, _)| n_est < *b || (n_est == *b && loss < *l));
@@ -885,7 +965,14 @@ pub(super) fn build(
             SOFTEST.iter().map(|n| (index(n), n.to_string())).collect();
         println!("{drum}: the softest strike's controls on the softer layers");
         let signs = signs_for(&softer, &x);
-        (x, _) = step_search(&softer, &x, &signs, &soft, first_step, passes);
+        (x, _) = step_search(
+            &softer,
+            &x,
+            &signs,
+            &soft,
+            first_step,
+            passes.max(SOFTEST_PASSES),
+        );
     }
     let (loss, counts) = judge(problem, &x);
     println!(
