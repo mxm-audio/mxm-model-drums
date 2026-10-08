@@ -13,7 +13,7 @@
 //!    summed power (`group_envelope`), and a low-pass whose corner moves so higher lines die faster
 //!    (`group_lowpass`); the lead's glide.
 //! 4. **The animated filter** fitted to what the lines leave (`fit_bank`, from the remainder's own
-//!    peaks, the law's times held while the contact comes in).
+//!    peaks, its course fixed or measured, the law's times held while the contact comes in).
 //! 5. **Fine-tune** by the step method on the hardest layer, every setting the patch uses
 //!    (`live_settings`), then the softest strike's controls on the soft and middle layers.
 //!
@@ -77,6 +77,9 @@ fn read_lines_file(path: &Path) -> Result<Lines, String> {
     }
     Ok(lines)
 }
+
+/// The animated filter's first try takes its course from the remainder (`--course measured`).
+pub(super) static MEASURED_COURSE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// The animated filter is fitted to what the tables leave (`--remainder tables`), not to what the
 /// lines leave.
@@ -578,18 +581,66 @@ fn put_table(x: &mut [f64], n: usize, g: &Group, glide: Option<(f64, f64)>, scal
     }
 }
 
-/// The animated filter's first try from what is left (`FirstTry::Peaks`): each band's mean level
-/// from 8 to 300 ms, in power; the broad band a parabola in octaves through them, 6 dB over their
-/// mean for the strike before the fall; a ring at each of the four bands standing highest over the
-/// parabola, by 3 dB or more, a third of an octave wide; every fall the remainder's own, read from
-/// its total level over the same span; rises of a millisecond, a tenth hanging on for a second.
+/// The animated filter's first try from what is left (`FirstTry::Peaks` and `Course`): each band's
+/// mean level over 300 ms, in power; the broad band a parabola in octaves through them, 6 dB over
+/// their mean for the strike before the fall; a ring at each of the four bands standing highest over
+/// the parabola, by 3 dB or more, a third of an octave wide; every fall the remainder's own, read from
+/// its total level over the same span; a tenth hanging on for a second. Its course is fixed — the
+/// span from 8 ms, rises of a millisecond, a tilt of −3 dB an octave — or, with `course`, measured:
+/// the span and the broad band's rise from when the total power peaks, its tilt from how far the
+/// spectrum's centre of gravity moves from the peak's first 30 ms to its 100–300 ms. Each start reads
+/// some drums better (Virtuosity's kick 61, 55, 43 established fixed, 51, 52, 43 measured; its
+/// wires-on snare 62, 67, 57 fixed, 71, 72, 59 measured); `--course measured` takes the second.
 pub(super) fn peaks_first_try(
     measured: &[Vec<f64>],
     centres: &[f64],
     times: &[f64],
+    course: bool,
 ) -> Vec<(String, f64)> {
     use mxm_listening::numeric::{Matrix, least_squares};
-    let span = |t: f64| (0.008..=0.3).contains(&t);
+    let power = |j: usize| -> f64 { measured.iter().map(|b| 10f64.powf(b[j] / 10.0)).sum() };
+    // The peak of the total within the first 100 ms, read from 1 ms on: the earliest readings cannot
+    // yet hold the low bands.
+    let peak_at = (0..times.len())
+        .filter(|&j| (0.001..=0.1).contains(&times[j]))
+        .max_by(|&a, &b| power(a).total_cmp(&power(b)))
+        .map_or(0.001, |j| times[j]);
+    let from = if course { peak_at.max(0.008) } else { 0.008 };
+    let span = |t: f64| (from..=from + 0.3).contains(&t);
+    // The spectrum's centre of gravity in octaves about 500 Hz, and its spread, over a window.
+    let centre = |lo: f64, hi: f64| -> (f64, f64) {
+        let (mut w, mut m, mut m2) = (0.0, 0.0, 0.0);
+        for (b, levels) in measured.iter().enumerate() {
+            let x = (centres[b] / 500.0).log2();
+            for (j, &t) in times.iter().enumerate() {
+                if (lo..=hi).contains(&t) {
+                    let p = 10f64.powf(levels[j] / 10.0);
+                    w += p;
+                    m += p * x;
+                    m2 += p * x * x;
+                }
+            }
+        }
+        if w <= 0.0 {
+            return (0.0, 1.0);
+        }
+        let mean = m / w;
+        (mean, (m2 / w - mean * mean).max(0.05))
+    };
+    let (early, spread) = centre(peak_at, peak_at + 0.03);
+    let (late, _) = centre(peak_at + 0.1, peak_at + 0.3);
+    // A tilt of k dB an octave moves a spectrum's centre by k·ln10/10 times its spread (in octaves
+    // squared), exactly for a Gaussian spectrum, near enough for a broad one.
+    let tilt = if course {
+        ((late - early) * 10.0 / (std::f64::consts::LN_10 * spread)).clamp(-40.0, 40.0)
+    } else {
+        -3.0
+    };
+    let rise_ms = if course {
+        (1000.0 * peak_at).clamp(0.5, 100.0)
+    } else {
+        1.0
+    };
     let mean: Vec<f64> = measured
         .iter()
         .map(|b| {
@@ -622,10 +673,7 @@ pub(super) fn peaks_first_try(
         .iter()
         .enumerate()
         .filter(|&(_, &t)| span(t))
-        .map(|(j, &t)| {
-            let p: f64 = measured.iter().map(|b| 10f64.powf(b[j] / 10.0)).sum();
-            (t, 10.0 * p.max(1e-30).log10())
-        })
+        .map(|(j, &t)| (t, 10.0 * power(j).max(1e-30).log10()))
         .collect();
     let m = total.len().max(1) as f64;
     let (mt, my) = total
@@ -646,11 +694,11 @@ pub(super) fn peaks_first_try(
         ("broad_db", fit[0] + 6.0),
         ("broad_slope", fit[1]),
         ("broad_curve", fit[2]),
-        ("broad_rise_ms", 1.0),
+        ("broad_rise_ms", rise_ms),
         ("broad_s", t60),
         ("broad_tail", 0.1),
         ("broad_tail_s", 1.0),
-        ("broad_tilt", -3.0),
+        ("broad_tilt", tilt),
         ("broad_tilt_ms", 50.0),
     ]
     .iter()
@@ -901,45 +949,57 @@ pub(super) fn build(
             lines_sound(&laws, glide, rate, n)
         };
         let remainder: Vec<f64> = (0..n).map(|i| c.x[c.onset + i] - held[i]).collect();
-        fit_bank(
-            &mut x,
-            &remainder,
-            rate,
-            20.0 * (1.0 / scale).log10(),
-            FirstTry::Peaks,
-        );
-        let (loss, counts) = judge(&hard, &x);
-        println!(
-            "== {count} tables: {} established, loss {loss:.2}",
-            counts_line(&counts)
-        );
-        write_named(
-            &out.join(format!("tables-{count}")).join(drum),
-            &format!("build, {count} tables, loss {loss}"),
-            &x,
-        )?;
-        // Each count is judged after one short pass of the step method over the settings that shape
-        // the whole, not as read: as read, the snare's one table beat three (65 against 71), and the
-        // fine-tuning then had no room for its long ring (838 and 335 Hz after 160 ms, 54 established).
-        let (x, n_est, loss) = if passes == 0 {
-            (x, counts.first().map_or(usize::MAX, |c| c.1), loss)
+        let tables = x;
+        // One start a run: judged after a short pass both chose the fixed course on every drum, yet
+        // the kick ended closer with the measured one (51, 52, 43 against 61, 55, 43).
+        let starts = if MEASURED_COURSE.get().copied().unwrap_or(false) {
+            [("measured", FirstTry::Course)]
         } else {
-            let coarse = coarse_settings(&x);
-            let signs = signs_for(&hard, &x);
-            let (tuned, _) = step_search(&hard, &x, &signs, &coarse, first_step, 1);
-            let (loss, counts) = judge(&hard, &tuned);
+            [("fixed", FirstTry::Peaks)]
+        };
+        for (start, first_try) in starts {
+            let mut x = tables.clone();
+            fit_bank(
+                &mut x,
+                &remainder,
+                rate,
+                20.0 * (1.0 / scale).log10(),
+                first_try,
+            );
+            let (loss, counts) = judge(&hard, &x);
             println!(
-                "== {count} tables after a short pass ({} settings): {} established, loss {loss:.2}",
-                coarse.len(),
+                "== {count} tables, the filter's course {start}: {} established, loss {loss:.2}",
                 counts_line(&counts)
             );
-            (tuned, counts.first().map_or(usize::MAX, |c| c.1), loss)
-        };
-        let better = best
-            .as_ref()
-            .is_none_or(|(b, l, _)| n_est < *b || (n_est == *b && loss < *l));
-        if better {
-            best = Some((n_est, loss, x));
+            write_named(
+                &out.join(format!("tables-{count}-{start}")).join(drum),
+                &format!("build, {count} tables, the filter's course {start}, loss {loss}"),
+                &x,
+            )?;
+            // Each candidate is judged after one short pass of the step method over the settings
+            // that shape the whole, not as read: as read, the snare's one table beat three (65
+            // against 71), and the fine-tuning then had no room for its long ring (838 and 335 Hz
+            // after 160 ms, 54 established).
+            let (x, n_est, loss) = if passes == 0 {
+                (x, counts.first().map_or(usize::MAX, |c| c.1), loss)
+            } else {
+                let coarse = coarse_settings(&x);
+                let signs = signs_for(&hard, &x);
+                let (tuned, _) = step_search(&hard, &x, &signs, &coarse, first_step, 1);
+                let (loss, counts) = judge(&hard, &tuned);
+                println!(
+                    "== {count} tables, the filter's course {start}, after a short pass ({} settings): {} established, loss {loss:.2}",
+                    coarse.len(),
+                    counts_line(&counts)
+                );
+                (tuned, counts.first().map_or(usize::MAX, |c| c.1), loss)
+            };
+            let better = best
+                .as_ref()
+                .is_none_or(|(b, l, _)| n_est < *b || (n_est == *b && loss < *l));
+            if better {
+                best = Some((n_est, loss, x));
+            }
         }
     }
     let (_, _, mut x) = best.ok_or("no table count could be built")?;

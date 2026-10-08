@@ -9,7 +9,7 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum D --rung N --from DIR --site SITE
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export --drum D --from-fit DIR > body.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
-//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--remainder lines|tables] [--passes 2] [--step 0.05] --out DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--remainder lines|tables] [--course fixed|measured] [--passes 2] [--step 0.05] --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> judge --drum D --from-fit DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> shipped --drum D --out DIR
 //! ```
@@ -2269,8 +2269,11 @@ fn read_lines(
 enum FirstTry {
     /// What the Virtuosity kick's remainder held (`analyse`).
     Kick,
-    /// The remainder's own spectrum and peaks (`peaks_first_try`, `build`).
+    /// The remainder's own spectrum and peaks, with a fixed course (`peaks_first_try`, `build`).
     Peaks,
+    /// The same, with the course measured: the rise, the fall and the tilt read from the
+    /// remainder's own peak and spectral movement (`peaks_first_try`, `build`).
+    Course,
 }
 
 /// The animated filter's law fitted to what the lines or tables leave (`analyse`, `build`), in its
@@ -2347,8 +2350,9 @@ fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try:
                 put(x, name, value);
             }
         }
-        FirstTry::Peaks => {
-            for (name, value) in twf_build::peaks_first_try(&measured, &centres, &times) {
+        FirstTry::Peaks | FirstTry::Course => {
+            let course = first_try == FirstTry::Course;
+            for (name, value) in twf_build::peaks_first_try(&measured, &centres, &times, course) {
                 put(x, &name, value);
             }
         }
@@ -2436,7 +2440,7 @@ fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try:
     // free, a ring took the stick's strike as a +50 dB burst of 3 ms (Virtuosity's wires-off snare).
     let held = |i: &usize| {
         let name = SETTINGS[*i].axis.name;
-        first_try == FirstTry::Peaks
+        first_try != FirstTry::Kick
             && (name.ends_with("_ms") || name.ends_with("_s") || name.ends_with("_tail"))
     };
     let joint_index: Vec<usize> = law_index
@@ -2745,6 +2749,9 @@ fn main() -> Result<(), String> {
             }
             "--remainder" => {
                 let _ = twf_build::FROM_TABLES.set(v == "tables");
+            }
+            "--course" => {
+                let _ = twf_build::MEASURED_COURSE.set(v == "measured");
             }
             "--out" => out = PathBuf::from(v),
             "--from-fit" | "--from" => from_fit = Some(PathBuf::from(v)),
