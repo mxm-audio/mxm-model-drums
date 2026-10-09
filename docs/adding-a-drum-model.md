@@ -29,11 +29,13 @@ complicated as it needs to be; the controls stay few and plain.
 - **The recordings are the ruler.** The listener (mxm-tools' `crates/mxm-listening`) judges a render
   against the takes of its layer and counts *established differences*; the takes against each other
   set the floor (Virtuosity's hard kick: 3–12). The owner's ear is the last gate, not a tuning loop.
-- **Nothing read from a recording ships as a curve.** Stored per-partial pitch and amplitude
-  envelopes split from a recording, plus a residual, is Roland US 11,127,387's claim 1. What ships is a
-  patch of laws — a few waveforms of set overtones under **shared** envelopes, a filter law — tuned by
-  listening. The owner's reading, 2026-09-30: "I dont think that patent is a problem when we dont
-  follow each partial. But have 3 shared envelopes on 3 waveforms."
+- **Nothing read from a recording ships as a curve, and nothing breaks a patent.** Stored
+  per-partial pitch and amplitude envelopes split from a recording, plus a residual, is Roland
+  US 11,127,387's claim 1. What ships is a patch of laws — waveforms of set overtones under
+  **shared** envelopes, filter laws — tuned by listening. How many waveforms, envelopes or filters a
+  drum takes is whatever works (the owner, 2026-10-09: "There are no rules for how to get it to
+  work. Just that we should not break the patents. Everything that works is fair game. more
+  waveforms, mor filters etc.").
 
 ## 2. Read the drum, to learn its structure
 

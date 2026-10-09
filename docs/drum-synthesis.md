@@ -9,9 +9,14 @@ measured. How a drum is taken through it, from a recording to a model a slot pla
 
 **Whose ideas.** The two central ideas are the owner's (2026-09-30): the tables — "a waveform/long
 sound for the drum, with set overtones. That can then be filtered like a subtractive synth" — and the
-animated filter — "an animated parametric filter". So is the line that keeps it clear of storing
-recordings: "3 shared envelopes on 3 waveforms". The laws, their calibration and the measurements
-were worked out with him against the recordings.
+animated filter — "an animated parametric filter". The laws, their calibration and the
+measurements were worked out with them against the recordings.
+
+**The one rule** is that nothing breaks a patent: what ships is never a recording's per-partial
+envelopes (Roland US 11,127,387, claim 1). Within that, how many waveforms, envelopes and filters a
+drum takes is whatever works (the owner, 2026-10-09: "There are no rules for how to get it to
+work. Just that we should not break the patents. Everything that works is fair game. more
+waveforms, mor filters etc.").
 
 ## 1. The idea
 
@@ -86,7 +91,10 @@ hard layer's takes where an engine fitted line by line to one take read 30, and 
 "almost perfect"; tuned further, 36 (the takes against each other: 3–12). What a group gives up is
 measured: one envelope for the group cannot give two neighbours different lives (about 20
 differences on the kick), and every overtone starting at phase 0 adds up to one sharp first swing
-(about 10). Spread the phases; split a group when the listener shows two lives in it.
+(about 10). Spread the phases; split a group when the listener shows two lives in it. The voice
+holds four tables: built from their recordings, the kick and both of Virtuosity's snares started
+closer in four than in three, and their presets (the hard layers) ended there 4–8 differences closer
+on two of the three.
 
 **Why set, not measured.** Each overtone's ratio, level and phase is a number a person sets — and may
 edit — not a curve followed through a recording. That is what keeps the patch a patch of laws.
@@ -184,9 +192,8 @@ cycles about 3 ms late, and the late decay a little long, which the Decay contro
 Nothing in the parts is a kick's: a snare's heads are tables, its wires a late band of the filter's
 (§3), its stick a contact and a click. For drums whose noise is most of the sound there is **new
 noise on every hit** (`fresh_noise`): each strike after a voice's first moves the seed on, so a
-roll's hits are not one noise again and again; the kick keeps it off and replays one. Still
-expected, and kept only if it earns its place: **more tables**, where a drum has more groups than
-three.
+roll's hits are not one noise again and again; the kick keeps it off and replays one. And **a
+fourth table**, for a drum whose lines live four ways (§2).
 
 ## 10. Where it lives
 

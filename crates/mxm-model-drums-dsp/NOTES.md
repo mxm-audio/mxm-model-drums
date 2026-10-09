@@ -351,9 +351,12 @@ each.
 
 - **The Ringing kick's reference is tuned, and approved to ship.** It is the tables' patch tuned by
   listening against Virtuosity's hard kick, which the owner made the kick's reference and Init
-  (2026-09-30) under his reading of the patent: three shared envelopes on three waveforms, no partial
-  followed (`plans/plan-mxm-model-drums-plugin-v1.md` revision 2). It changes only by the fit tool's
-  `export` from a patch the owner has approved, and its `reference` mode must then show the function
+  (2026-09-30; `plans/plan-mxm-model-drums-plugin-v1.md` revision 2). No partial is followed, so
+  nothing in it is Roland US 11,127,387's per-partial envelopes; its three tables are what the kick
+  needed, not a limit (the owner, 2026-10-09: "There are no rules for how to get it to work. Just
+  that we should not break the patents. Everything that works is fair game. more waveforms, mor
+  filters etc."). It changes only by the fit tool's `export` from a patch the owner has approved,
+  and its `reference` mode must then show the function
   within −100 dB of the patch at every velocity (it reads −110 to −119). Its values are six figures of
   the patch, kept as tuned (the tables' Q is the patch's 0.7071, not 1/√2). `OUTPUT_TRIM` is measured:
   the hardest strike at zero alone peaks at −1 dBFS, the drum machine's plane.

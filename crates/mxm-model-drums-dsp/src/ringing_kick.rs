@@ -4,10 +4,9 @@
 //!
 //! **Its reference is tuned.** `reference()` is the tables' patch tuned by listening against
 //! Virtuosity's hard kick (`plans/plan-mxm-model-drums-synth-kick.md` revisions 8–10): three waveforms
-//! of set overtones under three shared envelopes, with no partial followed on its own. The owner made
-//! it the kick's reference and Init (2026-09-30, "almost perfect"), with his reading of Roland
-//! US 11,127,387: "I dont think that patent is a problem when we dont follow each partial. But have 3
-//! shared envelopes on 3 waveforms" (`plans/plan-mxm-model-drums-plugin-v1.md` revision 2). The fit
+//! of set overtones under three shared envelopes, with no partial followed on its own, so nothing in
+//! it is Roland US 11,127,387's per-partial envelopes. The owner made it the kick's reference and
+//! Init (2026-09-30, "almost perfect"; `plans/plan-mxm-model-drums-plugin-v1.md` revision 2). The fit
 //! tool's `export` writes the function's body from the local patch, rounded to six figures, and its
 //! `reference` mode checks it against that patch
 //! (`examples/model_drums_kick_synth_fit.rs`); nothing else from a recording ships.
@@ -79,11 +78,12 @@ pub fn controls(c: &[f32; CONTROLS]) -> (Controls, f64) {
     let decay = times(c(2));
     let controls = Controls {
         tune: TUNE_SEMITONES * c(1),
-        mix_db: [level_db(c(8)), level_db(c(10)), level_db(c(12))],
+        mix_db: [level_db(c(8)), level_db(c(10)), level_db(c(12)), 0.0],
         decay: [
             decay * times(c(9)),
             decay * times(c(11)),
             decay * times(c(13)),
+            decay,
         ],
         pitch_depth: stretch(c(6), DROP_ABOVE),
         pitch_time: times(c(7)),
@@ -346,11 +346,12 @@ pub fn reference() -> SynthKickSpec {
                 q: 0.7071,
                 vel_level: 0.0,
             },
+            Table::default(),
         ],
         velocity: Controls {
             tune: -2.4,
-            mix_db: [1.5, -3.0, 1.5],
-            decay: [1.25893, 0.891251, 1.58489],
+            mix_db: [1.5, -3.0, 1.5, 0.0],
+            decay: [1.25893, 0.891251, 1.58489, 1.0],
             pitch_depth: 1.3,
             pitch_time: 1.25893,
             attack: 0.588704,

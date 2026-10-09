@@ -281,7 +281,7 @@ fn the_general_controls_map_to_their_stated_ranges() {
         ringing_kick::controls(&c)
     };
     assert_eq!(at(1, 1.0).0.tune, 24.0);
-    assert_eq!(at(2, -1.0).0.decay, [0.125; 3]);
+    assert_eq!(at(2, -1.0).0.decay, [0.125; 4]);
     assert_eq!(at(6, -1.0).0.pitch_depth, 0.0);
     assert_eq!(at(6, 1.0).0.pitch_depth, 4.0);
     assert_eq!(at(5, -1.0).1, 0.0);

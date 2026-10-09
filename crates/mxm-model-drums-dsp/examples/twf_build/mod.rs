@@ -5,7 +5,7 @@
 //!
 //! 1. **Read** the hardest layer's first take into lines (`read_lines`, the strongest line leading).
 //! 2. **Group** the lines into tables by their life: contiguous runs of their T60s, in logarithm,
-//!    weighted by energy, split where the weighted spread is least (`group_by_life`). One to three
+//!    weighted by energy, split where the weighted spread is least (`group_by_life`). One to four
 //!    tables are each built, given a short pass of the step method (`coarse_settings`) and judged,
 //!    and the closest kept: a drum gets the tables it needs.
 //! 3. **Each table** from its lines (`put_table`): its pitch the strongest line's, the others as
@@ -1078,13 +1078,14 @@ fn steps_ahead<V: Voice>(
     (x, best)
 }
 
-/// Passes at least for the softest strike's controls: fourteen settings (seventeen with wires),
+/// Passes at least for the softest strike's controls: up to sixteen settings (nineteen with wires),
 /// cheap, and still gaining after two (the kick's soft layer 71 established after two, 61 after six;
 /// the snare's 41 and 37).
 const SOFTEST_PASSES: usize = 6;
 
-/// The softest strike's controls (`SynthKickSpec::velocity`), fitted on the softer layers.
-const SOFTEST: [&str; 14] = [
+/// The softest strike's controls (`SynthKickSpec::velocity`), fitted on the softer layers; a table's
+/// own (`vs_mix<n>_db`, `vs_decay<n>`) only while it plays (`softest_of`).
+const SOFTEST: [&str; 16] = [
     "vs_tune",
     "vs_mix1_db",
     "vs_decay1",
@@ -1092,6 +1093,8 @@ const SOFTEST: [&str; 14] = [
     "vs_decay2",
     "vs_mix3_db",
     "vs_decay3",
+    "vs_mix4_db",
+    "vs_decay4",
     "vs_pitch_depth",
     "vs_pitch_time",
     "vs_attack",
@@ -1103,6 +1106,28 @@ const SOFTEST: [&str; 14] = [
 
 /// The softest strike's controls of a snare's wires, fitted with the rest when the patch has them.
 const SOFTEST_WIRES: [&str; 3] = ["vs_wires_db", "vs_wires_decay", "vs_wires_delay"];
+
+/// The softest strike's controls `x` uses: `SOFTEST` but a table's that is off, and the wires' when
+/// it has them.
+fn softest_of(x: &[f64]) -> Vec<(usize, String)> {
+    let on = |name: &str| {
+        let i = index(name);
+        SETTINGS[i].axis.at(x[i])
+    };
+    let wires = on("wires_db") > -150.0;
+    SOFTEST
+        .iter()
+        .filter(|n| {
+            let table = n
+                .strip_prefix("vs_mix")
+                .and_then(|r| r.strip_suffix("_db"))
+                .or_else(|| n.strip_prefix("vs_decay"));
+            table.is_none_or(|t| on(&format!("t{t}_db")) > OFF_DB + 1e-9)
+        })
+        .chain(SOFTEST_WIRES.iter().filter(|_| wires))
+        .map(|n| (index(n), n.to_string()))
+        .collect()
+}
 
 /// Where the wires' level is compared from layer to layer, in octaves about 500 Hz: 5 kHz, inside
 /// the bands their spectrum is read from (2–12.8 kHz). Their law's own level, at 500 Hz, is the
@@ -1402,11 +1427,7 @@ pub(super) fn build(
     // The softer layers as the softest strike's controls, the hardest held.
     if !softer.targets.is_empty() {
         let wires = SETTINGS[index("wires_db")].axis.at(x[index("wires_db")]) > -150.0;
-        let soft: Vec<(usize, String)> = SOFTEST
-            .iter()
-            .chain(SOFTEST_WIRES.iter().filter(|_| wires))
-            .map(|n| (index(n), n.to_string()))
-            .collect();
+        let soft = softest_of(&x);
         if wires {
             println!("{drum}: the wires' softest controls read from the softer layers");
             let (_, before) = judge(&softer, &x);

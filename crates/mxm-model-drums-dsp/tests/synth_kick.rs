@@ -442,8 +442,8 @@ fn the_controls_are_neutral_at_the_preset_and_move_what_they_name() {
     assert_eq!(Controls::default().apply(&preset), preset);
     let turned = Controls {
         tune: 12.0,
-        decay: [2.0, 1.0, 1.0],
-        mix_db: [-6.0, 0.0, 0.0],
+        decay: [2.0, 1.0, 1.0, 1.0],
+        mix_db: [-6.0, 0.0, 0.0, 0.0],
         ..Controls::default()
     }
     .apply(&preset);

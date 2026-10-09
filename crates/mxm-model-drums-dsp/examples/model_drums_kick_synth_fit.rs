@@ -83,7 +83,7 @@ const fn s(name: &'static str, lo: f64, hi: f64, log: bool, rung: u8, start: f64
 
 /// Every setting, in order, by section. Level axes (`*_db`) are decibels against the body; their
 /// bottom is off.
-static SETTINGS: [Setting; 544] = [
+static SETTINGS: [Setting; 587] = [
     // 1: the classic kick — the body, a click, the recording chain, the velocities.
     s("body_hz", 30.0, 120.0, true, 1, 55.0),
     s("drop", 0.0, 8.0, false, 1, 1.0),
@@ -645,6 +645,52 @@ static SETTINGS: [Setting; 544] = [
     s("vs_wires_db", -40.0, 20.0, false, 10, 0.0),
     s("vs_wires_decay", 0.1, 10.0, true, 10, 1.0),
     s("vs_wires_delay", 0.2, 5.0, true, 10, 1.0),
+    // 11: a fourth table, for a drum whose lines fall into four lives (a snare's), and its controls.
+    // A rung of its own, so no earlier rung's search moves.
+    s("t4_db", OFF_DB, 12.0, false, 11, OFF_DB),
+    s("t4_hz", 20.0, 2_000.0, true, 11, 100.0),
+    s("t4_den", 1.0, 1024.0, true, 11, 64.0),
+    s("t4_drop", 0.0, 0.5, false, 11, 0.0),
+    s("t4_drop_ms", 1.0, 1000.0, true, 11, 50.0),
+    s("t4_drop2", 0.0, 4.0, false, 11, 0.0),
+    s("t4_drop2_ms", 0.3, 100.0, true, 11, 4.0),
+    s("t4_attack_ms", 0.1, 50.0, true, 11, 1.0),
+    s("t4_s", 0.02, 8.0, true, 11, 0.5),
+    s("t4_tail", 0.0, 1.0, false, 11, 0.0),
+    s("t4_tail_s", 0.05, 8.0, true, 11, 1.0),
+    s("t4_lp_from", 20.0, 20_000.0, true, 11, 20_000.0),
+    s("t4_lp_to", 20.0, 20_000.0, true, 11, 20_000.0),
+    s("t4_lp_ms", 1.0, 5000.0, true, 11, 100.0),
+    s("t4_q", 0.3, 20.0, true, 11, std::f64::consts::FRAC_1_SQRT_2),
+    s("t4o1_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o1_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o1_phase", -7.0, 7.0, false, 11, 0.0),
+    s("t4o2_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o2_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o2_phase", -7.0, 7.0, false, 11, 0.0),
+    s("t4o3_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o3_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o3_phase", -7.0, 7.0, false, 11, 0.0),
+    s("t4o4_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o4_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o4_phase", -7.0, 7.0, false, 11, 0.0),
+    s("t4o5_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o5_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o5_phase", -7.0, 7.0, false, 11, 0.0),
+    s("t4o6_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o6_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o6_phase", -7.0, 7.0, false, 11, 0.0),
+    s("t4o7_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o7_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o7_phase", -7.0, 7.0, false, 11, 0.0),
+    s("t4o8_ratio", 0.1, 32.0, true, 11, 1.0),
+    s("t4o8_db", OFF_DB, 0.0, false, 11, OFF_DB),
+    s("t4o8_phase", -7.0, 7.0, false, 11, 0.0),
+    // 8: the editor's controls, neutral by default, applied over everything above.
+    s("ctl_mix4_db", -40.0, 20.0, false, 11, 0.0),
+    s("ctl_decay4", 0.1, 10.0, true, 11, 1.0),
+    s("vs_mix4_db", -40.0, 20.0, false, 11, 0.0),
+    s("vs_decay4", 0.1, 10.0, true, 11, 1.0),
 ];
 
 /// A section: its settings, and the part of the sound it makes — the focus `tune --section` fits it
@@ -1712,6 +1758,10 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
     );
     for n in 1..=TABLES {
         let t = |k: &str| format!("t{n}_{k}");
+        if off(&t("db")) {
+            o.push_str("            Table::default(),\n");
+            continue;
+        }
         let overtones: Vec<String> = (1..=OVERTONES)
             .map(|k| {
                 let a = |m: &str| f(&format!("t{n}o{k}_{m}"));
@@ -1743,15 +1793,17 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
             f(&t("q")),
         ));
     }
+    let each = |name: &str| {
+        (1..=TABLES)
+            .map(|n| f(&name.replace('#', &n.to_string())))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     o.push_str(&format!(
-        "        ],\n        velocity: Controls {{\n            tune: {},\n            mix_db: [{}, {}, {}],\n            decay: [{}, {}, {}],\n            pitch_depth: {},\n            pitch_time: {},\n            attack: {},\n            click_db: {},\n            noise_db: {},\n            noise_decay: {},\n            tone: {},\n            ..Controls::default()\n        }},\n        low_cut_hz: {},\n        seed: {},\n        output_gain: OUTPUT_TRIM,\n        ..off\n    }}\n",
+        "        ],\n        velocity: Controls {{\n            tune: {},\n            mix_db: [{}],\n            decay: [{}],\n            pitch_depth: {},\n            pitch_time: {},\n            attack: {},\n            click_db: {},\n            noise_db: {},\n            noise_decay: {},\n            tone: {},\n            ..Controls::default()\n        }},\n        low_cut_hz: {},\n        seed: {},\n        output_gain: OUTPUT_TRIM,\n        ..off\n    }}\n",
         f("vs_tune"),
-        f("vs_mix1_db"),
-        f("vs_mix2_db"),
-        f("vs_mix3_db"),
-        f("vs_decay1"),
-        f("vs_decay2"),
-        f("vs_decay3"),
+        each("vs_mix#_db"),
+        each("vs_decay#"),
         f("vs_pitch_depth"),
         f("vs_pitch_time"),
         f("vs_attack"),

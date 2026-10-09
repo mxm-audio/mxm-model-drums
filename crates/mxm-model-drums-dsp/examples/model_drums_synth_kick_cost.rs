@@ -49,6 +49,7 @@ fn patch() -> SynthKickSpec {
             table(82.4, 0.65, 20_000.0, 20_000.0),
             table(103.3, 0.025, 12_000.0, 3_500.0),
             table(152.6, 1.35, 1_300.0, 240.0),
+            Table::default(),
         ],
         bank: Bank {
             level: 0.5,

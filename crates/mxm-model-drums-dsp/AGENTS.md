@@ -38,8 +38,8 @@ One line each; what every module and example holds, and the costs measured, is i
   complexity is free, the editor is what stays small (the owner, 2026-09-29). `Controls::apply` is a
   pure function; the hard strike is the preset exactly. The tables are built off the audio thread
   and shared (`Arc`). **A feature added for another drum is off in the Ringing kick and leaves its
-  renders bit-identical** (the wires, `fresh_noise`): render its layers with the fit's `render`
-  before and after and compare the files.
+  renders bit-identical** (the wires, `fresh_noise`, the fourth table): render its layers with the
+  fit's `render` before and after and compare the files.
 - `src/ringing_kick.rs`: the Ringing kick, the plugin's model 1 — `controls` (the slot's twenty
   general controls; 17–20 unused), `reading` (what the panel reads) and `reference()`, the tuned patch.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
