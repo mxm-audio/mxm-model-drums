@@ -2327,18 +2327,17 @@ enum FirstTry {
     Course,
 }
 
-/// The animated filter's law fitted to what the lines or tables leave (`analyse`, `build`), in its
-/// own bands from the strike on: the ring's law from 8 ms, then the contact and the ring together
-/// over every reading. `offset` is the level, dB in the take's units, the patch's level 1 stands for.
-fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try: FirstTry) {
+/// A sound read in the animated filter's own bands at the law's knots (`LAW_KNOTS_MS`) from its
+/// strike: each band's level in dB, `offset` below the sound's units; the bands' centres; the knots'
+/// times.
+fn law_readings(x: &[f64], rate: f64, offset: f64) -> (Vec<Vec<f64>>, Vec<f64>, Vec<f64>) {
     use mxm_model_drums_dsp::synth_kick::{bank_bands, bank_levels};
-    let n = remainder.len();
     let knots: Vec<usize> = LAW_KNOTS_MS
         .iter()
         .map(|ms| (ms / 1000.0 * rate) as usize)
-        .filter(|&i| i < n)
+        .filter(|&i| i < x.len())
         .collect();
-    let measured: Vec<Vec<f64>> = bank_levels(remainder, rate, &knots)
+    let measured: Vec<Vec<f64>> = bank_levels(x, rate, &knots)
         .into_iter()
         .map(|b| b.into_iter().map(|db| db - offset).collect())
         .collect();
@@ -2346,12 +2345,20 @@ fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try:
         .iter()
         .map(|(lo, hi)| (lo * hi).sqrt())
         .collect();
+    let times: Vec<f64> = knots.iter().map(|&i| i as f64 / rate).collect();
+    (measured, centres, times)
+}
+
+/// The animated filter's law fitted to what the lines or tables leave (`analyse`, `build`), in its
+/// own bands from the strike on: the ring's law from 8 ms, then the contact and the ring together
+/// over every reading. `offset` is the level, dB in the take's units, the patch's level 1 stands for.
+fn fit_bank(x: &mut [f64], remainder: &[f64], rate: f64, offset: f64, first_try: FirstTry) {
+    let (measured, centres, times) = law_readings(remainder, rate, offset);
     let top = measured
         .iter()
         .flatten()
         .copied()
         .fold(f64::NEG_INFINITY, f64::max);
-    let times: Vec<f64> = knots.iter().map(|&i| i as f64 / rate).collect();
 
     match first_try {
         FirstTry::Kick => {

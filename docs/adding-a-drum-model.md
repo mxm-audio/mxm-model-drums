@@ -96,7 +96,8 @@ read from the recordings instead — each control from its own measurement, or a
 the layers' band levels — they left the softer layers further from their takes on every drum tried
 (`plans/plan-synth-snare.md`, revision 7). The takes say what the drum does (the soft kick at the
 hard one's pitch, gliding less); the search finds what brings the model, with the hard layer's
-compromises, closest.
+compromises, closest. A reading still makes a start: the wired snare's wires read from its layers let
+the search move where from neutral every first step failed (revision 8).
 
 ## 6. Name the controls a player turns
 

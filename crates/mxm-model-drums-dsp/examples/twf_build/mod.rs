@@ -1104,6 +1104,107 @@ const SOFTEST: [&str; 14] = [
 /// The softest strike's controls of a snare's wires, fitted with the rest when the patch has them.
 const SOFTEST_WIRES: [&str; 3] = ["vs_wires_db", "vs_wires_decay", "vs_wires_delay"];
 
+/// Where the wires' level is compared from layer to layer, in octaves about 500 Hz: 5 kHz, inside
+/// the bands their spectrum is read from (2–12.8 kHz). Their law's own level, at 500 Hz, is the
+/// parabola run out three octaves below them, and moves with its bend.
+const WIRES_AT: f64 = std::f64::consts::LOG2_10;
+
+/// A sound's wires as `wires_first_try` reads them, from its strike: their level at 5 kHz against
+/// the sound's body loudness, which the listener matches a render to (dB), their return and their
+/// T60 (s); `None` where it finds none.
+fn wires_in(x: &[f64], rate: f64) -> Option<(f64, f64, f64)> {
+    let (measured, centres, times) = law_readings(x, rate, 0.0);
+    let read = wires_first_try(&measured, &centres, &times);
+    let get = |name: &str| read.iter().find(|(n, _)| n == name).map(|p| p.1);
+    let db = get("wires_db").filter(|&db| db > -150.0)?;
+    let samples: Vec<f32> = x.iter().map(|&v| v as f32).collect();
+    let body = f64::from(mxm_listening::prep::body_rms(&samples, rate as u32));
+    let level = db + get("wires_slope")? * WIRES_AT + get("wires_curve")? * WIRES_AT * WIRES_AT;
+    Some((
+        level - 20.0 * body.max(1e-12).log10(),
+        get("wires_delay_ms")? / 1000.0,
+        get("wires_s")?,
+    ))
+}
+
+/// The wires' softest-strike controls read from the softer layers into `x`, the step method's start
+/// for them. Each layer's first take and the voice's render at its velocity, under the patch as it
+/// stands, are read alike (`wires_in`); what the take changes from the hardest's, less what the render
+/// changes from the hardest's, is what the controls still owe at the layer's share `1 − v` of the way
+/// to the softest strike — the wires' level in dB, their return and fall as ratios — fitted through
+/// zero over the layers. Read against the render, a reading's own leaning cancels, and so does where
+/// the hard layer's wires stand. From neutral, the step method moved none of the wired snare's
+/// softest controls: every first step was worse, and it ends a pass whose steps all fail. As read
+/// (the wires +5.7 dB, returning ×0.57, falling ×0.90) the softer layers read 63, 71 against 61, 71,
+/// but from there the step method moved for four passes: built 56, 70, 52 against 61, 71, 52, the
+/// hard layer the same patch.
+fn read_softest_wires(problem: &SynthProblem, x: &mut [f64]) {
+    let targets = &problem.targets;
+    let Some(hard_at) = targets.iter().position(|t| t.slot == 2) else {
+        return;
+    };
+    let v = problem.velocities(x);
+    let second = |samples: &[f64], rate: f64| samples[..samples.len().min(rate as usize)].to_vec();
+    let take = |t: &Target| {
+        let c = mxm_listening::parts::Context::new(&t.first.samples, t.first.rate)?;
+        wires_in(&second(&c.x[c.onset..], c.rate), c.rate)
+    };
+    let render = |t: &Target| {
+        let rate = f64::from(t.rate);
+        let raw = problem.raw(x, t.point, v[t.slot], rate, 1.0);
+        let lead = (0.005 * rate) as usize;
+        let samples: Vec<f64> = raw[lead..].iter().map(|&s| f64::from(s)).collect();
+        wires_in(&samples, rate)
+    };
+    println!("  the wires, takes and renders, hardest layer first:");
+    let hard = &targets[hard_at];
+    let (Some(take_h), Some(render_h)) = (take(hard), render(hard)) else {
+        println!("  the hardest layer's wires are not read: the softest controls stay as they are");
+        return;
+    };
+    // Per softer layer: its share, and what the controls still owe there (dB, ln, ln).
+    let owed: Vec<(f64, [f64; 3])> = targets[..hard_at]
+        .iter()
+        .filter_map(|t| {
+            let (tk, rd) = (take(t)?, render(t)?);
+            let share = 1.0 - v[t.slot];
+            let d = [
+                (tk.0 - take_h.0) - (rd.0 - render_h.0),
+                (tk.1 / take_h.1).ln() - (rd.1 / render_h.1).ln(),
+                (tk.2 / take_h.2).ln() - (rd.2 / render_h.2).ln(),
+            ];
+            println!(
+                "  layer {} (a share {share:.2} toward the softest): the take {:+.1} dB, back {:.2}x, T60 {:.2}x from the hardest's; the render {:+.1} dB, {:.2}x, {:.2}x",
+                t.layer,
+                tk.0 - take_h.0,
+                tk.1 / take_h.1,
+                tk.2 / take_h.2,
+                rd.0 - render_h.0,
+                rd.1 / render_h.1,
+                rd.2 / render_h.2
+            );
+            Some((share, d))
+        })
+        .collect();
+    let den: f64 = owed.iter().map(|(s, _)| s * s).sum();
+    if den <= 0.0 {
+        println!("  no softer layer's wires are read: the softest controls stay as they are");
+        return;
+    }
+    let fit = |k: usize| owed.iter().map(|(s, d)| s * d[k]).sum::<f64>() / den;
+    let value = |name: &str| SETTINGS[index(name)].axis.at(x[index(name)]);
+    let read = [
+        ("vs_wires_db", value("vs_wires_db") + fit(0)),
+        ("vs_wires_delay", value("vs_wires_delay") * fit(1).exp()),
+        ("vs_wires_decay", value("vs_wires_decay") * fit(2).exp()),
+    ];
+    for (name, value) in read {
+        put(x, name, value);
+        let i = index(name);
+        println!("  {name:16} {:.3}", SETTINGS[i].axis.at(x[i]));
+    }
+}
+
 /// The whole route on `problem`'s layers (soft, middle, hard), writing each stage's patch under
 /// `out`: `tables-N/` for each table count read, `steps/` after the hardest layer's fine-tuning,
 /// and the result in `out/<drum>/`, with a render of each layer.
@@ -1306,6 +1407,17 @@ pub(super) fn build(
             .chain(SOFTEST_WIRES.iter().filter(|_| wires))
             .map(|n| (index(n), n.to_string()))
             .collect();
+        if wires {
+            println!("{drum}: the wires' softest controls read from the softer layers");
+            let (_, before) = judge(&softer, &x);
+            read_softest_wires(problem, &mut x);
+            let (_, after) = judge(&softer, &x);
+            println!(
+                "== the wires' softest controls read: {} established, from {}",
+                counts_line(&after),
+                counts_line(&before)
+            );
+        }
         println!("{drum}: the softest strike's controls on the softer layers");
         let signs = signs_for(&softer, &x);
         (x, _) = steps_ahead(
