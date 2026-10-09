@@ -18,13 +18,15 @@
 //! their phases move every sample (idle, 1.0 % of a core before, measured by
 //! `examples/model_drums_engine_cost.rs`).
 //!
-//! **The tables are built once.** The engine holds one prototype voice; setting the sample rate
-//! rebuilds it at the new rate, its tables shared, and clones it into every slot. Nothing is built or
-//! freed in `process_routed` or `trigger_group`.
+//! **The tables are built once.** The engine holds one prototype voice a model (`MODELS`); setting the
+//! sample rate rebuilds them at the new rate, their tables shared, and clones them into every slot:
+//! two voices a model, so changing a slot's model allocates nothing. Nothing is built or freed in
+//! `process_routed` or `trigger_group`.
 
 use crate::SLOT_COUNT;
-use crate::ringing_kick::{self, CONTROLS};
-use crate::synth_kick::SynthKick;
+use crate::model::CONTROLS;
+use crate::synth_kick::{Controls, SynthKick, SynthKickSpec};
+use crate::{damped_kick, ringing_kick, twf_snare};
 use mxm_modulation::standard;
 use mxm_part_routing::{Destination, DestinationRouter};
 
@@ -46,7 +48,7 @@ const LFO_SEEDS: [u64; 3] = [
 
 /// A slot's model: the catalogue's stepped id (the brief, Appendix A), append-only. An id without a
 /// model in this build — reserved or unassigned — is silence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ModelId(pub u8);
 
 impl ModelId {
@@ -56,13 +58,56 @@ impl ModelId {
     pub const MEMBRANE_KICK: Self = Self(2);
     /// Reserved: the physical snare, available when its controls are mapped.
     pub const MEMBRANE_SNARE: Self = Self(3);
+    pub const TWF_SNARE: Self = Self(4);
+    pub const DAMPED_KICK: Self = Self(5);
 
     /// Whether this build plays the model.
     #[must_use]
     pub const fn is_available(self) -> bool {
-        self.0 == Self::RINGING_KICK.0
+        self.index().is_some()
+    }
+
+    /// The model's place in `MODELS`, if this build plays it.
+    #[must_use]
+    pub const fn index(self) -> Option<usize> {
+        let mut i = 0;
+        while i < MODELS.len() {
+            if MODELS[i].id.0 == self.0 {
+                return Some(i);
+            }
+            i += 1;
+        }
+        None
     }
 }
+
+/// A model this build plays: its id, its reference, and how a slot's general controls play it.
+#[derive(Clone, Copy)]
+pub struct Model {
+    pub id: ModelId,
+    pub reference: fn() -> SynthKickSpec,
+    /// The general controls as the voice's `Controls`, and the velocity morph's reach.
+    pub controls: fn(&[f32; CONTROLS]) -> (Controls, f64),
+}
+
+/// The models this build plays, in ID order (the brief, Appendix A).
+pub const MODELS: [Model; 3] = [
+    Model {
+        id: ModelId::RINGING_KICK,
+        reference: ringing_kick::reference,
+        controls: ringing_kick::controls,
+    },
+    Model {
+        id: ModelId::TWF_SNARE,
+        reference: twf_snare::reference,
+        controls: twf_snare::controls,
+    },
+    Model {
+        id: ModelId::DAMPED_KICK,
+        reference: damped_kick::reference,
+        controls: damped_kick::controls,
+    },
+];
 
 /// What a route reads, in the brief's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -366,11 +411,12 @@ impl Sources {
 #[derive(Debug, Clone)]
 struct Slot {
     model: ModelId,
-    voices: [SynthKick; 2],
+    /// Two voices a model, in `MODELS`' order: model `m`'s are `2m` and `2m + 1`.
+    voices: Box<[SynthKick]>,
     /// The voice the latest hit struck.
     current: usize,
     /// Each voice's gain while its ring is retired, falling by `retire_step` a sample; `None` playing.
-    retiring: [Option<f32>; 2],
+    retiring: Box<[Option<f32>]>,
     output: DestinationRouter,
     /// Whether the last sample carried audio: a voice sounding at a non-zero level.
     sounding: bool,
@@ -380,12 +426,13 @@ struct Slot {
 }
 
 impl Slot {
-    fn new(voice: &SynthKick) -> Self {
+    fn new(prototypes: &[SynthKick]) -> Self {
+        let voices = Self::voices_of(prototypes);
         Self {
             model: ModelId::OFF,
-            voices: [voice.clone(), voice.clone()],
+            retiring: vec![None; voices.len()].into(),
+            voices,
             current: 0,
-            retiring: [None; 2],
             output: DestinationRouter::new(Destination::Main, 96),
             sounding: false,
             // Full before any hit, so the Velocity source rests at zero.
@@ -393,6 +440,14 @@ impl Slot {
             random: 0.0,
             peak: 0.0,
         }
+    }
+
+    /// Two silent voices of every model. Allocates: not on the audio thread.
+    fn voices_of(prototypes: &[SynthKick]) -> Box<[SynthKick]> {
+        prototypes
+            .iter()
+            .flat_map(|p| [p.clone(), p.clone()])
+            .collect()
     }
 
     fn is_active(&self) -> bool {
@@ -418,25 +473,30 @@ impl Slot {
 
     /// Strikes the model under `patch`'s controls and routes.
     fn strike(&mut self, patch: &SlotPatch, sources: &Sources, velocity: f32) {
-        if !self.model.is_available() {
+        let Some(m) = self.model.index() else {
             return;
-        }
+        };
         let mut controls = patch.controls;
         for (k, c) in controls.iter_mut().enumerate() {
             let routed = sources.sum(&patch.routes, RouteTarget::Control(k as u8 + 1));
             *c = (finite_or(*c, 0.0) + routed).clamp(-1.0, 1.0);
         }
-        let (mut controls, reach) = ringing_kick::controls(&controls);
+        let (mut controls, reach) = (MODELS[m].controls)(&controls);
         if patch.pitch != 0.0 {
             controls.tune =
                 (controls.tune + f64::from(finite_or(patch.pitch, 0.0))).clamp(-48.0, 48.0);
         }
-        // The ring this hit cuts fades in the voice it plays in; the other voice takes the hit.
-        let old = self.current;
-        if self.voices[old].is_active() && self.retiring[old].is_none() {
-            self.retiring[old] = Some(1.0);
-        }
-        let new = 1 - old;
+        // The ring this hit cuts fades in the voice it plays in; the model's other voice takes the hit.
+        let pair = 2 * m;
+        let new = if self.current / 2 == m {
+            let old = self.current;
+            if self.voices[old].is_active() && self.retiring[old].is_none() {
+                self.retiring[old] = Some(1.0);
+            }
+            pair + 1 - (old - pair)
+        } else {
+            pair
+        };
         self.voices[new].reset();
         self.retiring[new] = None;
         self.voices[new].strike_with(&controls, reach, f64::from(velocity));
@@ -482,7 +542,7 @@ impl Slot {
         for voice in &mut self.voices {
             voice.reset();
         }
-        self.retiring = [None; 2];
+        self.retiring.fill(None);
         self.sounding = false;
         self.velocity = 1.0;
         self.random = 0.0;
@@ -493,9 +553,9 @@ impl Slot {
 /// The sixteen slots, the kit LFOs and the outputs.
 #[derive(Debug, Clone)]
 pub struct Engine {
-    /// The Ringing kick at the current rate, silent: every slot's voices are clones of it.
-    kick: SynthKick,
-    /// Sixteen, on the heap: two kick voices a slot are about half a megabyte in all.
+    /// Each of `MODELS` at the current rate, silent: every slot's voices are clones of them.
+    prototypes: Box<[SynthKick]>,
+    /// Sixteen, on the heap: two voices a model a slot, about half a megabyte a model in all.
     slots: Box<[Slot]>,
     lfos: [Lfo; 3],
     random_state: u64,
@@ -509,14 +569,17 @@ impl Default for Engine {
 }
 
 impl Engine {
-    /// Builds the kick's tables and every slot at 48 kHz. Allocates: not on the audio thread.
+    /// Builds every model's tables and every slot at 48 kHz. Allocates: not on the audio thread.
     #[must_use]
     pub fn new() -> Self {
         let rate = 48_000.0;
-        let kick = SynthKick::new(ringing_kick::reference(), f64::from(rate));
-        let slots = (0..SLOT_COUNT).map(|_| Slot::new(&kick)).collect();
+        let prototypes: Box<[SynthKick]> = MODELS
+            .iter()
+            .map(|m| SynthKick::new((m.reference)(), f64::from(rate)))
+            .collect();
+        let slots = (0..SLOT_COUNT).map(|_| Slot::new(&prototypes)).collect();
         let mut engine = Self {
-            kick,
+            prototypes,
             slots,
             lfos: std::array::from_fn(|i| Lfo::new(LFO_SEEDS[i])),
             random_state: RANDOM_SEED,
@@ -532,10 +595,14 @@ impl Engine {
         let rate = finite_or(sample_rate, 48_000.0).max(1_000.0);
         if rate != self.sample_rate {
             self.sample_rate = rate;
-            self.kick = self.kick.at_rate(f64::from(rate));
+            self.prototypes = self
+                .prototypes
+                .iter()
+                .map(|p| p.at_rate(f64::from(rate)))
+                .collect();
             for slot in &mut self.slots {
-                slot.voices = [self.kick.clone(), self.kick.clone()];
-                slot.retiring = [None; 2];
+                slot.voices = Slot::voices_of(&self.prototypes);
+                slot.retiring.fill(None);
             }
         }
         self.set_transfer();

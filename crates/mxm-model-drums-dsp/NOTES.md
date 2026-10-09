@@ -101,7 +101,8 @@ implementations*).
   at 48 kHz in release (2026-09-30): idle 0.1 % of one core (1.0 % before silent slots were
   skipped), one slot hit every 0.5 s 1.2 %, sixteen together 18.4 %, sixteen retriggered every 0.1 s
   26.6 % (two voices a slot through each fade, and the filter's law worked out every 32 samples
-  through each strike), every control at +1 no dearer.
+  through each strike), every control at +1 no dearer. With three models a slot (2026-10-09): idle
+  0.4 %, one slot 1.6 %, sixteen together 19.0 %, retriggered 27.4 %, every control at +1 19.0 %.
 - `examples/model_drums_p1a.rs`: the P1a renders and per-strike report.
 - `examples/model_drums_velocity_sweep.rs`, `model_drums_wire_sweep.rs`, `model_drums_kick_sweep.rs`:
   the fit grids for the snare body, the wires and the kick; `model_drums_residual_probe.rs`,
@@ -346,6 +347,29 @@ each.
   a moved strike point behave physically (`tests/physics.rs`). After a bounce the tip flies free for a
   window longer than the measured re-contacts, so the head can meet it again; a strike's reported
   contact is its span, re-contacts included.
+
+### The Damped kick
+
+- **Built, then its soft and middle strikes set by ear** (2026-10-09). The build read Big Rusty's
+  damped 24-inch kick (layers 2, 8 and 13 of 14, four takes each) into four tables: the body (70 Hz,
+  T60 80 ms), its octave (140 Hz), the beater's low push (39 Hz) and a long ring (87–186 Hz, 0.3 s);
+  26 established differences on the hard layer, which the owner called "very good". The soft
+  layers: "too many overtones. Too sharp and attack and perhaps a little too long decay", and
+  "too many overtones can also just be noise spectrum". Against all four takes, the soft render
+  held 10 dB too much above 1 kHz in its first 10 ms, 5 dB too much noise above 400 Hz at
+  10–40 ms, and fell 30 dB in 162 ms against 82–109.
+- **A softer strike, not more search.** The build's soft step search starts from the hard strike's
+  controls in small steps, so it never reached a strike this soft: its tables' attacks are about
+  1 ms, which the attack control only scales. `vs_attack` 0.12 put the onset's highs in the takes'
+  range; the noise's level −6 dB and the long ring's and the noise's decays left at the hard
+  strike's (the build had stretched them 1.6–2×, likely after the kit's snare ringing on in the
+  recording) brought the rest in: 46 → 39 established differences on the soft layer.
+- **The middle strike.** The middle takes fall 20 dB in 24–26 ms, as the hard ones do (24–36), the
+  soft ones in 52–56: a pillow damps a medium strike as much as a hard one. A line from hard to soft
+  gave the middle 48 ms; `Middle` at velocity 0.5, its decays 0.87 of the hard strike's, gives 26 ms,
+  the soft strike's decays re-solved so the soft layer renders as before, sample for sample. The
+  listener counted more differences on that middle (41 → 46), weighing the recording's slower
+  tail; the owner's ear decided ("good enough", and "you are chasing diminished returns").
 
 ### The Ringing kick and the engine
 

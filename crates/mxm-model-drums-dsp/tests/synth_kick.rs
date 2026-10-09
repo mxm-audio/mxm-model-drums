@@ -460,6 +460,18 @@ fn the_controls_are_neutral_at_the_preset_and_move_what_they_name() {
 /// without one; at 0.5 a table tuned an octave down at the softest strike plays half an octave down.
 #[test]
 fn velocity_moves_the_controls_as_far_as_the_strike_is_soft() {
+    let (plain, morphed) = tuned_by_velocity();
+    assert_eq!(render(plain, 1.0, 0.3), render(morphed, 1.0, 0.3));
+    let hz = rising_hz(&render(morphed, 0.5, 1.2));
+    let want = 120.0 * 2f64.powf(-0.5);
+    assert!(
+        (hz / want - 1.0).abs() < 2e-3,
+        "{hz:.3} Hz, not {want:.3} Hz"
+    );
+}
+
+/// A table of 120 Hz under a softest strike an octave down, the voice's spec for the velocity tests.
+fn tuned_by_velocity() -> (SynthKickSpec, SynthKickSpec) {
     use mxm_model_drums_dsp::Controls;
     let d = SynthKickSpec::default();
     let mut tables = d.tables;
@@ -485,13 +497,47 @@ fn velocity_moves_the_controls_as_far_as_the_strike_is_soft() {
         },
         ..plain
     };
-    assert_eq!(render(plain, 1.0, 0.3), render(morphed, 1.0, 0.3));
-    let out = render(morphed, 0.5, 1.2);
+    (plain, morphed)
+}
+
+/// A render's frequency from its rising zero crossings between 0.1 and 1.1 s.
+fn rising_hz(out: &[f32]) -> f64 {
     let (a, b) = ((0.1 * RATE) as usize, (1.1 * RATE) as usize);
     let ups: Vec<usize> = (a..b)
         .filter(|&i| out[i - 1] < 0.0 && out[i] >= 0.0)
         .collect();
-    let hz = (ups.len() - 1) as f64 * RATE / (ups[ups.len() - 1] - ups[0]) as f64;
+    (ups.len() - 1) as f64 * RATE / (ups[ups.len() - 1] - ups[0]) as f64
+}
+
+/// A middle strike (`Middle`) at the line's own controls plays as without one; with its own, a strike
+/// at or above its velocity sits between the preset and them, and one below it between them and the
+/// softest strike's.
+#[test]
+fn a_middle_strike_bends_the_line_from_hard_to_soft() {
+    use mxm_model_drums_dsp::{Controls, Middle};
+    let (plain, morphed) = tuned_by_velocity();
+    let middle = |tune: f64| SynthKickSpec {
+        middle: Middle {
+            velocity: 0.5,
+            controls: Controls {
+                tune,
+                ..Controls::default()
+            },
+        },
+        ..morphed
+    };
+    for v in [0.8, 0.3] {
+        let (a, b) = (render(morphed, v, 0.3), render(middle(-6.0), v, 0.3));
+        let largest = a
+            .iter()
+            .zip(&b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f32::max);
+        assert!(largest < 1e-5, "velocity {v}: {largest} apart");
+    }
+    assert_eq!(render(middle(0.0), 0.5, 0.3), render(plain, 0.5, 0.3));
+    assert_eq!(render(middle(0.0), 0.75, 0.3), render(plain, 0.75, 0.3));
+    let hz = rising_hz(&render(middle(0.0), 0.25, 1.2));
     let want = 120.0 * 2f64.powf(-0.5);
     assert!(
         (hz / want - 1.0).abs() < 2e-3,

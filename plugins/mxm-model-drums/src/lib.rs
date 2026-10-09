@@ -1219,6 +1219,35 @@ mod through_process {
         }
     }
 
+    /// A slot set to the snare plays the snare's reference through `process()`.
+    #[test]
+    fn a_kit_hit_through_process_is_the_reference_snare() {
+        let mut plugin = activated(1, |params| {
+            // SAFETY: exclusive test ownership.
+            unsafe {
+                params.slots[0].model._internal_set_plain_value(i32::from(
+                    mxm_model_drums_dsp::engine::ModelId::TWF_SNARE.0,
+                ));
+            }
+        });
+        let rendered = render(&mut plugin, &[36]);
+        let mut snare = mxm_model_drums_dsp::SynthKick::new(
+            mxm_model_drums_dsp::twf_snare::reference(),
+            f64::from(SAMPLE_RATE),
+        );
+        snare.strike(f64::from(0.8f32));
+        let mut want = vec![0.0f32; FRAMES];
+        snare.render(&mut want);
+        let centre = std::f32::consts::FRAC_PI_4.cos();
+        for (got, want) in rendered.main[0].iter().zip(&want) {
+            assert!(
+                (got - want * centre).abs() <= 1e-6,
+                "{got} not {}",
+                want * centre
+            );
+        }
+    }
+
     #[test]
     fn master_mute_and_solo_act_on_individual_ports() {
         let (first, second) = (port_for(0), port_for(1));

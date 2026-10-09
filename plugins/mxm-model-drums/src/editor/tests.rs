@@ -248,6 +248,31 @@ fn the_widest_card_fits_the_pager_viewport_at_the_advertised_minimum() {
     );
 }
 
+/// A slot playing any other model keeps every card within the kick's widest, so the advertised
+/// minimum holds whichever model a slot plays: their knobs sit in rows of three, as the kick's do.
+#[test]
+fn every_models_slot_keeps_every_card_within_the_kicks_widest() {
+    let widest = test_floors().into_iter().fold(0.0_f32, f32::max);
+    for spec in &crate::params::AVAILABLE_MODELS[1..] {
+        let params = MxmModelDrumsParams::default();
+        // SAFETY: exclusive test ownership; no process or GUI thread exists.
+        unsafe {
+            params.slots[0]
+                .model
+                ._internal_set_plain_value(i32::from(spec.id.0))
+        };
+        assert_eq!(params.slots[0].model_id(), spec.id);
+        for (index, item) in items_in(&params, 0).iter().enumerate() {
+            assert!(
+                item.card.floor <= widest,
+                "{}, card {index}: {} pt against the kick's widest {widest}",
+                spec.label,
+                item.card.floor
+            );
+        }
+    }
+}
+
 /// Laid out together, no two cards sit on top of each other.
 #[test]
 fn no_two_cards_overlap_when_they_are_all_laid_out() {
@@ -519,7 +544,10 @@ fn an_unavailable_current_id_is_shown_but_never_offered() {
         assert_eq!(options.len(), AVAILABLE_MODELS.len() + 1);
         assert_eq!(options.last().unwrap(), &model_name(id));
     }
-    assert_eq!(model_options(ModelId::RINGING_KICK), vec!["Ringing kick"]);
+    assert_eq!(
+        model_options(ModelId::RINGING_KICK),
+        vec!["Ringing kick", "Snare", "Damped kick"]
+    );
 }
 
 /// The display is the kick's own sound at the slot's controls: finite, normalised, and moved by
@@ -531,7 +559,7 @@ fn the_sound_display_follows_the_controls() {
     longer[1] = 0.5;
     let mut higher = reference;
     higher[0] = 0.5;
-    let draw = |c: &[f32; CONTROLS]| render_sound_preview(c, 0);
+    let draw = |c: &[f32; CONTROLS]| render_sound_preview(ModelId::RINGING_KICK, c, 0);
     let (a, b, c) = (draw(&reference), draw(&longer), draw(&higher));
     for sample in a.low.iter().chain(&a.high) {
         assert!(sample.is_finite() && (-1.0..=1.0).contains(sample));
@@ -551,14 +579,14 @@ fn the_sound_display_follows_the_controls() {
 /// The readings are the model's: at zero the reference, at the ends the stated reaches.
 #[test]
 fn the_knobs_read_in_the_models_units() {
-    assert_eq!(control_reading(1, 0.0), "+0.0 st");
-    assert_eq!(control_reading(1, 1.0), "+24.0 st");
-    assert_eq!(control_reading(2, 0.0), "×1.00");
+    assert_eq!(control_reading(ModelId::RINGING_KICK, 1, 0.0), "+0.0 st");
+    assert_eq!(control_reading(ModelId::RINGING_KICK, 1, 1.0), "+24.0 st");
+    assert_eq!(control_reading(ModelId::RINGING_KICK, 2, 0.0), "×1.00");
     // An eighth, its tie rounded to even.
-    assert_eq!(control_reading(2, -1.0), "×0.12");
-    assert_eq!(control_reading(8, 1.0), "+12.0 dB");
-    assert_eq!(control_reading(8, -1.0), "Off");
-    assert_eq!(control_reading(5, -1.0), "×0.00");
+    assert_eq!(control_reading(ModelId::RINGING_KICK, 2, -1.0), "×0.12");
+    assert_eq!(control_reading(ModelId::RINGING_KICK, 8, 1.0), "+12.0 dB");
+    assert_eq!(control_reading(ModelId::RINGING_KICK, 8, -1.0), "Off");
+    assert_eq!(control_reading(ModelId::RINGING_KICK, 5, -1.0), "×0.00");
 }
 
 fn measured_slot_frame(selected: bool) -> egui::Vec2 {

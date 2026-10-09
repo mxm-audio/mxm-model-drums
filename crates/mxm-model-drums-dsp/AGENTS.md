@@ -9,8 +9,8 @@ instrument: realism is the goal, physical modelling one of its tools (the owner,
 Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
 (both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
-- **Status:** the sixteen-slot engine (`engine.rs`) plays the one available model, the Ringing kick
-  (`ringing_kick.rs`); beside it the P1a spike's physical membrane voice and three reference
+- **Status:** the sixteen-slot engine (`engine.rs`) plays three models: the Ringing kick, the TWF
+  snare and the Damped kick. Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law) and
   `mxm-part-routing` (the outputs), both framework-free. No GUI or plugin-framework types.
@@ -38,13 +38,18 @@ One line each; what every module and example holds, and the costs measured, is i
   complexity is free, the editor is what stays small (the owner, 2026-09-29). `Controls::apply` is a
   pure function; the hard strike is the preset exactly. The tables are built off the audio thread
   and shared (`Arc`). **A feature added for another drum is off in the Ringing kick and leaves its
-  renders bit-identical** (the wires, `fresh_noise`, the fourth table, a table's swell): render its
-  layers with the fit's `render` before and after and compare the files.
-- `src/ringing_kick.rs`: the Ringing kick, the plugin's model 1 — `controls` (the slot's twenty
-  general controls; 17–20 unused), `reading` (what the panel reads) and `reference()`, the tuned patch.
+  renders bit-identical** (the wires, `fresh_noise`, the fourth table, a table's swell, the middle
+  strike): render its layers with the fit's `render` before and after and compare the files.
+- The models, each `controls` (the slot's twenty general controls), `reading` (what the panel reads)
+  and `reference()`, an approved patch's export: `src/ringing_kick.rs` (model 1, tuned; 17–20
+  unused), `src/twf_snare.rs` (model 4, built; new noise every strike), `src/damped_kick.rs` (model
+  5, built, its soft and middle strikes set by ear; 18–20 unused). What they share: `src/model.rs`.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
-  two voices a slot (a retrigger's cut ring fades over 5 ms), three kit LFOs, four routes a slot, the
-  outputs through `mxm-part-routing`. Model IDs are the brief's; an unavailable one is silence.
+  two voices a model a slot (a retrigger's cut ring fades over 5 ms; changing a slot's model
+  allocates nothing), three kit LFOs, four routes a slot, the outputs through `mxm-part-routing`.
+  Model IDs are the brief's; `MODELS` lists the available ones, and an unavailable one is silence.
+  Loading a model only when a slot asks for it waits for the catalogue to grow
+  (`plans/plan-synth-snare.md` §5).
 - `src/lib.rs`: the slot count and the Kit notes (36–51).
 - Tests: `tests/physics.rs` (the plan's §8 physics-sanity row), `tests/engine.rs`, `tests/synth_kick.rs`.
 - Examples: `model_drums_synth_kick_cost.rs` and `model_drums_engine_cost.rs` (costs);

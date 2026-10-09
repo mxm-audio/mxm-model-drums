@@ -2,8 +2,10 @@
 //! goal and physical modelling one of the tools (the owner, 2026-09-29): beside the physically
 //! modelled drum below, `synth_kick` is a synthesized kick, tuned against a recording.
 //!
-//! **The plugin's engine.** `engine` is the sixteen-slot engine the plugin plays; its one available
-//! model is the Ringing kick (`ringing_kick`), the synthesized kick at its tuned reference.
+//! **The plugin's engine.** `engine` is the sixteen-slot engine the plugin plays; its models are the
+//! Ringing kick (`ringing_kick`), the synthesized kick at its tuned reference, the TWF snare
+//! (`twf_snare`), built from a recorded snare, and the Damped kick (`damped_kick`), built from a
+//! pillowed one; what they share is `model`.
 //!
 //! **Spike status (plan P1a).** Beside it, this crate holds the impact spike of
 //! `plans/plan-mxm-model-drums.md`: one membrane drum voice — a live Hunt–Crossley striker, a batter
@@ -17,22 +19,25 @@
 
 pub mod bessel;
 mod cavity;
+pub mod damped_kick;
 pub mod drum;
 pub mod engine;
 mod head;
 pub mod membrane;
+pub mod model;
 pub mod reference;
 mod residual;
 pub mod ringing_kick;
 mod striker;
 pub mod synth_kick;
+pub mod twf_snare;
 pub mod wires;
 
 pub use drum::{DrumSpec, MembraneDrum, ModeTable, StrikeReport};
 pub use head::HeadSetup;
 pub use membrane::HeadSpec;
 pub use striker::StrikerSpec;
-pub use synth_kick::{Controls, SynthKick, SynthKickSpec};
+pub use synth_kick::{Controls, Middle, SynthKick, SynthKickSpec};
 pub use wires::{WIRE_GROUPS, WireGroupSpec, WireReport, WireSetSpec};
 
 /// Slots the instrument holds.

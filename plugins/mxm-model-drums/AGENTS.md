@@ -5,14 +5,16 @@ Parent: [`../AGENTS.md`](../AGENTS.md)
 # Purpose
 
 The nice-plug CLAP shell for `mxm-model-drums`: sixteen MIDI-addressed slots of realistic drums that
-reach far past the real ones, each choosing a model from an append-only catalogue. The first model is
-the Ringing kick. The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
+reach far past the real ones, each choosing a model from an append-only catalogue: the Ringing kick
+(model 1), the TWF snare (model 4, "Snare" on the panel) and the Damped kick (model 5). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
 (signed by the owner on 2026-09-30); the version's plan is
 `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
 
 **Status: built and bundled** (the plan's §4 steps 3–5). Release and debug bundles pass
 `clap-validator` (35 passed, 0 failed, 9 skipped each); MXM Player discovers and plays it. A real
-DAW and the owner's ear on a kit of kicks remain.
+DAW and the owner's ear on a kit remain. The panel is each model's own: its control names, hover
+text, readings and sound display (`editor.rs`'s `Panel`), in the same cards, rows of at most three
+knobs so the smallest window holds whichever model a slot plays (a test holds it).
 
 # Ownership
 

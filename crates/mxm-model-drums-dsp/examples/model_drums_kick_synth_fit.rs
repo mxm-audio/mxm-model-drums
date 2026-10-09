@@ -84,7 +84,7 @@ const fn s(name: &'static str, lo: f64, hi: f64, log: bool, rung: u8, start: f64
 
 /// Every setting, in order, by section. Level axes (`*_db`) are decibels against the body; their
 /// bottom is off.
-static SETTINGS: [Setting; 591] = [
+static SETTINGS: [Setting; 611] = [
     // 1: the classic kick — the body, a click, the recording chain, the velocities.
     s("body_hz", 30.0, 120.0, true, 1, 55.0),
     s("drop", 0.0, 8.0, false, 1, 1.0),
@@ -698,6 +698,28 @@ static SETTINGS: [Setting; 591] = [
     s("t2_swell", 0.0, 1.0, false, 12, 0.0),
     s("t3_swell", 0.0, 1.0, false, 12, 0.0),
     s("t4_swell", 0.0, 1.0, false, 12, 0.0),
+    // 13: a middle strike (`SynthKickSpec::middle`), off at velocity 0: its velocity and its controls.
+    // A rung of its own, so no earlier rung's search moves.
+    s("vm_velocity", 0.0, 1.0, false, 13, 0.0),
+    s("vm_tune", -24.0, 24.0, false, 13, 0.0),
+    s("vm_mix1_db", -40.0, 20.0, false, 13, 0.0),
+    s("vm_decay1", 0.1, 10.0, true, 13, 1.0),
+    s("vm_mix2_db", -40.0, 20.0, false, 13, 0.0),
+    s("vm_decay2", 0.1, 10.0, true, 13, 1.0),
+    s("vm_mix3_db", -40.0, 20.0, false, 13, 0.0),
+    s("vm_decay3", 0.1, 10.0, true, 13, 1.0),
+    s("vm_mix4_db", -40.0, 20.0, false, 13, 0.0),
+    s("vm_decay4", 0.1, 10.0, true, 13, 1.0),
+    s("vm_pitch_depth", 0.0, 4.0, false, 13, 1.0),
+    s("vm_pitch_time", 0.1, 10.0, true, 13, 1.0),
+    s("vm_attack", 0.05, 10.0, true, 13, 1.0),
+    s("vm_click_db", -40.0, 20.0, false, 13, 0.0),
+    s("vm_noise_db", -40.0, 20.0, false, 13, 0.0),
+    s("vm_noise_decay", 0.1, 10.0, true, 13, 1.0),
+    s("vm_tone", 0.05, 10.0, true, 13, 1.0),
+    s("vm_wires_db", -40.0, 20.0, false, 13, 0.0),
+    s("vm_wires_decay", 0.1, 10.0, true, 13, 1.0),
+    s("vm_wires_delay", 0.2, 5.0, true, 13, 1.0),
 ];
 
 /// A section: its settings, and the part of the sound it makes — the focus `tune --section` fits it
@@ -1200,23 +1222,28 @@ impl SynthProblem {
 
     fn spec(&self, x: &[f64]) -> SynthKickSpec {
         let v = |name: &str| self.value(x, name);
-        let soft = mxm_model_drums_dsp::Controls {
-            tune: v("vs_tune"),
-            mix_db: std::array::from_fn(|i| v(&format!("vs_mix{}_db", i + 1))),
-            decay: std::array::from_fn(|i| v(&format!("vs_decay{}", i + 1))),
-            pitch_depth: v("vs_pitch_depth"),
-            pitch_time: v("vs_pitch_time"),
-            attack: v("vs_attack"),
-            click_db: v("vs_click_db"),
-            noise_db: v("vs_noise_db"),
-            noise_decay: v("vs_noise_decay"),
-            tone: v("vs_tone"),
-            wires_db: v("vs_wires_db"),
-            wires_decay: v("vs_wires_decay"),
-            wires_delay: v("vs_wires_delay"),
+        // A strike's controls by their settings' prefix: `vs_` the softest, `vm_` the middle.
+        let struck = |p: &str| mxm_model_drums_dsp::Controls {
+            tune: v(&format!("{p}tune")),
+            mix_db: std::array::from_fn(|i| v(&format!("{p}mix{}_db", i + 1))),
+            decay: std::array::from_fn(|i| v(&format!("{p}decay{}", i + 1))),
+            pitch_depth: v(&format!("{p}pitch_depth")),
+            pitch_time: v(&format!("{p}pitch_time")),
+            attack: v(&format!("{p}attack")),
+            click_db: v(&format!("{p}click_db")),
+            noise_db: v(&format!("{p}noise_db")),
+            noise_decay: v(&format!("{p}noise_decay")),
+            tone: v(&format!("{p}tone")),
+            wires_db: v(&format!("{p}wires_db")),
+            wires_decay: v(&format!("{p}wires_decay")),
+            wires_delay: v(&format!("{p}wires_delay")),
         };
         let mut engine = self.engine(x);
-        engine.velocity = soft;
+        engine.velocity = struck("vs_");
+        engine.middle = mxm_model_drums_dsp::Middle {
+            velocity: v("vm_velocity"),
+            controls: struck("vm_"),
+        };
         mxm_model_drums_dsp::Controls {
             tune: v("ctl_tune"),
             mix_db: std::array::from_fn(|i| v(&format!("ctl_mix{}_db", i + 1))),
@@ -1343,8 +1370,9 @@ impl SynthProblem {
                     vel_level: 0.0,
                 }
             }),
-            // The softest strike's controls are the caller's (`spec`).
+            // The softest and the middle strike's controls are the caller's (`spec`).
             velocity: mxm_model_drums_dsp::Controls::default(),
+            middle: mxm_model_drums_dsp::Middle::default(),
             low_cut_hz: v("low_cut_hz"),
             seed: SEED.get().copied().unwrap_or(1),
             fresh_noise: false,
@@ -1667,7 +1695,8 @@ fn saved(dir: &Path, drum: &str, start: &[f64]) -> Option<Vec<f64>> {
 
 /// A value as a Rust `f64` literal, rounded to six significant figures.
 fn lit(x: f64) -> String {
-    let r: f64 = format!("{x:.5e}").parse().unwrap_or(x);
+    let figures = FIGURES.get().copied().unwrap_or(6).clamp(1, 17);
+    let r: f64 = format!("{x:.*e}", figures - 1).parse().unwrap_or(x);
     let s = format!("{r:?}");
     let (int, rest) = s.split_at(s.find(['.', 'e']).unwrap_or(s.len()));
     let (sign, digits) = int.split_at(usize::from(int.starts_with('-')));
@@ -1761,9 +1790,30 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
             f(&r("tail_s")),
         ));
     }
-    o.push_str(
-        "            ],\n            vel_level: 0.0,\n            ..Bank::default()\n        },\n        tables: [\n",
-    );
+    o.push_str("            ],\n");
+    // A snare's wires, when the patch has them.
+    let wires = v("wires_db") > -150.0;
+    if wires {
+        o.push_str(&format!(
+            "            wires: Wires {{\n                band: Broad {{\n                    level_db: {},\n                    slope_db: {},\n                    curve_db: {},\n                    rise_s: ms({}),\n                    t60_s: {},\n                    tail: {},\n                    tail_s: {},\n                    tilt_db: {},\n                    tilt_s: ms({}),\n                }},\n                delay_s: ms({}),\n            }},\n",
+            f("wires_db"),
+            f("wires_slope"),
+            f("wires_curve"),
+            f("wires_rise_ms"),
+            f("wires_s"),
+            f("wires_tail"),
+            f("wires_tail_s"),
+            f("wires_tilt"),
+            f("wires_tilt_ms"),
+            f("wires_delay_ms"),
+        ));
+    }
+    // Every field written, a struct update would be needless.
+    o.push_str(if wires {
+        "            vel_level: 0.0,\n        },\n        tables: [\n"
+    } else {
+        "            vel_level: 0.0,\n            ..Bank::default()\n        },\n        tables: [\n"
+    });
     for n in 1..=TABLES {
         let t = |k: &str| format!("t{n}_{k}");
         if off(&t("db")) {
@@ -1809,7 +1859,7 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
             .join(", ")
     };
     o.push_str(&format!(
-        "        ],\n        velocity: Controls {{\n            tune: {},\n            mix_db: [{}],\n            decay: [{}],\n            pitch_depth: {},\n            pitch_time: {},\n            attack: {},\n            click_db: {},\n            noise_db: {},\n            noise_decay: {},\n            tone: {},\n            ..Controls::default()\n        }},\n        low_cut_hz: {},\n        seed: {},\n        output_gain: OUTPUT_TRIM,\n        ..off\n    }}\n",
+        "        ],\n        velocity: Controls {{\n            tune: {},\n            mix_db: [{}],\n            decay: [{}],\n            pitch_depth: {},\n            pitch_time: {},\n            attack: {},\n            click_db: {},\n            noise_db: {},\n            noise_decay: {},\n            tone: {},\n{}        }},\n{}{}        low_cut_hz: {},\n        seed: {},\n        output_gain: OUTPUT_TRIM,\n        ..off\n    }}\n",
         f("vs_tune"),
         each("vs_mix#_db"),
         each("vs_decay#"),
@@ -1820,18 +1870,77 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
         f("vs_noise_db"),
         f("vs_noise_decay"),
         f("vs_tone"),
+        if wires {
+            format!(
+                "            wires_db: {},\n            wires_decay: {},\n            wires_delay: {},\n",
+                f("vs_wires_db"),
+                f("vs_wires_decay"),
+                f("vs_wires_delay")
+            )
+        } else {
+            "            ..Controls::default()\n".to_string()
+        },
+        if v("vm_velocity") > 0.0 {
+            format!(
+                "        middle: Middle {{\n            velocity: {},\n            controls: Controls {{\n                tune: {},\n                mix_db: [{}],\n                decay: [{}],\n                pitch_depth: {},\n                pitch_time: {},\n                attack: {},\n                click_db: {},\n                noise_db: {},\n                noise_decay: {},\n                tone: {},\n{}            }},\n        }},\n",
+                f("vm_velocity"),
+                f("vm_tune"),
+                each("vm_mix#_db"),
+                each("vm_decay#"),
+                f("vm_pitch_depth"),
+                f("vm_pitch_time"),
+                f("vm_attack"),
+                f("vm_click_db"),
+                f("vm_noise_db"),
+                f("vm_noise_decay"),
+                f("vm_tone"),
+                if wires {
+                    format!(
+                        "                wires_db: {},\n                wires_decay: {},\n                wires_delay: {},\n",
+                        f("vm_wires_db"),
+                        f("vm_wires_decay"),
+                        f("vm_wires_delay")
+                    )
+                } else {
+                    "                ..Controls::default()\n".to_string()
+                },
+            )
+        } else {
+            String::new()
+        },
+        if FRESH_NOISE.get().copied().unwrap_or(false) {
+            "        fresh_noise: true,\n"
+        } else {
+            ""
+        },
         f("low_cut_hz"),
         SEED.get().copied().unwrap_or(1),
     ));
     Ok(o)
 }
 
+/// The significant figures `export` writes (`--figures N`, six by default): a patch mostly noise
+/// rounds further from itself than the kick, and its reference must stay within −100 dB of its patch
+/// (the wired snare at six figures read −92 to −96 dB).
+static FIGURES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// `export` writes new noise on every strike (`--fresh-noise yes`): a snare's, whose noise is most of
+/// its sound and whose roll must not replay one noise (`SynthKickSpec::fresh_noise`).
+static FRESH_NOISE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// The model whose `reference()` the `reference` mode checks (`--model kick|snare|damped`).
+static MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 /// `ringing_kick::reference()` beside the patch it was exported from (`reference`): each velocity's
 /// largest difference against the patch's peak, and the peak the reference plays at.
 fn check_reference(problem: &SynthProblem, x: &[f64]) {
     let rate = 48_000.0;
     let patch = problem.spec(x);
-    let shipped = mxm_model_drums_dsp::ringing_kick::reference();
+    let shipped = match MODEL.get().map(String::as_str) {
+        Some("snare") => mxm_model_drums_dsp::twf_snare::reference(),
+        Some("damped") => mxm_model_drums_dsp::damped_kick::reference(),
+        _ => mxm_model_drums_dsp::ringing_kick::reference(),
+    };
     let trim = shipped.output_gain;
     for velocity in [1.0, 0.7, 0.4, 0.15] {
         let render = |spec: SynthKickSpec| {
@@ -2906,6 +3015,15 @@ fn main() -> Result<(), String> {
             }
             "--flips" => {
                 let _ = FLIPS_AS_ONE.set(v != "cents");
+            }
+            "--figures" => {
+                let _ = FIGURES.set(v.parse().map_err(|_| "--figures")?);
+            }
+            "--fresh-noise" => {
+                let _ = FRESH_NOISE.set(v == "yes");
+            }
+            "--model" => {
+                let _ = MODEL.set(v);
             }
             "--ahead" => {
                 let _ = twf_build::AHEAD.set(v.parse().map_err(|_| "--ahead")?);

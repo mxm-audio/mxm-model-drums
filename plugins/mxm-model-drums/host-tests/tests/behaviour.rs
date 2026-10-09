@@ -127,3 +127,23 @@ fn a_turned_control_changes_the_next_hit() {
         session.advance_blocks(2).unwrap();
     }
 }
+
+/// Slot 1's Model set to the snare through the host plays the snare: a sound, and not the kick's.
+#[test]
+fn the_model_selector_plays_the_snare() {
+    let Some(mut session) = loaded("model-drums-snare") else {
+        eprintln!("{SKIP}");
+        return;
+    };
+    let kick = render(&mut session, 36);
+    let (id, _) = slot_1(&mut session, "Model");
+    // CLAP's values are the parameter's own: the model's id.
+    session.app().set_parameter(id, 4.0);
+    session.advance_blocks(2).unwrap();
+    assert_eq!(slot_1(&mut session, "Model").1, "Snare");
+    let snare = render(&mut session, 36);
+    let peak = snare.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+    assert!(snare.iter().all(|s| s.is_finite()));
+    assert!(peak > 0.05 && peak < 1.0, "peak {peak}");
+    assert_ne!(snare, kick);
+}

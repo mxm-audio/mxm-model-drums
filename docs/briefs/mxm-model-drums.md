@@ -234,8 +234,10 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 1 | Ringing kick | Kick | Live | 1–16 | W | None (one per slot) | Tuned by listening against one open kick's recordings (Virtuosity's hard layer 36 established differences, its takes against each other 3–12; soft and middle through the velocity morph, 69 and 54, at the recording's pitch) | Owner: "almost perfect" (2026-09-30); its soft hits at the recording's pitch chosen by ear (2026-10-09) | **Available at D1** |
 | 2 | Membrane kick | Kick | Live | to be mapped | M | Its heads and shell | The physical kick of `drum.rs` (`reference::kick_22`) | Owner: "sounds good" (2026-09-29) | Reserved; available when its controls are mapped |
 | 3 | Membrane snare | Snare | Live | to be mapped | M | Its heads, shell and wires | The finished Frankensnare-derived snare (plan-mxm-model-drums revision 21) | Owner: "good enough" (2026-09-27) | Reserved; available when its controls are mapped |
+| 4 | Snare | Snare | Live | 1–20 | W | None (one per slot) | Built from one wired snare's recordings by the TWF build, no hand step (Virtuosity's layers 5, 19, 33: 49, 75, 50 established differences; its neighbouring layers against each other 37–46, 65–68, 21–34) | Owner: "good enough" (2026-10-09) | **Available** |
+| 5 | Damped kick | Kick | Live | 1–17 | W | None (one per slot) | Built from one pillowed kick's recordings by the TWF build (Big Rusty's damped kick, layers 2, 8, 13: 46, 49, 26 established differences), its soft and middle strikes then set by ear (39, 46, 26) | Owner: "very good" (the hard hit), "good enough" (2026-10-09) | **Available** |
 
-Later models take IDs 4 onward in the order they render.
+Later models take IDs 6 onward in the order they render.
 
 ## The Ringing kick's controls
 
@@ -258,6 +260,54 @@ Later models take IDs 4 onward in the order they render.
 | 15 | Noise | the animated filter's level |
 | 16 | Noise decay | the animated filter's decays |
 | 17–20 | — | unused: exact no-ops, not on the panel |
+
+## The Snare's controls
+
+| Control | Panel name | Moves (`Controls`) |
+|---|---|---|
+| 1 | Tune | every table's pitch and the noise's rings |
+| 2 | Decay | every table's, the noise's and the snares' decays together |
+| 3 | Tone | the tables' low-pass corners, the noise's and the snares' tilt |
+| 4 | Attack | the tables' rise, the contact's level |
+| 5 | Velocity | how far the softest strike's controls reach (the velocity morph) |
+| 6 | Pitch drop | the glide's depth |
+| 7 | Pitch decay | the glide's time |
+| 8 | Crack | the shortest table's level: the stick's crack |
+| 9 | Crack decay | its decays |
+| 10 | Head | the head table's level, swelling after the strike |
+| 11 | Head decay | its decays |
+| 12 | Shell | the shell table's level |
+| 13 | Shell decay | its decays |
+| 14 | Ring | the long ring table's level |
+| 15 | Ring decay | its decays |
+| 16 | Noise | the animated filter's level |
+| 17 | Noise decay | the animated filter's decays |
+| 18 | Snares | the wires' level; off at −1 |
+| 19 | Snare decay | the wires' decays |
+| 20 | Snare return | how late the wires return after the strike |
+
+## The Damped kick's controls
+
+| Control | Panel name | Moves (`Controls`) |
+|---|---|---|
+| 1 | Tune | every table's pitch and the noise's rings |
+| 2 | Decay | every table's and the noise's decays together |
+| 3 | Tone | the tables' low-pass corners and the noise's tilt |
+| 4 | Attack | the tables' rise, the contact's level |
+| 5 | Velocity | how far the softer strikes' controls reach (the velocity morph, through its middle strike) |
+| 6 | Pitch drop | the glide's depth |
+| 7 | Pitch decay | the glide's time |
+| 8 | Body | the body table's level |
+| 9 | Body decay | its decays |
+| 10 | Overtone | the octave table's level |
+| 11 | Overtone decay | its decays |
+| 12 | Sub | the beater's low push: the table under the body |
+| 13 | Sub decay | its decays |
+| 14 | Ring | the long ring table's level |
+| 15 | Ring decay | its decays |
+| 16 | Noise | the animated filter's level |
+| 17 | Noise decay | the animated filter's decays |
+| 18–20 | — | unused: exact no-ops, not on the panel |
 
 ---
 

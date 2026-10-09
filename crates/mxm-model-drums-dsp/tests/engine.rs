@@ -2,11 +2,11 @@
 //! routes, and the controls a model does not use.
 
 use mxm_model_drums_dsp::engine::{
-    Engine, ModelId, ModulationPatch, OutputFrame, Route, RouteSource, RouteTarget, SlotPatch,
-    TriggerGroup,
+    Engine, MODELS, ModelId, ModulationPatch, OutputFrame, Route, RouteSource, RouteTarget,
+    SlotPatch, TriggerGroup,
 };
-use mxm_model_drums_dsp::ringing_kick;
 use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
+use mxm_model_drums_dsp::{damped_kick, ringing_kick, twf_snare};
 use mxm_part_routing::Destination;
 
 const RATE: f32 = 48_000.0;
@@ -301,5 +301,109 @@ fn each_controls_reading_is_what_it_does() {
     assert_eq!(reading(14, 0.5), Reading::Decibels(6.0));
     for k in 17..=20 {
         assert_eq!(reading(k, 1.0), Reading::Unused);
+    }
+}
+
+/// At zero controls a slot set to each model after the kick plays that model's reference exactly,
+/// and its ring ends.
+#[test]
+fn every_models_hit_at_zero_is_its_reference() {
+    for model in &MODELS[1..] {
+        let d = own_outputs();
+        let mut e = engine(&d);
+        let patches = [SlotPatch {
+            model: model.id,
+            ..SlotPatch::default()
+        }; SLOT_COUNT];
+        let m = ModulationPatch::default();
+        hit(&mut e, &patches, &m, 2, 0.8);
+        let seconds = 10;
+        let out = slot_out(&run(&mut e, &patches, &m, &d, seconds * RATE as usize), 2);
+        let mut voice = SynthKick::new((model.reference)(), f64::from(RATE));
+        voice.strike(f64::from(0.8f32));
+        let mut want = vec![0.0f32; out.len()];
+        voice.render(&mut want);
+        assert_eq!(out, want, "model {}", model.id.0);
+        assert!(
+            !e.is_active(),
+            "model {} still ringing after {seconds} s",
+            model.id.0
+        );
+    }
+}
+
+/// A slot changed from the kick to the snare fades the kick's ring over the de-click and plays the
+/// snare's reference from its own hit; nothing of the kick is heard after the fade.
+#[test]
+fn a_model_change_fades_the_old_ring_and_plays_the_new_model() {
+    let d = own_outputs();
+    let mut e = engine(&d);
+    let m = ModulationPatch::default();
+    let kick = [SlotPatch::default(); SLOT_COUNT];
+    let snare = [SlotPatch {
+        model: ModelId::TWF_SNARE,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    hit(&mut e, &kick, &m, 0, 1.0);
+    run(&mut e, &kick, &m, &d, 2_400);
+    hit(&mut e, &snare, &m, 0, 1.0);
+    let out = slot_out(&run(&mut e, &snare, &m, &d, 9_600), 0);
+    let mut voice = SynthKick::new(twf_snare::reference(), f64::from(RATE));
+    voice.strike(1.0);
+    let mut want = vec![0.0f32; out.len()];
+    voice.render(&mut want);
+    // The kick's fade lasts 5 ms (240 samples); after it the slot is the snare alone.
+    assert_eq!(out[300..], want[300..]);
+    assert!(out[..240].iter().zip(&want).any(|(a, b)| a != b));
+}
+
+/// The snare's general controls: zero its reference, each end its stated reach; its readings the
+/// mapping's own, every control used.
+#[test]
+fn the_snares_controls_map_to_their_stated_ranges() {
+    use mxm_model_drums_dsp::Controls;
+    use twf_snare::{Reading, reading};
+    let zero = [0.0f32; twf_snare::CONTROLS];
+    assert_eq!(twf_snare::controls(&zero), (Controls::default(), 1.0));
+    let at = |k: usize, v: f32| {
+        let mut c = zero;
+        c[k - 1] = v;
+        twf_snare::controls(&c)
+    };
+    assert_eq!(at(2, -1.0).0.decay, [0.125; 4]);
+    assert_eq!(at(2, -1.0).0.wires_decay, 0.125);
+    assert_eq!(at(14, 1.0).0.mix_db[3], 12.0);
+    assert_eq!(at(15, 1.0).0.decay[3], 8.0);
+    assert_eq!(at(18, -1.0).0.wires_db, f64::NEG_INFINITY);
+    assert_eq!(at(20, 1.0).0.wires_delay, 8.0);
+    assert_eq!(reading(18, 0.5), Reading::Decibels(6.0));
+    assert_eq!(reading(20, -1.0), Reading::Times(0.125));
+    for k in 1..=twf_snare::CONTROLS {
+        assert_ne!(reading(k, 1.0), Reading::Unused, "control {k}");
+    }
+}
+
+/// The Damped kick's controls: zero is the reference, its fourth table and its noise are on the
+/// panel, and 18–20 are unused.
+#[test]
+fn the_damped_kicks_controls_map_to_their_stated_ranges() {
+    use damped_kick::{Reading, reading};
+    use mxm_model_drums_dsp::Controls;
+    let zero = [0.0f32; damped_kick::CONTROLS];
+    assert_eq!(damped_kick::controls(&zero), (Controls::default(), 1.0));
+    let at = |k: usize, v: f32| {
+        let mut c = zero;
+        c[k - 1] = v;
+        damped_kick::controls(&c)
+    };
+    assert_eq!(at(2, -1.0).0.decay, [0.125; 4]);
+    assert_eq!(at(14, 1.0).0.mix_db[3], 12.0);
+    assert_eq!(at(17, 1.0).0.noise_decay, 8.0);
+    for k in 1..=17 {
+        assert_ne!(reading(k, 1.0), Reading::Unused, "control {k}");
+    }
+    for k in 18..=damped_kick::CONTROLS {
+        assert_eq!(at(k, 1.0), (Controls::default(), 1.0), "control {k}");
+        assert_eq!(reading(k, 1.0), Reading::Unused, "control {k}");
     }
 }

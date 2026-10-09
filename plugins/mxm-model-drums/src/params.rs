@@ -22,10 +22,20 @@ pub struct ModelSpec {
 }
 
 /// The models this build plays, in ID order (the brief's Appendix A).
-pub const AVAILABLE_MODELS: &[ModelSpec] = &[ModelSpec {
-    id: ModelId::RINGING_KICK,
-    label: "Ringing kick",
-}];
+pub const AVAILABLE_MODELS: &[ModelSpec] = &[
+    ModelSpec {
+        id: ModelId::RINGING_KICK,
+        label: "Ringing kick",
+    },
+    ModelSpec {
+        id: ModelId::TWF_SNARE,
+        label: "Snare",
+    },
+    ModelSpec {
+        id: ModelId::DAMPED_KICK,
+        label: "Damped kick",
+    },
+];
 
 /// The available model with this ID, if any.
 #[must_use]

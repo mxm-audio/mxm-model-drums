@@ -177,6 +177,13 @@ heard as not following the recording; they chose the kick at the recording's pit
 "No change in pitch with velocity").
 The plugin's Velocity control scales how far the morph reaches, from level alone to four times.
 
+**A middle strike** (`Middle`, off by default) bends that line: the patch may hold the controls at a
+middle velocity too, and a strike above it sits between the patch and them, one below between them
+and the softest's. Set to the line's own controls it plays as off, but for rounding. A pillowed kick
+needs it: Big Rusty's damped kick falls 20 dB in 24–26 ms at a medium strike, as at a hard one
+(24–36 ms), and only its soft strike rings longer (52–56 ms), as a pillow a soft beater barely
+presses into would; no line from the hard strike to the soft one gives that.
+
 ## 7. What it costs
 
 At 48 kHz in release: one voice about 1.0 % of one core, most of it the animated filter (2.3 % before
@@ -197,8 +204,9 @@ cycles about 3 ms late, and the late decay a little long, which the Decay contro
 Nothing in the parts is a kick's: a snare's heads are tables, its wires a late band of the filter's
 (§3), its stick a contact and a click. For drums whose noise is most of the sound there is **new
 noise on every hit** (`fresh_noise`): each strike after a voice's first moves the seed on, so a
-roll's hits are not one noise again and again; the kick keeps it off and replays one. And **a
-fourth table**, for a drum whose lines live four ways (§2).
+roll's hits are not one noise again and again; the kick keeps it off and replays one. **A fourth
+table**, for a drum whose lines live four ways (§2). And **a middle strike** (§6), for a drum whose
+medium hit is not between its hard and soft ones.
 
 ## 10. Where it lives
 

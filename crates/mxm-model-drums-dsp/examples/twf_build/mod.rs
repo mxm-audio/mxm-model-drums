@@ -216,6 +216,24 @@ pub(super) fn named_of(p: &SynthKickSpec) -> Vec<(String, f64)> {
     set("vs_wires_db", s.wires_db);
     set("vs_wires_decay", s.wires_decay);
     set("vs_wires_delay", s.wires_delay);
+    let m = &p.middle;
+    set("vm_velocity", m.velocity);
+    let s = &m.controls;
+    set("vm_tune", s.tune);
+    for i in 0..TABLES {
+        set(&format!("vm_mix{}_db", i + 1), s.mix_db[i]);
+        set(&format!("vm_decay{}", i + 1), s.decay[i]);
+    }
+    set("vm_pitch_depth", s.pitch_depth);
+    set("vm_pitch_time", s.pitch_time);
+    set("vm_attack", s.attack);
+    set("vm_click_db", s.click_db);
+    set("vm_noise_db", s.noise_db);
+    set("vm_noise_decay", s.noise_decay);
+    set("vm_tone", s.tone);
+    set("vm_wires_db", s.wires_db);
+    set("vm_wires_decay", s.wires_decay);
+    set("vm_wires_delay", s.wires_delay);
     set("low_cut_hz", p.low_cut_hz);
     v
 }

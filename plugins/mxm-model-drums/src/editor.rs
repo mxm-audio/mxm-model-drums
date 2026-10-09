@@ -4,7 +4,7 @@
 //!
 //! **The panel shows the model's names; the host its general ones** (the owner, 2026-09-30). A knob
 //! reads in the model's own units — semitones, decibels, times the reference — taken from the
-//! model's mapping itself (`ringing_kick::reading`), while the host and typed entry keep the
+//! model's mapping itself (each model's `reading`), while the host and typed entry keep the
 //! parameter's general percentage.
 
 pub mod binding;
@@ -13,9 +13,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use egui::Ui;
-use mxm_model_drums_dsp::engine::{ModelId, ROUTES, RouteTarget};
-use mxm_model_drums_dsp::ringing_kick::{self, CONTROLS, Reading};
+use mxm_model_drums_dsp::engine::{MODELS, ModelId, ROUTES, RouteTarget};
+use mxm_model_drums_dsp::model::{CONTROLS, Reading};
 use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
+use mxm_model_drums_dsp::{damped_kick, ringing_kick, twf_snare};
 use mxm_ui::control::{self, ParamView, Size, Steps, Wave, Wheel};
 use mxm_ui::space::{MIN_TARGET, SPACE_2, SPACE_3, SPACE_5};
 use mxm_ui::theme::Tokens;
@@ -101,86 +102,287 @@ const MODEL_LABEL: &str = "Model";
 /// The kit-wide output row's painted label.
 const KIT_OUTPUTS_LABEL: &str = "All slots";
 
-/// One of the Ringing kick's controls on the panel: its number, its name and what it does, in the
-/// player's words (the brief's Appendix A).
-struct KickControl {
+/// One of a model's controls on the panel: its name and what it does, in the player's words (the
+/// brief's Appendix A).
+struct ModelControl {
     name: &'static str,
     help: &'static str,
 }
 
+/// A model on the panel: its controls by number from 1, and which shaping card shows which, in rows
+/// of at most three knobs (the cards' widths, and so the smallest window, stay the kick's).
+struct Panel {
+    controls: &'static [ModelControl],
+    strike: &'static [&'static [usize]],
+    waveforms: &'static [&'static [usize]],
+    noise: &'static [&'static [usize]],
+    tone: &'static [&'static [usize]],
+    /// What control `k` reads at `c`, in the model's own unit.
+    reading: fn(usize, f32) -> Reading,
+}
+
+/// The panel for a slot's model. A slot whose model this build does not play keeps the kick's,
+/// disabled: a card's identity never depends on the slot.
+fn model_panel(model: ModelId) -> &'static Panel {
+    match model {
+        ModelId::TWF_SNARE => &SNARE_PANEL,
+        ModelId::DAMPED_KICK => &DAMPED_PANEL,
+        _ => &KICK_PANEL,
+    }
+}
+
+const KICK_PANEL: Panel = Panel {
+    controls: &KICK,
+    strike: &[&[1, 4, 14], &[6, 7, 5]],
+    waveforms: &[&[8, 10, 12], &[9, 11, 13]],
+    noise: &[&[15, 16]],
+    tone: &[&[2, 3]],
+    reading: ringing_kick::reading,
+};
+
+const SNARE_PANEL: Panel = Panel {
+    controls: &SNARE,
+    strike: &[&[1, 4], &[6, 7, 5]],
+    waveforms: &[&[8, 10, 12], &[9, 11, 13], &[14, 15]],
+    noise: &[&[16, 17], &[18, 19, 20]],
+    tone: &[&[2, 3]],
+    reading: twf_snare::reading,
+};
+
+const DAMPED_PANEL: Panel = Panel {
+    controls: &DAMPED,
+    strike: &[&[1, 4], &[6, 7, 5]],
+    waveforms: &[&[8, 10, 12], &[9, 11, 13], &[14, 15]],
+    noise: &[&[16, 17]],
+    tone: &[&[2, 3]],
+    reading: damped_kick::reading,
+};
+
 /// The Ringing kick's sixteen controls, by number from 1.
-const KICK: [KickControl; 16] = [
-    KickControl {
+const KICK: [ModelControl; 16] = [
+    ModelControl {
         name: "Tune",
         help: "Tunes the whole drum, every ring with it, as a head's tension does.",
     },
-    KickControl {
+    ModelControl {
         name: "Decay",
         help: "Shortens or lengthens the whole ring.",
     },
-    KickControl {
+    ModelControl {
         name: "Tone",
         help: "Darkens or brightens the drum.",
     },
-    KickControl {
+    ModelControl {
         name: "Attack",
         help: "How hard the beater lands: a faster rise and a louder contact.",
     },
-    KickControl {
+    ModelControl {
         name: "Velocity",
         help: "How far a soft hit moves from a hard one: lower, darker, less beater. At the bottom only the level follows velocity.",
     },
-    KickControl {
+    ModelControl {
         name: "Pitch drop",
         help: "How far the pitch falls when the drum is struck.",
     },
-    KickControl {
+    ModelControl {
         name: "Pitch decay",
         help: "How quickly the falling pitch settles.",
     },
-    KickControl {
+    ModelControl {
         name: "Body",
         help: "The drum's main tone.",
     },
-    KickControl {
+    ModelControl {
         name: "Body decay",
         help: "How long the main tone rings.",
     },
-    KickControl {
+    ModelControl {
         name: "Skin",
         help: "The second skin: the short tones of the strike.",
     },
-    KickControl {
+    ModelControl {
         name: "Skin decay",
         help: "How long the second skin rings.",
     },
-    KickControl {
+    ModelControl {
         name: "Ring",
         help: "The long ring under the drum.",
     },
-    KickControl {
+    ModelControl {
         name: "Ring decay",
         help: "How long the long ring lasts.",
     },
-    KickControl {
+    ModelControl {
         name: "Click",
         help: "The beater's tick.",
     },
-    KickControl {
+    ModelControl {
         name: "Noise",
         help: "The ringing noise over the drum.",
     },
-    KickControl {
+    ModelControl {
         name: "Noise decay",
         help: "How long the ringing noise lasts.",
     },
 ];
 
-/// The shaping cards' knobs, by control number, in rows.
-const STRIKE: &[&[usize]] = &[&[1, 4, 14], &[6, 7, 5]];
-const WAVEFORMS: &[&[usize]] = &[&[8, 10, 12], &[9, 11, 13]];
-const NOISE: &[&[usize]] = &[&[15, 16]];
-const ENVELOPES_TONE: &[&[usize]] = &[&[2, 3]];
+/// The Damped kick's seventeen controls, by number from 1: its four tables by their lives and the
+/// noise.
+const DAMPED: [ModelControl; 17] = [
+    ModelControl {
+        name: "Tune",
+        help: "Tunes the whole drum, every ring with it, as a head's tension does.",
+    },
+    ModelControl {
+        name: "Decay",
+        help: "Shortens or lengthens the whole ring.",
+    },
+    ModelControl {
+        name: "Tone",
+        help: "Darkens or brightens the drum.",
+    },
+    ModelControl {
+        name: "Attack",
+        help: "How hard the beater lands: a faster rise and a louder contact.",
+    },
+    ModelControl {
+        name: "Velocity",
+        help: "How far a soft hit moves from a hard one: rounder and darker, and more damped at a medium hit. At the bottom only the level follows velocity.",
+    },
+    ModelControl {
+        name: "Pitch drop",
+        help: "How far the pitch falls when the drum is struck.",
+    },
+    ModelControl {
+        name: "Pitch decay",
+        help: "How quickly the falling pitch settles.",
+    },
+    ModelControl {
+        name: "Body",
+        help: "The drum's main tone.",
+    },
+    ModelControl {
+        name: "Body decay",
+        help: "How long the main tone rings.",
+    },
+    ModelControl {
+        name: "Overtone",
+        help: "The tone an octave above the body.",
+    },
+    ModelControl {
+        name: "Overtone decay",
+        help: "How long the overtone rings.",
+    },
+    ModelControl {
+        name: "Sub",
+        help: "The beater's low push under the body.",
+    },
+    ModelControl {
+        name: "Sub decay",
+        help: "How long the low push lasts.",
+    },
+    ModelControl {
+        name: "Ring",
+        help: "The shell's ring around the drum.",
+    },
+    ModelControl {
+        name: "Ring decay",
+        help: "How long the shell rings.",
+    },
+    ModelControl {
+        name: "Noise",
+        help: "The beater's slap and the noise over the drum.",
+    },
+    ModelControl {
+        name: "Noise decay",
+        help: "How long that noise lasts.",
+    },
+];
+
+/// The TWF snare's twenty controls, by number from 1: its four tables by their lives, the noise, and
+/// the snares (its wires).
+const SNARE: [ModelControl; 20] = [
+    ModelControl {
+        name: "Tune",
+        help: "Tunes the whole drum, every ring with it, as a head's tension does.",
+    },
+    ModelControl {
+        name: "Decay",
+        help: "Shortens or lengthens the whole ring, the snares' buzz with it.",
+    },
+    ModelControl {
+        name: "Tone",
+        help: "Darkens or brightens the drum.",
+    },
+    ModelControl {
+        name: "Attack",
+        help: "How hard the stick lands: a faster rise and a louder contact.",
+    },
+    ModelControl {
+        name: "Velocity",
+        help: "How far a soft hit moves from a hard one. At the bottom only the level follows velocity.",
+    },
+    ModelControl {
+        name: "Pitch drop",
+        help: "How far the pitch falls when the drum is struck.",
+    },
+    ModelControl {
+        name: "Pitch decay",
+        help: "How quickly the falling pitch settles.",
+    },
+    ModelControl {
+        name: "Crack",
+        help: "The short, high crack of the stick on the head.",
+    },
+    ModelControl {
+        name: "Crack decay",
+        help: "How long the crack rings.",
+    },
+    ModelControl {
+        name: "Head",
+        help: "The head's own tone, swelling just after the strike.",
+    },
+    ModelControl {
+        name: "Head decay",
+        help: "How long the head rings.",
+    },
+    ModelControl {
+        name: "Shell",
+        help: "The shell's tones under the head.",
+    },
+    ModelControl {
+        name: "Shell decay",
+        help: "How long the shell rings.",
+    },
+    ModelControl {
+        name: "Ring",
+        help: "The drum's long ring.",
+    },
+    ModelControl {
+        name: "Ring decay",
+        help: "How long the long ring lasts.",
+    },
+    ModelControl {
+        name: "Noise",
+        help: "The noise of the strike and the drum's body.",
+    },
+    ModelControl {
+        name: "Noise decay",
+        help: "How long that noise lasts.",
+    },
+    ModelControl {
+        name: "Snares",
+        help: "The snares' buzz under the drum; off at the bottom.",
+    },
+    ModelControl {
+        name: "Snare decay",
+        help: "How long the snares buzz.",
+    },
+    ModelControl {
+        name: "Snare return",
+        help: "How late the snares come back after the strike.",
+    },
+];
 
 /// The sources a route can take, without Off, in the parameter's order.
 const SOURCES: [SourceChoice; 7] = [
@@ -442,10 +644,10 @@ pub fn page_items(
 // description is both measured and drawn, leaf by leaf, through the bindings (`paint`).
 // ---------------------------------------------------------------------------------------------
 
-/// One of the selected slot's knobs: a model control by number, or the output stage's.
+/// One of the selected slot's knobs: a model's control by number, or the output stage's.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 enum Axis {
-    Control(usize),
+    Control(ModelId, usize),
     Level,
     Pan,
 }
@@ -454,7 +656,7 @@ impl Axis {
     /// What its route rows carry.
     fn target(self) -> RouteTarget {
         match self {
-            Self::Control(k) => RouteTarget::Control(k as u8),
+            Self::Control(_, k) => RouteTarget::Control(k as u8),
             Self::Level => RouteTarget::Level,
             Self::Pan => RouteTarget::Pan,
         }
@@ -463,7 +665,7 @@ impl Axis {
     /// What the panel calls it: the model's name for a control.
     fn name(self) -> &'static str {
         match self {
-            Self::Control(k) => KICK[k - 1].name,
+            Self::Control(model, k) => model_panel(model).controls[k - 1].name,
             Self::Level => "Level",
             Self::Pan => "Pan",
         }
@@ -474,12 +676,12 @@ impl Axis {
         let p = &params.slots[slot];
         let ids = slot_ids(slot);
         match self {
-            Self::Control(k) => Bound::new(
+            Self::Control(model, k) => Bound::new(
                 ids[at::control(k)],
                 p.controls.all()[k - 1],
-                KICK[k - 1].help,
+                model_panel(model).controls[k - 1].help,
             )
-            .labelled(KICK[k - 1].name)
+            .labelled(model_panel(model).controls[k - 1].name)
             .bipolar(),
             Self::Level => Bound::new(ids[at::LEVEL], &p.level, "Volume of the selected slot."),
             Self::Pan => Bound::new(
@@ -494,8 +696,8 @@ impl Axis {
     /// The widest reading its knob can show.
     fn widest(self, params: &MxmModelDrumsParams, slot: usize) -> String {
         match self {
-            Self::Control(k) => {
-                control::widest_value(|n| control_reading(k, (2.0 * n - 1.0) as f32))
+            Self::Control(model, k) => {
+                control::widest_value(|n| control_reading(model, k, (2.0 * n - 1.0) as f32))
             }
             Self::Level | Self::Pan => {
                 let bound = self.bound(params, slot);
@@ -506,8 +708,8 @@ impl Axis {
 }
 
 /// A control's reading in the model's own unit.
-fn control_reading(k: usize, c: f32) -> String {
-    match ringing_kick::reading(k, c) {
+fn control_reading(model: ModelId, k: usize, c: f32) -> String {
+    match (model_panel(model).reading)(k, c) {
         Reading::Semitones(st) => format!("{} st", mxm_modulation_params::signed(st as f32, 1)),
         Reading::Times(x) => format!("×{x:.2}"),
         Reading::Decibels(db) if db == f64::NEG_INFINITY => "Off".to_owned(),
@@ -595,10 +797,17 @@ fn card(ui: &Ui, index: usize, params: &MxmModelDrumsParams, slot: usize) -> Nod
                 ),
             ])
         }
-        4 => shaping(ui, params, slot, enabled, STRIKE),
-        5 => shaping(ui, params, slot, enabled, WAVEFORMS),
-        6 => shaping(ui, params, slot, enabled, NOISE),
-        7 => shaping(ui, params, slot, enabled, ENVELOPES_TONE),
+        4..=7 => {
+            let model = params.slots[slot].model_id();
+            let p = model_panel(model);
+            let rows = match index {
+                4 => p.strike,
+                5 => p.waveforms,
+                6 => p.noise,
+                _ => p.tone,
+            };
+            shaping(ui, params, slot, enabled, model, rows)
+        }
         // The selected slot's output stage, then the one kit-wide row that routes every slot.
         _ => {
             let p = &params.slots[slot];
@@ -636,11 +845,12 @@ fn shaping(
     params: &MxmModelDrumsParams,
     slot: usize,
     enabled: bool,
+    model: ModelId,
     rows: &[&[usize]],
 ) -> Node<Leaf> {
     let axes: Vec<Vec<Axis>> = rows
         .iter()
-        .map(|row| row.iter().map(|&k| Axis::Control(k)).collect())
+        .map(|row| row.iter().map(|&k| Axis::Control(model, k)).collect())
         .collect();
     let mut body: Vec<Node<Leaf>> = axes
         .iter()
@@ -856,7 +1066,7 @@ fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut
         Leaf::Knob(slot, axis) => {
             let bound = axis.bound(params, slot);
             match axis {
-                Axis::Control(k) => {
+                Axis::Control(model, k) => {
                     let value = params.slots[slot].controls.all()[k - 1].value();
                     bound.knob_with_reading(
                         ui,
@@ -865,7 +1075,7 @@ fn paint(ui: &mut Ui, tokens: &Tokens, leaf: &Leaf, rect: egui::Rect, live: &mut
                         Size::Standard,
                         rect.width(),
                         live.entries,
-                        &control_reading(k, value),
+                        &control_reading(model, k, value),
                     );
                 }
                 Axis::Level | Axis::Pan => bound.knob(
@@ -1408,6 +1618,10 @@ fn route_row(
 fn explanation(model: ModelId) -> &'static str {
     if model == ModelId::RINGING_KICK {
         "An open kick with a long, low ring and a second skin under the beater: the real drum at zero, and far past it."
+    } else if model == ModelId::TWF_SNARE {
+        "A snare with its snares on: a sharp crack, a ringing head and the snares' buzz; the real drum at zero, and far past it."
+    } else if model == ModelId::DAMPED_KICK {
+        "A worn kick with a pillow inside: a short, dry thump, damped more as it is hit harder; the real drum at zero, and far past it."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {
@@ -1495,11 +1709,17 @@ struct SoundPreview {
     high: [f32; PREVIEW_BINS],
 }
 
-/// The Ringing kick at the display's rate, built once: its tables and filter take a moment, and
-/// every display strikes a copy of it.
-fn prototype() -> &'static SynthKick {
-    static KICK: OnceLock<SynthKick> = OnceLock::new();
-    KICK.get_or_init(|| SynthKick::new(ringing_kick::reference(), PREVIEW_SAMPLE_RATE))
+/// The model a display plays: the slot's, or the kick for a model this build does not play.
+fn displayed(model: ModelId) -> usize {
+    model.index().unwrap_or(0)
+}
+
+/// A model at the display's rate, built once: its tables and filter take a moment, and every display
+/// strikes a copy of it.
+fn prototype(model: ModelId) -> &'static SynthKick {
+    static BUILT: [OnceLock<SynthKick>; MODELS.len()] = [const { OnceLock::new() }; MODELS.len()];
+    let m = displayed(model);
+    BUILT[m].get_or_init(|| SynthKick::new((MODELS[m].reference)(), PREVIEW_SAMPLE_RATE))
 }
 
 /// The displays drawn lately, newest last: a knob swept back and forth draws each once.
@@ -1601,7 +1821,7 @@ fn sound_preview(model: ModelId, controls: &[f32; CONTROLS]) -> SoundPreview {
     if let Some(preview) = cache.iter().find(|p| p.signature == signature) {
         return preview.clone();
     }
-    let preview = render_sound_preview(controls, signature);
+    let preview = render_sound_preview(model, controls, signature);
     if cache.len() >= PREVIEW_CACHE {
         cache.remove(0);
     }
@@ -1609,9 +1829,13 @@ fn sound_preview(model: ModelId, controls: &[f32; CONTROLS]) -> SoundPreview {
     preview
 }
 
-fn render_sound_preview(controls: &[f32; CONTROLS], signature: u64) -> SoundPreview {
-    let mut kick = prototype().clone();
-    let (c, reach) = ringing_kick::controls(controls);
+fn render_sound_preview(
+    model: ModelId,
+    controls: &[f32; CONTROLS],
+    signature: u64,
+) -> SoundPreview {
+    let mut kick = prototype(model).clone();
+    let (c, reach) = (MODELS[displayed(model)].controls)(controls);
     kick.strike_with(&c, reach, PREVIEW_VELOCITY);
 
     let total = (PREVIEW_SECONDS * PREVIEW_SAMPLE_RATE) as usize;
