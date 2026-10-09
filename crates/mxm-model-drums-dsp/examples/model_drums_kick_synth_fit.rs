@@ -11,6 +11,7 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--remainder lines|tables] [--course fixed|measured] [--passes 2] [--step 0.05] [--ahead N] --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> judge --drum D --from-fit DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> soft --drum D --from-fit DIR --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> shipped --drum D --out DIR
 //! ```
 //!
@@ -83,7 +84,7 @@ const fn s(name: &'static str, lo: f64, hi: f64, log: bool, rung: u8, start: f64
 
 /// Every setting, in order, by section. Level axes (`*_db`) are decibels against the body; their
 /// bottom is off.
-static SETTINGS: [Setting; 587] = [
+static SETTINGS: [Setting; 591] = [
     // 1: the classic kick — the body, a click, the recording chain, the velocities.
     s("body_hz", 30.0, 120.0, true, 1, 55.0),
     s("drop", 0.0, 8.0, false, 1, 1.0),
@@ -691,6 +692,12 @@ static SETTINGS: [Setting; 587] = [
     s("ctl_decay4", 0.1, 10.0, true, 11, 1.0),
     s("vs_mix4_db", -40.0, 20.0, false, 11, 0.0),
     s("vs_decay4", 0.1, 10.0, true, 11, 1.0),
+    // 12: a table that swells over its attack (`Table::swell`), each table's. A rung of its own, so
+    // no earlier rung's search moves.
+    s("t1_swell", 0.0, 1.0, false, 12, 0.0),
+    s("t2_swell", 0.0, 1.0, false, 12, 0.0),
+    s("t3_swell", 0.0, 1.0, false, 12, 0.0),
+    s("t4_swell", 0.0, 1.0, false, 12, 0.0),
 ];
 
 /// A section: its settings, and the part of the sound it makes — the focus `tune --section` fits it
@@ -1325,6 +1332,7 @@ impl SynthProblem {
                     drop2: v(&format!("t{n}_drop2")),
                     drop2_s: ms(&format!("t{n}_drop2_ms")),
                     attack_s: ms(&format!("t{n}_attack_ms")),
+                    swell: v(&format!("t{n}_swell")),
                     t60_s: v(&format!("t{n}_s")),
                     tail: v(&format!("t{n}_tail")),
                     tail_s: v(&format!("t{n}_tail_s")),
@@ -1774,7 +1782,7 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
             })
             .collect();
         o.push_str(&format!(
-            "            Table {{\n                level: db({}),\n                hz: {},\n                overtones: [\n{}                ],\n                step: 1.0 / {},\n                drop: {},\n                drop_s: ms({}),\n                drop2: {},\n                drop2_s: ms({}),\n                attack_s: ms({}),\n                t60_s: {},\n                tail: {},\n                tail_s: {},\n                lp_from_hz: {},\n                lp_to_hz: {},\n                lp_s: ms({}),\n                q: {},\n                vel_level: 0.0,\n            }},\n",
+            "            Table {{\n                level: db({}),\n                hz: {},\n                overtones: [\n{}                ],\n                step: 1.0 / {},\n                drop: {},\n                drop_s: ms({}),\n                drop2: {},\n                drop2_s: ms({}),\n                attack_s: ms({}),\n                swell: {},\n                t60_s: {},\n                tail: {},\n                tail_s: {},\n                lp_from_hz: {},\n                lp_to_hz: {},\n                lp_s: ms({}),\n                q: {},\n                vel_level: 0.0,\n            }},\n",
             f(&t("db")),
             f(&t("hz")),
             overtones.concat(),
@@ -1784,6 +1792,7 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
             f(&t("drop2")),
             f(&t("drop2_ms")),
             f(&t("attack_ms")),
+            f(&t("swell")),
             f(&t("s")),
             f(&t("tail")),
             f(&t("tail_s")),
@@ -2895,6 +2904,9 @@ fn main() -> Result<(), String> {
             "--course" => {
                 let _ = twf_build::MEASURED_COURSE.set(v == "measured");
             }
+            "--flips" => {
+                let _ = FLIPS_AS_ONE.set(v != "cents");
+            }
             "--ahead" => {
                 let _ = twf_build::AHEAD.set(v.parse().map_err(|_| "--ahead")?);
             }
@@ -2952,6 +2964,8 @@ fn main() -> Result<(), String> {
             }
         }
     }
+    // A flip of one mode reading to another counts as one difference (`kick_fit::FLIPS_AS_ONE`).
+    let _ = FLIPS_AS_ONE.set(true);
     // A rung searches its own and every earlier rung's settings; the later ones stay off.
     let mut frozen: Vec<String> = SETTINGS
         .iter()
@@ -3066,10 +3080,11 @@ fn main() -> Result<(), String> {
     }
     match mode {
         "build" => twf_build::build(&problem, &out, passes, first_step),
+        "soft" => twf_build::soft(&problem, &start, &out, passes, first_step),
         "judge" => {
-            let (loss, counts) = twf_build::judge(&problem, &start);
-            for (layer, n) in counts {
-                println!("  L{layer}: {n} established");
+            let (loss, counts) = twf_build::judge_both(&problem, &start);
+            for (layer, n, once) in counts {
+                println!("  L{layer}: {n} established, {once} with a mode flip counted once");
             }
             println!("  loss {loss:.2}");
             Ok(())

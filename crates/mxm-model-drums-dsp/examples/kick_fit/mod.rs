@@ -202,7 +202,30 @@ pub fn in_focus(band_hz: Option<(f64, f64)>, window_ms: Option<(f64, f64)>) -> b
     overlaps(BANDS.get(), band_hz) && overlaps(WINDOW.get(), window_ms)
 }
 
+/// The two sounds take a reading of one mode from different modes (`flips_as_one`): the rest pitch,
+/// when the listener says its two values are different modes (`detail`), or the strongest mode,
+/// when they lie further apart than the listener's own tolerance for one mode (`PERSISTS`).
+pub fn mode_flip(f: &mxm_listening::compare::Finding) -> bool {
+    match f.id {
+        "pitch.rest" => f.detail.is_some(),
+        "pitch.strongest" => {
+            f.reference > 0.0
+                && (f.candidate / f.reference - 1.0).abs() > mxm_listening::parts::pitch::PERSISTS
+        }
+        _ => false,
+    }
+}
+
+/// A flip of one mode reading to another mode counts as one difference of `MISSING_UNITS`, not as
+/// its size in cents: the synth fit's loss (`--flips cents` turns it off). On Virtuosity's wires-off snare the
+/// take's late 839 and 335 Hz modes stand 0.2 dB apart, and the render's rest pitch read 226 Hz:
+/// 66 thresholds, the strongest mode 219, where a reading is most often 1 to 10 — whichever way the
+/// model tipped a near tie the search chased it, and the softer layers swung by ten from build to
+/// build. Off, the loss is the one the physical fit's searches were made with.
+pub static FLIPS_AS_ONE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 pub fn cost(c: &Comparison, takes: &Report) -> f64 {
+    let flips_as_one = FLIPS_AS_ONE.get().copied().unwrap_or(false);
     // Only the listener's parts a step works on count (`--parts`); every part otherwise.
     let counted = |part: &str| PARTS.get().is_none_or(|p| p.iter().any(|q| q == part));
     // A reading in the room's tail is not missing from a render that is silent there.
@@ -243,7 +266,12 @@ pub fn cost(c: &Comparison, takes: &Report) -> f64 {
             } else {
                 0.0
             };
-            CAP_UNITS * (f.units * beyond / CAP_UNITS).ln_1p() * f.salience
+            let units = if flips_as_one && mode_flip(f) {
+                f.units.min(MISSING_UNITS)
+            } else {
+                f.units
+            };
+            CAP_UNITS * (units * beyond / CAP_UNITS).ln_1p() * f.salience
         })
         .sum::<f64>()
         + missing * MISSING_UNITS * 0.5

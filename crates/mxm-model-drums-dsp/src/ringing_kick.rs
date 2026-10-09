@@ -6,7 +6,9 @@
 //! Virtuosity's hard kick (`plans/plan-mxm-model-drums-synth-kick.md` revisions 8–10): three waveforms
 //! of set overtones under three shared envelopes, with no partial followed on its own, so nothing in
 //! it is Roland US 11,127,387's per-partial envelopes. The owner made it the kick's reference and
-//! Init (2026-09-30, "almost perfect"; `plans/plan-mxm-model-drums-plugin-v1.md` revision 2). The fit
+//! Init (2026-09-30, "almost perfect"; `plans/plan-mxm-model-drums-plugin-v1.md` revision 2), and
+//! chose its softest strike made again with the tune read from the recordings (2026-10-09, "No change
+//! in pitch with velocity"; `plans/plan-synth-snare.md` revision 12). The fit
 //! tool's `export` writes the function's body from the local patch, rounded to six figures, and its
 //! `reference` mode checks it against that patch
 //! (`examples/model_drums_kick_synth_fit.rs`); nothing else from a recording ships.
@@ -281,6 +283,7 @@ pub fn reference() -> SynthKickSpec {
                 drop2: 0.0,
                 drop2_s: ms(4.0),
                 attack_s: ms(5.0),
+                swell: 0.0,
                 t60_s: 0.654397,
                 tail: 0.225,
                 tail_s: 0.8719,
@@ -309,6 +312,7 @@ pub fn reference() -> SynthKickSpec {
                 drop2: 0.0,
                 drop2_s: ms(4.0),
                 attack_s: ms(0.366456),
+                swell: 0.0,
                 t60_s: 0.0236435,
                 tail: 0.3125,
                 tail_s: 0.266374,
@@ -337,6 +341,7 @@ pub fn reference() -> SynthKickSpec {
                 drop2: 0.0,
                 drop2_s: ms(4.0),
                 attack_s: ms(3.74568),
+                swell: 0.0,
                 t60_s: 1.34928,
                 tail: 0.4,
                 tail_s: 3.86658,
@@ -349,16 +354,16 @@ pub fn reference() -> SynthKickSpec {
             Table::default(),
         ],
         velocity: Controls {
-            tune: -2.4,
-            mix_db: [1.5, -3.0, 1.5, 0.0],
-            decay: [1.25893, 0.891251, 1.58489, 1.0],
-            pitch_depth: 1.3,
-            pitch_time: 1.25893,
-            attack: 0.588704,
-            click_db: -12.0,
+            tune: 0.0486137,
+            mix_db: [4.5, -3.0, 1.5, 0.0],
+            decay: [1.18851, 1.12202, 2.51188, 1.0],
+            pitch_depth: 0.9,
+            pitch_time: 1.99527,
+            attack: 0.76727,
+            click_db: -15.0,
             noise_db: -4.5,
-            noise_decay: 0.707946,
-            tone: 0.935917,
+            noise_decay: 0.891251,
+            tone: 0.550978,
             ..Controls::default()
         },
         low_cut_hz: 0.0,

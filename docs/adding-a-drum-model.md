@@ -92,11 +92,14 @@ Tune the hard layer first; it is the preset. Then the softer layers are **the sa
 different controls**: `SynthKickSpec::velocity` holds the editor's `Controls` at the softest strike
 — lower, darker, less beater, a longer ring — and a strike at velocity `v` plays the preset under
 `Controls::default().toward(&velocity, 1 − v)`. Fit those controls (the fit's `vs_*` settings,
-rung 9) against the soft and middle layers. The kick: soft 79 → 52 and middle 65 → 53 differences,
-the hard layer unchanged, because a hard strike is the preset exactly. Search them by the listener:
-read from the recordings instead — each control from its own measurement, or all of them fitted to
-the layers' band levels — they left the softer layers further from their takes on every drum tried
-(`plans/plan-synth-snare.md`, revision 7). The takes say what the drum does (the soft kick at the
+rung 9) against the soft and middle layers. The kick: soft 79 → 69 and middle 65 → 54 differences,
+the hard layer unchanged, because a hard strike is the preset exactly. Read the tune from the
+layers' rest pitches: searched, it went where it made up for something else, the soft kick two
+semitones low where the recording rests at the hard kick's pitch (the owner, 2026-10-09: "the
+softer the bass drum the lower the pitch. That does not follow the recording"). Search the others
+by the listener: read from the recordings instead — each control from its own measurement, or all
+of them fitted to the layers' band levels — they left the softer layers further from their takes on
+every drum tried (`plans/plan-synth-snare.md`, revision 7). The takes say what the drum does (the soft kick at the
 hard one's pitch, gliding less); the search finds what brings the model, with the hard layer's
 compromises, closest. A reading still makes a start: the wired snare's wires read from its layers let
 the search move where from neutral every first step failed (revision 8).

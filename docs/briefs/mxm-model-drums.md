@@ -231,7 +231,7 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 
 | ID | Label | Family | Live / rendered | Controls used | Pitch law | Shared objects | Evidence | Listening | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Ringing kick | Kick | Live | 1–16 | W | None (one per slot) | Tuned by listening against one open kick's recordings (Virtuosity's hard layer 36 established differences, its takes against each other 3–12; soft and middle through the velocity morph, 52 and 53) | Owner: "almost perfect" (2026-09-30) | **Available at D1** |
+| 1 | Ringing kick | Kick | Live | 1–16 | W | None (one per slot) | Tuned by listening against one open kick's recordings (Virtuosity's hard layer 36 established differences, its takes against each other 3–12; soft and middle through the velocity morph, 69 and 54, at the recording's pitch) | Owner: "almost perfect" (2026-09-30); its soft hits at the recording's pitch chosen by ear (2026-10-09) | **Available at D1** |
 | 2 | Membrane kick | Kick | Live | to be mapped | M | Its heads and shell | The physical kick of `drum.rs` (`reference::kick_22`) | Owner: "sounds good" (2026-09-29) | Reserved; available when its controls are mapped |
 | 3 | Membrane snare | Snare | Live | to be mapped | M | Its heads, shell and wires | The finished Frankensnare-derived snare (plan-mxm-model-drums revision 21) | Owner: "good enough" (2026-09-27) | Reserved; available when its controls are mapped |
 

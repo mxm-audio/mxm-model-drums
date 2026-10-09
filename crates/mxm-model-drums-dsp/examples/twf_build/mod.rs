@@ -185,6 +185,7 @@ pub(super) fn named_of(p: &SynthKickSpec) -> Vec<(String, f64)> {
         set(&t_("drop2"), t.drop2);
         set(&t_("drop2_ms"), 1000.0 * t.drop2_s);
         set(&t_("attack_ms"), 1000.0 * t.attack_s);
+        set(&t_("swell"), t.swell);
         set(&t_("s"), t.t60_s);
         set(&t_("tail"), t.tail);
         set(&t_("tail_s"), t.tail_s);
@@ -260,6 +261,48 @@ fn established(c: &Comparison) -> usize {
         })
         .filter(|f| !(bleed(f) && f.candidate <= f.reference))
         .count()
+}
+
+/// `established`, a flip of one mode reading to another (`mode_flip`) and the readings taken at a
+/// flipped rest pitch counted once: how many differences remain when a near tie between two modes
+/// counts as the one difference it is.
+fn established_once(c: &Comparison) -> usize {
+    let counted = |part: &str| PARTS.get().is_none_or(|p| p.iter().any(|q| q == part));
+    let mut flipped = false;
+    c.audible()
+        .filter(|f| {
+            counted(f.part) && !in_room(f.id, f.window_ms) && in_focus(f.band_hz, f.window_ms)
+        })
+        .filter(|f| !(bleed(f) && f.candidate <= f.reference))
+        .filter(|f| {
+            let at_rest =
+                mxm_listening::compare::AT_REST_PITCH.contains(&f.id) && f.detail.is_some();
+            if !(mode_flip(f) || at_rest) {
+                return true;
+            }
+            !std::mem::replace(&mut flipped, true)
+        })
+        .count()
+}
+
+/// The loss, and each layer's established differences: as the listener counts them, and with a
+/// mode flip counted once (`established_once`).
+pub(super) fn judge_both<V: Voice>(voice: &V, x: &[f64]) -> (f64, Vec<(u32, usize, usize)>) {
+    let signs = signs_for(voice, x);
+    let (loss, comparisons) = evaluate(voice, x, &signs, true);
+    let counts = voice
+        .targets()
+        .iter()
+        .zip(&comparisons)
+        .map(|(t, c)| {
+            (
+                t.layer,
+                c.as_ref().map_or(usize::MAX, established),
+                c.as_ref().map_or(usize::MAX, established_once),
+            )
+        })
+        .collect();
+    (loss, counts)
 }
 
 /// A voice judged on a run of its layers: the same settings and renders, fewer targets.
@@ -546,6 +589,43 @@ fn group_of(members: &[LineLaw]) -> Group {
         c1,
         tau,
     }
+}
+
+/// A table's swell (`Table::swell`) and its attack, from its lead line in the listener's first mode
+/// window after the strike (10–60 ms): a line falling there slower than its law holds, as a snare's
+/// resonant head does while the batter drives it through the shell's air (Virtuosity's wires-off
+/// snare: 336 Hz falling 60 dB in 1.23 s over 10–60 ms, in 0.54 s after it, in 0.58 s by its law).
+/// The table then rises from the swell to the window's end, so it falls over the window by what the
+/// line did; at least 0.3. `None` for a line falling as fast as its law or faster. Read narrow-band
+/// instead, a line's onset smears over tens of milliseconds (a 12 Hz band: a render falling from its
+/// strike read 2 dB up over 40 ms).
+fn table_swell(
+    windows: &[mxm_listening::parts::pitch::WindowModes],
+    lead: &LineLaw,
+) -> Option<(f64, f64)> {
+    use mxm_listening::parts::pitch::PERSISTS;
+    let w = windows
+        .iter()
+        .find(|w| w.window_ms.0 >= 10.0 - 1e-9 && !w.modes.is_empty())?;
+    let (from, to) = (w.window_ms.0 / 1000.0, w.window_ms.1 / 1000.0);
+    let (m, _) = w
+        .modes
+        .iter()
+        .filter(|(m, _)| (m.hz / lead.hz - 1.0).abs() <= PERSISTS)
+        .min_by(|a, b| {
+            (a.0.hz - lead.hz)
+                .abs()
+                .total_cmp(&(b.0.hz - lead.hz).abs())
+        })?;
+    let t60 = m.t60();
+    if t60 <= lead.t60 || !t60.is_finite() {
+        return None;
+    }
+    // dB the law falls over the window more than the line does; the rise makes it up.
+    let owed = 60.0 * (to - from) * (1.0 / lead.t60 - 1.0 / t60);
+    let at_from = 10f64.powf(-owed / 20.0);
+    let f = from / to;
+    Some((((at_from - f) / (1.0 - f)).clamp(0.3, 1.0), to))
 }
 
 /// Table `n` (1-based) from a group: `scale` turns the take's units into the patch's.
@@ -883,6 +963,10 @@ fn live_settings(x: &[f64]) -> Vec<(usize, String)> {
         if !on(&format!("t{n}_db")) {
             continue;
         }
+        let swell = index(&format!("t{n}_swell"));
+        if SETTINGS[swell].axis.at(x[swell]) > 0.0 {
+            names.push(format!("t{n}_swell"));
+        }
         for k in [
             "db",
             "attack_ms",
@@ -1084,9 +1168,9 @@ fn steps_ahead<V: Voice>(
 const SOFTEST_PASSES: usize = 6;
 
 /// The softest strike's controls (`SynthKickSpec::velocity`), fitted on the softer layers; a table's
-/// own (`vs_mix<n>_db`, `vs_decay<n>`) only while it plays (`softest_of`).
-const SOFTEST: [&str; 16] = [
-    "vs_tune",
+/// own (`vs_mix<n>_db`, `vs_decay<n>`) only while it plays (`softest_of`). Not the tune: it is read
+/// (`read_softest_tune`).
+const SOFTEST: [&str; 15] = [
     "vs_mix1_db",
     "vs_decay1",
     "vs_mix2_db",
@@ -1230,6 +1314,131 @@ fn read_softest_wires(problem: &SynthProblem, x: &mut [f64]) {
     }
 }
 
+/// The softest strike's tune read from the layers' rest pitches (the listener's `pitch.rest`, the
+/// median of each layer's takes), each against the hardest's, fitted through zero against the layers'
+/// shares; a layer whose rest pitch is another mode (further than `PERSISTS` from the hardest's, a
+/// snare's near tie) is left out. Searched instead, the tune went where it made up for something
+/// else: the built kicks' and the hand-tuned Ringing kick's softest strike 2.1–2.4 semitones down,
+/// where Virtuosity's soft kick rests 0.05 semitones from its hard one (the owner, 2026-10-09: "the
+/// softer the bass drum the lower the pitch. That does not follow the recording").
+fn read_softest_tune(problem: &SynthProblem, x: &mut [f64]) {
+    use mxm_listening::parts::pitch::PERSISTS;
+    let targets = &problem.targets;
+    let Some(hard_at) = targets.iter().position(|t| t.slot == 2) else {
+        return;
+    };
+    let rest = |t: &Target| {
+        let mut v: Vec<f64> = t
+            .takes
+            .iter()
+            .filter_map(|r| r.find("pitch.rest", None)?.value)
+            .collect();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied()
+    };
+    let Some(hard) = rest(&targets[hard_at]) else {
+        return;
+    };
+    let v = problem.velocities(x);
+    let (mut num, mut den) = (0.0, 0.0);
+    for t in &targets[..hard_at] {
+        let Some(r) = rest(t) else { continue };
+        let share = 1.0 - v[t.slot];
+        if (r / hard - 1.0).abs() > PERSISTS {
+            println!(
+                "  layer {}: its rest pitch {r:.1} Hz is another mode than the hardest's {hard:.1} Hz, left out",
+                t.layer
+            );
+            continue;
+        }
+        let semitones = 12.0 * (r / hard).log2();
+        println!(
+            "  layer {}: rests {semitones:+.2} semitones from the hardest (a share {share:.2})",
+            t.layer
+        );
+        num += share * semitones;
+        den += share * share;
+    }
+    let tune = if den > 0.0 { num / den } else { 0.0 };
+    put(x, "vs_tune", tune);
+    println!("  vs_tune          {tune:.3}");
+}
+
+/// The softer layers as the softest strike's controls, the hardest held: the tune read
+/// (`read_softest_tune`), a wired drum's wires read as a start (`read_softest_wires`), then the step
+/// method over the rest (`softest_of`).
+fn soften_layers(problem: &SynthProblem, x: &mut Vec<f64>, first_step: f64, passes: usize) {
+    let drum = &problem.drum;
+    let targets = &problem.targets;
+    let Some(hard_at) = targets.iter().position(|t| t.slot == 2) else {
+        return;
+    };
+    let softer = Layers {
+        voice: problem,
+        targets: &targets[..hard_at],
+    };
+    println!("{drum}: the softest strike's tune read from the layers' rest pitches");
+    read_softest_tune(problem, x);
+    let wires = SETTINGS[index("wires_db")].axis.at(x[index("wires_db")]) > -150.0;
+    if wires {
+        println!("{drum}: the wires' softest controls read from the softer layers");
+        let (_, before) = judge(&softer, x);
+        read_softest_wires(problem, x);
+        let (_, after) = judge(&softer, x);
+        println!(
+            "== the wires' softest controls read: {} established, from {}",
+            counts_line(&after),
+            counts_line(&before)
+        );
+    }
+    println!("{drum}: the softest strike's controls on the softer layers");
+    let soft = softest_of(x);
+    let signs = signs_for(&softer, x);
+    (*x, _) = steps_ahead(
+        &softer,
+        x,
+        &signs,
+        &soft,
+        first_step,
+        passes.max(SOFTEST_PASSES),
+    );
+}
+
+/// `soft`: a patch's softest strike's controls made again on its softer layers (`soften_layers`), the
+/// hardest layer as it is; writes the patch under `out` and prints each layer's established
+/// differences.
+pub(super) fn soft(
+    problem: &SynthProblem,
+    x: &[f64],
+    out: &Path,
+    passes: usize,
+    first_step: f64,
+) -> Result<(), String> {
+    let mut x = x.to_vec();
+    soften_layers(problem, &mut x, first_step, passes);
+    let (loss, counts) = judge_both(problem, &x);
+    println!(
+        "== {} softened: {} established ({} with a mode flip counted once), loss {loss:.2}",
+        problem.drum,
+        counts
+            .iter()
+            .map(|(l, n, _)| format!("L{l} {n}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        counts
+            .iter()
+            .map(|(l, _, o)| format!("L{l} {o}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    write_named(
+        &out.join(&problem.drum),
+        &format!("softened, loss {loss}"),
+        &x,
+    )?;
+    Ok(())
+}
+
 /// The whole route on `problem`'s layers (soft, middle, hard), writing each stage's patch under
 /// `out`: `tables-N/` for each table count read, `steps/` after the hardest layer's fine-tuning,
 /// and the result in `out/<drum>/`, with a render of each layer.
@@ -1270,6 +1479,8 @@ pub(super) fn build(
         }
     };
     clock("the lines read");
+    // The listener's modes window by window, for each table's swell (`table_swell`).
+    let windows = mxm_listening::parts::pitch::analyse(&c);
     let strongest = laws.iter().map(|l| l.amp).fold(0.0, f64::max);
     for l in &laws {
         println!(
@@ -1321,6 +1532,15 @@ pub(super) fn build(
         let mut x = base.clone();
         for (n, (g, has_lead)) in groups.iter().enumerate() {
             put_table(&mut x, n + 1, g, has_lead.then_some(glide).flatten(), scale);
+            if let Some((swell, attack)) = table_swell(&windows, &g.lines[0]) {
+                put(&mut x, &format!("t{}_swell", n + 1), swell);
+                put(&mut x, &format!("t{}_attack_ms", n + 1), 1000.0 * attack);
+                println!(
+                    "  {count} tables: table {} swells from {swell:.2} over {:.0} ms",
+                    n + 1,
+                    1000.0 * attack
+                );
+            }
             println!(
                 "  {count} tables: table {} holds {} Hz; T60 {:.3} s, {:.3} of it {:.2} s, low-pass {:.0} -> {:.0} Hz over {:.0} ms",
                 n + 1,
@@ -1426,29 +1646,7 @@ pub(super) fn build(
 
     // The softer layers as the softest strike's controls, the hardest held.
     if !softer.targets.is_empty() {
-        let wires = SETTINGS[index("wires_db")].axis.at(x[index("wires_db")]) > -150.0;
-        let soft = softest_of(&x);
-        if wires {
-            println!("{drum}: the wires' softest controls read from the softer layers");
-            let (_, before) = judge(&softer, &x);
-            read_softest_wires(problem, &mut x);
-            let (_, after) = judge(&softer, &x);
-            println!(
-                "== the wires' softest controls read: {} established, from {}",
-                counts_line(&after),
-                counts_line(&before)
-            );
-        }
-        println!("{drum}: the softest strike's controls on the softer layers");
-        let signs = signs_for(&softer, &x);
-        (x, _) = steps_ahead(
-            &softer,
-            &x,
-            &signs,
-            &soft,
-            first_step,
-            passes.max(SOFTEST_PASSES),
-        );
+        soften_layers(problem, &mut x, first_step, passes);
         clock("the softer layers stepped");
     }
     let (loss, counts) = judge(problem, &x);

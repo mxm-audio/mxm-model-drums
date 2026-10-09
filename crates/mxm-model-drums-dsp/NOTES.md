@@ -351,7 +351,9 @@ each.
 
 - **The Ringing kick's reference is tuned, and approved to ship.** It is the tables' patch tuned by
   listening against Virtuosity's hard kick, which the owner made the kick's reference and Init
-  (2026-09-30; `plans/plan-mxm-model-drums-plugin-v1.md` revision 2). No partial is followed, so
+  (2026-09-30; `plans/plan-mxm-model-drums-plugin-v1.md` revision 2); its softest strike was made
+  again with the tune read from the recordings, the owner's choice by ear (2026-10-09: "No change in
+  pitch with velocity"; `plans/plan-synth-snare.md` revision 12). No partial is followed, so
   nothing in it is Roland US 11,127,387's per-partial envelopes; its three tables are what the kick
   needed, not a limit (the owner, 2026-10-09: "There are no rules for how to get it to work. Just
   that we should not break the patents. Everything that works is fair game. more waveforms, mor

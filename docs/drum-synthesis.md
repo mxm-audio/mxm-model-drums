@@ -77,9 +77,10 @@ together:
   (`drum-model-fitting.md` §6: an exponential sweep did not fit);
 - **two stages**: a slow drop, and a fast chirp at the instant of highest tension — Virtuosity's hard
   kick sounds its first cycle near 130 Hz for 7.5 ms before settling to 88 Hz;
-- its level **rises linearly over an attack** — nothing starts at its peak (§6) — and falls in **two
-  stages**, `(1 − a)·10^(−3t/T₆₀) + a·10^(−3t/T_tail)`: a drum dies fast after the strike and then
-  hangs on;
+- its level **rises linearly over an attack** — nothing starts at its peak (§6) — from silence, or
+  from a **swell**, a share of where it rises to: a snare's resonant head, driven through the shell's
+  air, holds its lines for the first 50 ms; and it falls in **two stages**,
+  `(1 − a)·10^(−3t/T₆₀) + a·10^(−3t/T_tail)`: a drum dies fast after the strike and then hangs on;
 - it passes a **low-pass whose corner moves** from `c₀` to `c₁` as
   `c(t) = c₁·(c₀/c₁)^(e^(−t/τ))`, with its own resonance: a drum's higher overtones die first. The
   filter is a trapezoidal state-variable filter (mxm-kit's
@@ -168,8 +169,12 @@ from an eighth to eight times, levels from off to +12 dB, two octaves of tune.
 A softer stroke is not only quieter: it is lower, darker, with less beater and a different ring. The
 patch holds the **controls at the softest strike**, and a strike at velocity `v` plays the patch under
 controls a share `1 − v` of the way toward them (levels and semitones in a line, times
-geometrically), its level following `v`. The hardest strike is the patch exactly. Fitted to the
-kick's soft and middle layers with the hard one held: 79 → 52 and 65 → 53 established differences.
+geometrically), its level following `v`. The hardest strike is the patch exactly. On the kick,
+the softest strike's tune read from the layers' rest pitches and the other controls fitted to the
+soft and middle layers with the hard one held: 79 → 69 and 65 → 54 established differences. Fitted
+too, the tune took the soft kick two semitones down for a lower count (52, 53), which the owner
+heard as not following the recording; they chose the kick at the recording's pitch (2026-10-09:
+"No change in pitch with velocity").
 The plugin's Velocity control scales how far the morph reaches, from level alone to four times.
 
 ## 7. What it costs
@@ -182,8 +187,8 @@ every layer); sixteen kicks struck together 18 %. A snare's wires add 0.08 % to 
 ## 8. How close it came
 
 Virtuosity's hard kick, the listener counting established differences against the layer's takes: 36,
-where the takes differ from each other by 3–12; the soft and middle layers through the morph, 52
-and 53. The owner, on the
+where the takes differ from each other by 3–12; the soft and middle layers through the morph, 69
+and 54, at the recording's pitch. The owner, on the
 tables: "It is almost perfect". Open still: the first swing of the strike a little large and its
 cycles about 3 ms late, and the late decay a little long, which the Decay control covers.
 
