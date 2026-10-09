@@ -56,7 +56,9 @@ One line each; what every module and example holds, and the costs measured, is i
   say what it changes. It never holds a `main.rs`, which would make it an example of its own.
 - `examples/twf_build/mod.rs`: the synth fit's `build`, a TWF patch from a drum's layers with no
   hand step (`plans/plan-synth-snare.md` §3), included by it with `#[path]`; no `main.rs` either.
-  `analyse` shares its line reading and filter fit and must read the same patch as before.
+  `analyse` shares its line reading and filter fit and must read the same patch as before. Its step
+  method tries the next settings ahead on the machine's cores (`steps_ahead`) and must keep
+  `step_search`'s result exactly: a build at `--ahead 1` and at the default writes the same patch.
 
 # Local Contracts
 

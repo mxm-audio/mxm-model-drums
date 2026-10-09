@@ -77,7 +77,9 @@ The owner's method (§7 of the fitting guide): **measure first, then one step to
 setting, keep the closer side or halve the step, setting after setting, passes until one brings
 nothing. The fit's `steps` mode runs it against the takes; `render --try name=value,…` is the fast
 loop for a person's hand. The settings come in rungs, so a search holds what it should not move. The
-kick's hard layer went from 70 to 38 established differences by steps alone.
+kick's hard layer went from 70 to 38 established differences by steps alone. A try moves its setting
+about one time in three, so `build` tries the next settings ahead on the machine's cores and throws
+away the tries after one that moves: the same result, sooner.
 
 When the attack is wrong, **look at the strike up close**: the first 30 ms of the render over a take,
 as a picture. A first swing too big or a cycle late shows there before any number names it.
@@ -89,7 +91,12 @@ different controls**: `SynthKickSpec::velocity` holds the editor's `Controls` at
 — lower, darker, less beater, a longer ring — and a strike at velocity `v` plays the preset under
 `Controls::default().toward(&velocity, 1 − v)`. Fit those controls (the fit's `vs_*` settings,
 rung 9) against the soft and middle layers. The kick: soft 79 → 52 and middle 65 → 53 differences,
-the hard layer unchanged, because a hard strike is the preset exactly.
+the hard layer unchanged, because a hard strike is the preset exactly. Search them by the listener:
+read from the recordings instead — each control from its own measurement, or all of them fitted to
+the layers' band levels — they left the softer layers further from their takes on every drum tried
+(`plans/plan-synth-snare.md`, revision 7). The takes say what the drum does (the soft kick at the
+hard one's pitch, gliding less); the search finds what brings the model, with the hard layer's
+compromises, closest.
 
 ## 6. Name the controls a player turns
 

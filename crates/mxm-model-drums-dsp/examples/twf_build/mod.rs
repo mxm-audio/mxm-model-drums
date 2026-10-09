@@ -15,7 +15,9 @@
 //! 4. **The animated filter** fitted to what the lines leave (`fit_bank`, from the remainder's own
 //!    peaks, its course fixed or measured, the law's times held while the contact comes in).
 //! 5. **Fine-tune** by the step method on the hardest layer, every setting the patch uses
-//!    (`live_settings`), then the softest strike's controls on the soft and middle layers.
+//!    (`live_settings`), then the softest strike's controls on the soft and middle layers; the
+//!    settings after the current one tried ahead on the machine's cores (`steps_ahead`), with
+//!    the step method's result exactly.
 //!
 //! What it reads from a recording is a start for the fine-tuning, never a curve that ships
 //! (`docs/adding-a-drum-model.md` §1). Its patches stay local.
@@ -951,6 +953,131 @@ fn coarse_settings(x: &[f64]) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// Settings the step method tries ahead (`--ahead N`, `steps_ahead`): by default four, two sides each
+/// (fewer on a machine of fewer than 32 threads); 1 tries one at a time. The result is the same at
+/// every count.
+pub(super) static AHEAD: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// The step method (`step_search`) with the settings after the current one tried ahead: `ahead`
+/// settings' sides rendered at once, each as if none before it in the run moves. Read in order, the
+/// first that moves is taken and the renders after it, made for a patch that is no longer the one,
+/// are thrown away; so every setting is judged on the patch `step_search` would judge it on, and the
+/// result is `step_search`'s exactly (the kick's build at one, four and eight ahead wrote the same
+/// patch). A try moves its setting about one time in three (26–36 % over four builds), so four ahead
+/// advance about two and a half settings a round where `step_search` advances one. Four, not more:
+/// renders at once run slower each, and most of eight's are thrown away (the kick's build alone on a
+/// machine of 32 threads: 1004 s one at a time, 546 s four ahead, 617 s eight). Most likely the
+/// cores: that machine, an i9-13900K, has 8 performance cores of two threads and 16 efficiency
+/// cores, and four ahead render eight at once, eight ahead sixteen, which land on second threads
+/// and efficiency cores.
+fn steps_ahead<V: Voice>(
+    problem: &V,
+    start: &[f64],
+    signs: &[f64],
+    params: &[(usize, String)],
+    first_step: f64,
+    passes: usize,
+) -> (Vec<f64>, f64) {
+    let ahead = AHEAD.get().copied().unwrap_or_else(|| {
+        std::thread::available_parallelism().map_or(1, |n| (n.get() / 8).clamp(1, 4))
+    });
+    if ahead <= 1 || MAP_VELOCITY.get().copied().unwrap_or(false) {
+        return step_search(problem, start, signs, params, first_step, passes);
+    }
+    const FINEST: f64 = 0.01;
+    let judged = |c: &[f64]| evaluate(problem, c, signs, false).0;
+    let mut x = start.to_vec();
+    let mut best = judged(&x);
+    let mut steps = vec![first_step; params.len()];
+    let (mut renders, mut thrown) = (1usize, 0usize);
+    println!(
+        "  steps: start {best:.2}, first step {first_step} of each range, {ahead} tried ahead"
+    );
+    for pass in 0..passes.max(1) {
+        let before = best;
+        let mut p = 0;
+        while p < params.len() {
+            let run: Vec<usize> = (p..(p + ahead).min(params.len())).collect();
+            // Each setting's sides, on the patch as it stands.
+            let sides: Vec<Vec<f64>> = run
+                .iter()
+                .map(|&q| {
+                    let was = x[params[q].0];
+                    [was - steps[q], was + steps[q]]
+                        .iter()
+                        .map(|u| u.clamp(0.0, 1.0))
+                        .filter(|u| (u - was).abs() > 1e-12)
+                        .collect()
+                })
+                .collect();
+            let losses: Vec<Vec<f64>> = std::thread::scope(|s| {
+                let handles: Vec<Vec<_>> = run
+                    .iter()
+                    .zip(&sides)
+                    .map(|(&q, us)| {
+                        us.iter()
+                            .map(|&u| {
+                                let mut c = x.clone();
+                                c[params[q].0] = u;
+                                s.spawn(move || judged(&c))
+                            })
+                            .collect()
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|hs| {
+                        hs.into_iter()
+                            .map(|h| h.join().expect("a worker"))
+                            .collect()
+                    })
+                    .collect()
+            });
+            for (k, &q) in run.iter().enumerate() {
+                let (i, name) = (params[q].0, &params[q].1);
+                let (was, step) = (x[i], steps[q]);
+                renders += losses[k].len();
+                let moved = match losses[k]
+                    .iter()
+                    .copied()
+                    .enumerate()
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                {
+                    Some((j, loss)) if loss < best => {
+                        best = loss;
+                        x[i] = sides[k][j];
+                        true
+                    }
+                    _ => {
+                        steps[q] = step / 2.0;
+                        false
+                    }
+                };
+                println!(
+                    "  pass {pass}: {name:16} {:.4} -> {:.4} (step {step:.3}), loss {best:.2}",
+                    problem.axis_of(i).at(was),
+                    problem.axis_of(i).at(x[i])
+                );
+                p = q + 1;
+                if moved {
+                    thrown += losses[k + 1..].iter().map(Vec::len).sum::<usize>();
+                    break;
+                }
+            }
+        }
+        println!(
+            "  pass {pass}: loss {best:.2}, {renders} settings judged so far ({thrown} more tried ahead and thrown away)"
+        );
+        // `step_search`'s end.
+        if (before - best < 0.25 && steps.iter().all(|&s| s < first_step))
+            || steps.iter().all(|&s| s < FINEST)
+        {
+            break;
+        }
+    }
+    (x, best)
+}
+
 /// Passes at least for the softest strike's controls: fourteen settings (seventeen with wires),
 /// cheap, and still gaining after two (the kick's soft layer 71 established after two, 61 after six;
 /// the snare's 41 and 37).
@@ -1005,6 +1132,8 @@ pub(super) fn build(
     let c = mxm_listening::parts::Context::new(&sound.samples, sound.rate)
         .ok_or("the take cannot be read")?;
     let rate = c.rate;
+    let begun = std::time::Instant::now();
+    let clock = |stage: &str| println!("[{:.0} s] {stage}", begun.elapsed().as_secs_f64());
     println!("{drum}: reading layer {}'s first take", take.layer);
     let Lines { laws, glide } = match LINES.get() {
         Some(path) => read_lines_file(path)?,
@@ -1014,6 +1143,7 @@ pub(super) fn build(
             lines
         }
     };
+    clock("the lines read");
     let strongest = laws.iter().map(|l| l.amp).fold(0.0, f64::max);
     for l in &laws {
         println!(
@@ -1132,7 +1262,7 @@ pub(super) fn build(
             } else {
                 let coarse = coarse_settings(&x);
                 let signs = signs_for(&hard, &x);
-                let (tuned, _) = step_search(&hard, &x, &signs, &coarse, first_step, 1);
+                let (tuned, _) = steps_ahead(&hard, &x, &signs, &coarse, first_step, 1);
                 let (loss, counts) = judge(&hard, &tuned);
                 println!(
                     "== {count} tables, the filter's course {start}, after a short pass ({} settings): {} established, loss {loss:.2}",
@@ -1150,6 +1280,7 @@ pub(super) fn build(
         }
     }
     let (_, _, mut x) = best.ok_or("no table count could be built")?;
+    clock("the tables chosen");
 
     if passes == 0 {
         // The tables and the filter as read, no fine-tuning: the build's own steps, judged alone.
@@ -1163,8 +1294,9 @@ pub(super) fn build(
         live.len()
     );
     let signs = signs_for(&hard, &x);
-    (x, _) = step_search(&hard, &x, &signs, &live, first_step, passes);
+    (x, _) = steps_ahead(&hard, &x, &signs, &live, first_step, passes);
     write_named(&out.join("steps").join(drum), "build, stepped", &x)?;
+    clock("the hardest layer stepped");
 
     // The softer layers as the softest strike's controls, the hardest held.
     if !softer.targets.is_empty() {
@@ -1176,7 +1308,7 @@ pub(super) fn build(
             .collect();
         println!("{drum}: the softest strike's controls on the softer layers");
         let signs = signs_for(&softer, &x);
-        (x, _) = step_search(
+        (x, _) = steps_ahead(
             &softer,
             &x,
             &signs,
@@ -1184,6 +1316,7 @@ pub(super) fn build(
             first_step,
             passes.max(SOFTEST_PASSES),
         );
+        clock("the softer layers stepped");
     }
     let (loss, counts) = judge(problem, &x);
     println!(

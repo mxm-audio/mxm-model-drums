@@ -9,7 +9,7 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum D --rung N --from DIR --site SITE
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export --drum D --from-fit DIR > body.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
-//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--remainder lines|tables] [--course fixed|measured] [--passes 2] [--step 0.05] --out DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--remainder lines|tables] [--course fixed|measured] [--passes 2] [--step 0.05] [--ahead N] --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> judge --drum D --from-fit DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> shipped --drum D --out DIR
 //! ```
@@ -2835,6 +2835,9 @@ fn main() -> Result<(), String> {
             }
             "--course" => {
                 let _ = twf_build::MEASURED_COURSE.set(v == "measured");
+            }
+            "--ahead" => {
+                let _ = twf_build::AHEAD.set(v.parse().map_err(|_| "--ahead")?);
             }
             "--out" => out = PathBuf::from(v),
             "--from-fit" | "--from" => from_fit = Some(PathBuf::from(v)),
