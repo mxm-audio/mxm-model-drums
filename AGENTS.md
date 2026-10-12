@@ -116,6 +116,8 @@ technique or paper it comes from.
 - `docs/drum-synthesis.md`: the Ringing kick's synthesis as a technique, Targeted Wavetable
   Filtering (TWF). A guide, owned here since the split (2026-10-06).
 - `docs/adding-a-drum-model.md`: the route from a recorded drum to a model a slot plays. A guide, owned here since the split (2026-10-06).
+- `docs/modelling-a-cymbal.md`: the cymbal's branch of that route, the checks before a page reaches
+  the owner, and why Big Rusty's cymbals took four pages (2026-10-12).
 - `plans/`: the plans of work since the split. `plan-synth-snare.md` is the snare by TWF, and the
   tool that builds a TWF patch from a recorded drum (2026-10-08).
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,

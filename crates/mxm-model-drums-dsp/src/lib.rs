@@ -37,7 +37,7 @@ pub use drum::{DrumSpec, MembraneDrum, ModeTable, StrikeReport};
 pub use head::HeadSetup;
 pub use membrane::HeadSpec;
 pub use striker::StrikerSpec;
-pub use synth_kick::{Controls, Middle, SynthKick, SynthKickSpec};
+pub use synth_kick::{Controls, Metal, MetalBand, Middle, SynthKick, SynthKickSpec};
 pub use wires::{WIRE_GROUPS, WireGroupSpec, WireReport, WireSetSpec};
 
 /// Slots the instrument holds.

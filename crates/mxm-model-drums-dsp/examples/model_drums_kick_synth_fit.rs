@@ -84,7 +84,7 @@ const fn s(name: &'static str, lo: f64, hi: f64, log: bool, rung: u8, start: f64
 
 /// Every setting, in order, by section. Level axes (`*_db`) are decibels against the body; their
 /// bottom is off.
-static SETTINGS: [Setting; 611] = [
+static SETTINGS: [Setting; 612] = [
     // 1: the classic kick — the body, a click, the recording chain, the velocities.
     s("body_hz", 30.0, 120.0, true, 1, 55.0),
     s("drop", 0.0, 8.0, false, 1, 1.0),
@@ -493,7 +493,7 @@ static SETTINGS: [Setting; 611] = [
     s("t1_attack_ms", 0.1, 50.0, true, 7, 1.0),
     s("t1_s", 0.02, 8.0, true, 7, 0.5),
     s("t1_tail", 0.0, 1.0, false, 7, 0.0),
-    s("t1_tail_s", 0.05, 8.0, true, 7, 1.0),
+    s("t1_tail_s", 0.05, 30.0, true, 7, 1.0),
     s("t1_lp_from", 20.0, 20_000.0, true, 7, 20_000.0),
     s("t1_lp_to", 20.0, 20_000.0, true, 7, 20_000.0),
     s("t1_lp_ms", 1.0, 5000.0, true, 7, 100.0),
@@ -532,7 +532,7 @@ static SETTINGS: [Setting; 611] = [
     s("t2_attack_ms", 0.1, 50.0, true, 7, 1.0),
     s("t2_s", 0.02, 8.0, true, 7, 0.5),
     s("t2_tail", 0.0, 1.0, false, 7, 0.0),
-    s("t2_tail_s", 0.05, 8.0, true, 7, 1.0),
+    s("t2_tail_s", 0.05, 30.0, true, 7, 1.0),
     s("t2_lp_from", 20.0, 20_000.0, true, 7, 20_000.0),
     s("t2_lp_to", 20.0, 20_000.0, true, 7, 20_000.0),
     s("t2_lp_ms", 1.0, 5000.0, true, 7, 100.0),
@@ -571,7 +571,7 @@ static SETTINGS: [Setting; 611] = [
     s("t3_attack_ms", 0.1, 50.0, true, 7, 1.0),
     s("t3_s", 0.02, 8.0, true, 7, 0.5),
     s("t3_tail", 0.0, 1.0, false, 7, 0.0),
-    s("t3_tail_s", 0.05, 8.0, true, 7, 1.0),
+    s("t3_tail_s", 0.05, 30.0, true, 7, 1.0),
     s("t3_lp_from", 20.0, 20_000.0, true, 7, 20_000.0),
     s("t3_lp_to", 20.0, 20_000.0, true, 7, 20_000.0),
     s("t3_lp_ms", 1.0, 5000.0, true, 7, 100.0),
@@ -658,7 +658,7 @@ static SETTINGS: [Setting; 611] = [
     s("t4_attack_ms", 0.1, 50.0, true, 11, 1.0),
     s("t4_s", 0.02, 8.0, true, 11, 0.5),
     s("t4_tail", 0.0, 1.0, false, 11, 0.0),
-    s("t4_tail_s", 0.05, 8.0, true, 11, 1.0),
+    s("t4_tail_s", 0.05, 30.0, true, 11, 1.0),
     s("t4_lp_from", 20.0, 20_000.0, true, 11, 20_000.0),
     s("t4_lp_to", 20.0, 20_000.0, true, 11, 20_000.0),
     s("t4_lp_ms", 1.0, 5000.0, true, 11, 100.0),
@@ -720,6 +720,9 @@ static SETTINGS: [Setting; 611] = [
     s("vm_wires_db", -40.0, 20.0, false, 13, 0.0),
     s("vm_wires_decay", 0.1, 10.0, true, 13, 1.0),
     s("vm_wires_delay", 0.2, 5.0, true, 13, 1.0),
+    // 14: a cymbal's ring (`Metal`), its level; the rest is read into `metal.tsv` beside the patch
+    // (`twf_build::metal`). A rung of its own, so no earlier rung's search moves.
+    s("metal_db", OFF_DB, 12.0, false, 14, OFF_DB),
 ];
 
 /// A section: its settings, and the part of the sound it makes — the focus `tune --section` fits it
@@ -1373,6 +1376,23 @@ impl SynthProblem {
             // The softest and the middle strike's controls are the caller's (`spec`).
             velocity: mxm_model_drums_dsp::Controls::default(),
             middle: mxm_model_drums_dsp::Middle::default(),
+            metal: METAL
+                .get()
+                .map_or_else(mxm_model_drums_dsp::Metal::default, |m| {
+                    // A softer strike's reading sits at its layer's velocity in this patch.
+                    let at = self.velocities(x);
+                    let mut softer = m.softer;
+                    for (s, v) in softer.iter_mut().zip(at) {
+                        if s.velocity > 0.0 {
+                            s.velocity = v;
+                        }
+                    }
+                    mxm_model_drums_dsp::Metal {
+                        level: level(v("metal_db")),
+                        softer,
+                        ..*m
+                    }
+                }),
             low_cut_hz: v("low_cut_hz"),
             seed: SEED.get().copied().unwrap_or(1),
             fresh_noise: false,
@@ -1677,6 +1697,9 @@ static SEED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
 /// The setting saved by name in `DIR/<drum>/fit-named.tsv`, over `start`.
 fn saved(dir: &Path, drum: &str, start: &[f64]) -> Option<Vec<f64>> {
     let text = std::fs::read_to_string(dir.join(drum).join("fit-named.tsv")).ok()?;
+    if let Some(m) = twf_build::read_metal_file(&dir.join(drum).join("metal.tsv")) {
+        let _ = METAL.set(m);
+    }
     let mut x = start.to_vec();
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let Some((name, value)) = line.split_once('\t') else {
@@ -1927,6 +1950,13 @@ static FIGURES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 /// `export` writes new noise on every strike (`--fresh-noise yes`): a snare's, whose noise is most of
 /// its sound and whose roll must not replay one noise (`SynthKickSpec::fresh_noise`).
 static FRESH_NOISE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// A cymbal's ring as read (`twf_build::metal`): set by the cymbal route, or loaded with a saved
+/// patch from the `metal.tsv` beside it; its level is the patch's `metal_db`.
+pub static METAL: std::sync::OnceLock<mxm_model_drums_dsp::Metal> = std::sync::OnceLock::new();
+
+/// `build` takes the cymbal route (`--metal yes`, `twf_build::build_metal`).
+static METAL_ROUTE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// The model whose `reference()` the `reference` mode checks (`--model kick|snare|damped`).
 static MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -3022,6 +3052,9 @@ fn main() -> Result<(), String> {
             "--fresh-noise" => {
                 let _ = FRESH_NOISE.set(v == "yes");
             }
+            "--metal" => {
+                let _ = METAL_ROUTE.set(v == "yes");
+            }
             "--model" => {
                 let _ = MODEL.set(v);
             }
@@ -3197,6 +3230,9 @@ fn main() -> Result<(), String> {
         problem.map_velocities_with(&mut start, true, 20);
     }
     match mode {
+        "build" if METAL_ROUTE.get().copied().unwrap_or(false) => {
+            twf_build::build_metal(&problem, &out, passes, first_step)
+        }
         "build" => twf_build::build(&problem, &out, passes, first_step),
         "soft" => twf_build::soft(&problem, &start, &out, passes, first_step),
         "judge" => {
@@ -3274,7 +3310,9 @@ fn main() -> Result<(), String> {
             let mut rows = Vec::new();
             let v = problem.velocities(&start);
             for (t, sign) in problem.targets.iter().zip(&signs) {
-                let seconds = t.first.duration_s().clamp(1.0, 3.5);
+                // A cymbal's whole ring; a drum's first seconds.
+                let top = if METAL.get().is_some() { 10.0 } else { 3.5 };
+                let seconds = t.first.duration_s().clamp(1.0, top);
                 let Some(model) = render_target(&problem, &start, t, *sign, seconds) else {
                     continue;
                 };

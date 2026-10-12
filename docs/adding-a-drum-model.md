@@ -13,7 +13,9 @@ route rests on. The history, with every number, is
 it reads the lines, groups them into tables by how they die, fits the animated filter to what they
 leave, and fine-tunes by the step method — and `judge` reads a patch by the same ruler as the
 hand-tuned kick. What it reaches, drum by drum: `plans/plan-synth-snare.md`. Its patch is a start
-for §4's hand, and §8 still needs the owner's approval.
+for §4's hand, and §8 still needs the owner's approval. A cymbal or hi-hat branches at §3, into the
+voice's cymbal section: [`modelling-a-cymbal.md`](modelling-a-cymbal.md), with the checks every
+page needs before it reaches the owner.
 
 **The one rule** (the owner, 2026-09-29): "The goal is realistic drums. Not physical modelled in
 itself. That is just the tool." Any real-time synthesis is allowed, and the inside may be as
@@ -102,7 +104,10 @@ of them fitted to the layers' band levels — they left the softer layers furthe
 every drum tried (`plans/plan-synth-snare.md`, revision 7). The takes say what the drum does (the soft kick at the
 hard one's pitch, gliding less); the search finds what brings the model, with the hard layer's
 compromises, closest. A reading still makes a start: the wired snare's wires read from its layers let
-the search move where from neutral every first step failed (revision 8).
+the search move where from neutral every first step failed (revision 8). **A cymbal's softer hits
+are read, not morphed**: its balance and its ringing lines move with the strike further than any
+control reaches, so each layer is read as the hardest is ([`modelling-a-cymbal.md`](modelling-a-cymbal.md);
+the owner, 2026-10-11: "it is not enough to measure and model the loudest sound only").
 
 ## 6. Name the controls a player turns
 

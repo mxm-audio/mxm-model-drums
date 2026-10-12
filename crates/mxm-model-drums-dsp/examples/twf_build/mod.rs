@@ -23,6 +23,9 @@
 //! (`docs/adding-a-drum-model.md` §1). Its patches stay local.
 
 use super::*;
+
+mod metal;
+pub(super) use metal::{build_metal, read_metal_file};
 use mxm_listening::compare::Comparison;
 use mxm_model_drums_dsp::synth_kick::BANK_OFF_DB;
 
@@ -136,6 +139,7 @@ pub(super) fn named_of(p: &SynthKickSpec) -> Vec<(String, f64)> {
     set("click_ms", 1000.0 * c.t60_s);
     set("vel.click", c.vel_level);
     set("vel.click_hz", c.vel_hz);
+    set("metal_db", db(p.metal.level));
     let b = &p.bank;
     set("bank_db", db(b.level));
     set("broad_db", b.broad.level_db);
@@ -266,6 +270,9 @@ pub(super) fn write_named(dir: &Path, header: &str, x: &[f64]) -> Result<PathBuf
     }
     let path = dir.join("fit-named.tsv");
     std::fs::write(&path, named).map_err(|e| e.to_string())?;
+    if let Some(m) = METAL.get() {
+        metal::write_metal(&dir.join("metal.tsv"), m)?;
+    }
     Ok(path)
 }
 
@@ -646,20 +653,45 @@ fn table_swell(
     Some((((at_from - f) / (1.0 - f)).clamp(0.3, 1.0), to))
 }
 
-/// Table `n` (1-based) from a group: `scale` turns the take's units into the patch's.
-fn put_table(x: &mut [f64], n: usize, g: &Group, glide: Option<(f64, f64)>, scale: f64) {
+/// Table `n` (1-based) from a group: `scale` turns the take's units into the patch's; `fine` (a
+/// cymbal's) puts its lines on as fine a step as the axes allow.
+fn put_table(
+    x: &mut [f64],
+    n: usize,
+    g: &Group,
+    glide: Option<(f64, f64)>,
+    scale: f64,
+    fine: bool,
+) {
     use std::f64::consts::{PI, TAU};
     let t = |k: &str| format!("t{n}_{k}");
-    // The table's pitch is its strongest line's, or its lowest's if that lies above the axis.
+    // The table's pitch is the strongest line's that holds every line within the ratio's axis, or
+    // the lowest's: at the strongest's, Big Rusty's open hi-hat held its 94 Hz lines at a tenth of
+    // 1293, 129 Hz, its 76–117 Hz 10–15 dB under the recording, and its ride sizzle a 71 Hz at 131.
+    // A fine table's is the lowest line's that does, its step then the finest.
     let lead = &g.lines[0];
-    let hz = if lead.hz <= 2_000.0 {
-        lead.hz
-    } else {
-        g.lines.iter().map(|l| l.hz).fold(f64::INFINITY, f64::min)
-    };
+    let ratio = &SETTINGS[index("t1o1_ratio")].axis;
+    let lowest = g.lines.iter().map(|l| l.hz).fold(f64::INFINITY, f64::min);
+    let highest = g.lines.iter().map(|l| l.hz).fold(0.0, f64::max);
+    let mut pitches: Vec<f64> = g.lines.iter().map(|l| l.hz).collect();
+    if fine {
+        pitches.sort_by(f64::total_cmp);
+    }
+    let hz = pitches
+        .into_iter()
+        .find(|&hz| hz <= 2_000.0 && lowest / hz >= ratio.lo && highest / hz <= ratio.hi)
+        .unwrap_or(lowest);
     let widest = g.lines.iter().map(|l| l.hz / hz).fold(1.0, f64::max);
-    // A step of 1/256 of the pitch, coarser where the highest overtone would pass 4096 periods.
-    let den = (4096.0 / widest).min(256.0).floor().max(1.0);
+    // A step of 1/256 of the pitch, coarser where the highest overtone would pass 4096 periods. A
+    // fine table's goes to the axis' finest: a cymbal's close lines beat a few times a second, and
+    // at 1/256 of its strongest line's pitch the stack's 920.7 and 922.1 Hz played as one, their
+    // 1.4 Hz beat gone, and its lines stood up to 2.5 Hz off.
+    let finest = if fine {
+        SETTINGS[index("t1_den")].axis.hi
+    } else {
+        256.0
+    };
+    let den = (4096.0 / widest).min(finest).floor().max(1.0);
     put(x, &t("db"), 20.0 * (g.top * scale).log10());
     put(x, &t("hz"), hz);
     put(x, &t("den"), den);
@@ -1022,6 +1054,9 @@ fn live_settings(x: &[f64]) -> Vec<(usize, String)> {
             }
         }
     }
+    if on("metal_db") {
+        names.push("metal_db".into());
+    }
     names.into_iter().map(|n| (index(&n), n)).collect()
 }
 
@@ -1217,6 +1252,11 @@ fn softest_of(x: &[f64]) -> Vec<(usize, String)> {
         SETTINGS[i].axis.at(x[i])
     };
     let wires = on("wires_db") > -150.0;
+    // A cymbal's softer strikes read their tables' levels and decays (`MetalSofter`), which the
+    // voice plays instead of these controls'.
+    let read = METAL
+        .get()
+        .is_some_and(mxm_model_drums_dsp::Metal::reads_softer);
     SOFTEST
         .iter()
         .filter(|n| {
@@ -1224,7 +1264,7 @@ fn softest_of(x: &[f64]) -> Vec<(usize, String)> {
                 .strip_prefix("vs_mix")
                 .and_then(|r| r.strip_suffix("_db"))
                 .or_else(|| n.strip_prefix("vs_decay"));
-            table.is_none_or(|t| on(&format!("t{t}_db")) > OFF_DB + 1e-9)
+            table.is_none_or(|t| !read && on(&format!("t{t}_db")) > OFF_DB + 1e-9)
         })
         .chain(SOFTEST_WIRES.iter().filter(|_| wires))
         .map(|n| (index(n), n.to_string()))
@@ -1549,7 +1589,14 @@ pub(super) fn build(
         let scale = 1.0 / groups.iter().map(|g| g.0.top).fold(0.0, f64::max);
         let mut x = base.clone();
         for (n, (g, has_lead)) in groups.iter().enumerate() {
-            put_table(&mut x, n + 1, g, has_lead.then_some(glide).flatten(), scale);
+            put_table(
+                &mut x,
+                n + 1,
+                g,
+                has_lead.then_some(glide).flatten(),
+                scale,
+                false,
+            );
             if let Some((swell, attack)) = table_swell(&windows, &g.lines[0]) {
                 put(&mut x, &format!("t{}_swell", n + 1), swell);
                 put(&mut x, &format!("t{}_attack_ms", n + 1), 1000.0 * attack);

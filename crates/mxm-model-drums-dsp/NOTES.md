@@ -441,6 +441,38 @@ each.
   me judge such unfinished work? It is a waste of time"*). Bring a render to the owner only when the
   fitting tools show it inside the reference ranges on all three of: the attack, the ring's spectral
   shape over time, and the change from soft to hard. Until then, iterate against the measurements.
+- **Measure and model every strike, not only the loudest** (the owner, 2026-10-11: *"it is not
+  enough to measure and model the loudest sound only"*).
+  - The cymbal route read only the hardest layer and made the softer ones from it with the
+    velocity's controls: one tilt and four group levels over all fourteen bands. The hard hits held
+    ("basically ok, with a few caveats"); the soft and middle ones did not ("off pitch/resonance",
+    "more muddy", "the original is ringing better").
+  - Measured on Big Rusty's cymbals: the open hi-hat's soft 273–638 Hz rang 14–20 dB over its take;
+    the ride's soft 117–273 Hz about 10 dB over, its 12–19 kHz about 20 dB over at the strike. A
+    struck drum's balance between its bands, its resonances and its ring move with the strike.
+  - So a build reads every layer it models. The cymbal route reads the softest and the middle takes
+    band by band (`MetalSofter`, `twf_build::metal`'s `softer_reading`), and the voice blends the
+    readings by velocity; the velocity's controls no longer reshape the metal.
+  - Before a page goes to the owner, check the soft and middle hits against their own takes, not
+    only the hardest: a fix measured on the hard hit alone moved the soft ones little, or the wrong
+    way, and the owner heard the same faults again.
+  - **Each layer rings its own tone** (the owner, 2026-10-12: *"you are constantly missing the
+    'pitch' part on all of them. Mainly on the soft and medium versions. I think it is the balance
+    on the tone and not so much that the pitch is wrong per se. It is also visible on the
+    spectrograms"*). The band levels matched while the takes' strongest narrow lines at 0.8–5 kHz,
+    standing 25–50 dB over their floor, were 15–45 dB weak or missing: every layer's band tables
+    held the hardest take's partials, and above 2 kHz scattered them at random pitches. A soft
+    strike rings clean lines where the hard one is noise. So each softer reading carries its own
+    partials, floor and exact lines (`MetalSofter`'s tone, `twf_build::metal`'s `read_tone`), the
+    voice builds a set of band tables for each and blends the two either side of a strike's
+    velocity, and the exact lines' last places go to the kept lines standing furthest over the
+    floor, anywhere. Of each hit's 14 strongest lines over 0.3–3 s, the models of the nine cymbals
+    lacked 2–13 by over 10 dB; after, 0–4.
+  - **A table's levels, T60 and lowpass stay as read** in the hardest layer's step: stepped by the
+    listener, which read tone as octaves to 0.7 s, the crash's 546 Hz table rose 4.6 dB and its
+    lowpass an octave, and its soft hit's 500–1000 Hz rang 5 dB over its take's from 0.3 s on.
+  - The listener now reads each span's lines (mxm-tools' `tone.line_level`, `tone.ring_octave`):
+    a ring with as much in each octave at other pitches is no longer heard as the same ring.
 - **Fit calibrations across the corpus, not one drum** (the owner, 2026-09-25, on overfitting; the
   plan's §4.9).
   - A drum type's shared physics constants take one value for every recording of that type.

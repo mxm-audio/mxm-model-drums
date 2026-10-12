@@ -34,7 +34,8 @@ One line each; what every module and example holds, and the costs measured, is i
   `src/reference.rs` (the reference instruments, every value marked measured-from, calibrated or chosen).
 - `src/synth_kick.rs`: the synthesized kick, built as separate sections (body, second oscillator,
   partials, click, noise bodies, the owner's **tables** and **animated filter**, whose law holds a
-  snare's **wires**). The mix is the sum of the sections rendered alone, which a test holds; internal
+  snare's **wires**, and a cymbal's **metal**, `Metal`: bands of partials over a noise floor, a set
+  for each layer read). The mix is the sum of the sections rendered alone, which a test holds; internal
   complexity is free, the editor is what stays small (the owner, 2026-09-29). `Controls::apply` is a
   pure function; the hard strike is the preset exactly. The tables are built off the audio thread
   and shared (`Arc`). **A feature added for another drum is off in the Ringing kick and leaves its
@@ -64,6 +65,8 @@ One line each; what every module and example holds, and the costs measured, is i
   `analyse` shares its line reading and filter fit and must read the same patch as before. Its step
   method tries the next settings ahead on the machine's cores (`steps_ahead`) and must keep
   `step_search`'s result exactly: a build at `--ahead 1` and at the default writes the same patch.
+  `metal.rs` beside it is the cymbal route (`--metal yes`): every layer read, and what is read held
+  out of the step method ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
 
 # Local Contracts
 
@@ -176,6 +179,11 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
 - **Owner listening is the last gate, not a tuning loop** (the owner, 2026-09-24): bring a render only
   when the tools show it inside the reference ranges on the attack, the ring's spectral shape over
   time, and the change from soft to hard.
+- **Measure and model every strike, not only the loudest** (the owner, 2026-10-11): read each layer,
+  and check each against its own takes. **Look at every hit's spectrogram beside its take's before a
+  page goes out, and compare a ring line by line** (`tone.line_level`), not only by bands (2026-10-12:
+  "have you even looked at them?"). A note that comes back means the measure is blind: find one that
+  shows it before rebuilding ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
 - **Fit calibrations across the corpus, not one drum** (the plan's §4.9). Shared physics constants
   (radiation, glide constant, loss law, cascade) take one value per drum type; each recording gets
   only its own physical settings (tunings, damping, head thickness, strike point, microphone, depth,
