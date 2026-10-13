@@ -10,8 +10,7 @@ const PLUGIN: &str = "dk.mxm.mxm-model-drums";
 const SKIP: &str = "skipping: run `cargo xtask bundle mxm-model-drums --release`";
 
 fn bundle() -> Option<PathBuf> {
-    let path = mxm_player_harness::workspace_root().join("target/bundled/mxm-model-drums.clap");
-    path.exists().then_some(path)
+    mxm_player_harness::host_test::plugin_bundle("mxm-model-drums").map(|(_, file)| file)
 }
 
 fn loaded(name: &str) -> Option<Session> {

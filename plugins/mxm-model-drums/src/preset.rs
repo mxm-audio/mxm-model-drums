@@ -15,12 +15,12 @@ impl Instrument for MxmModelDrumsParams {
         crate::CLAP_ID
     }
 
-    fn parameters(&self) -> Vec<(&'static str, &dyn mxm_preset::ErasedParam)> {
+    fn parameters(&self) -> Vec<(&'static str, &dyn mxm_params::ErasedParam)> {
         let mut out = Vec::with_capacity(650);
         for (slot, params) in self.slots.iter().enumerate() {
             out.extend(slot_ids(slot).iter().copied().zip(params.parameters()));
         }
-        let globals: [&dyn mxm_preset::ErasedParam; 10] = [
+        let globals: [&dyn mxm_params::ErasedParam; 10] = [
             &self.master,
             &self.lfo1_rate,
             &self.lfo1_shape,
@@ -57,6 +57,19 @@ mod tests {
 
     /// Presets write every parameter the host sees, each under its own ID: the same name and the
     /// same default as the host's parameter of that ID.
+    /// **Every stored `text` is this plugin's own formatting of the `v` beside it**
+    /// (`mxm_preset::stale_factory_texts`).
+    #[test]
+    fn every_factory_text_is_this_plugins_formatting_of_its_value() {
+        let stale = mxm_preset::stale_factory_texts(&MxmModelDrumsParams::default());
+        assert!(
+            stale.is_empty(),
+            "{} stale texts — regenerate the files:\n{}",
+            stale.len(),
+            stale.join("\n")
+        );
+    }
+
     #[test]
     fn presets_carry_every_host_parameter_under_its_own_id() {
         let params = MxmModelDrumsParams::default();

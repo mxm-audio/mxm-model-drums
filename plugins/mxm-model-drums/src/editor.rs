@@ -710,10 +710,10 @@ impl Axis {
 /// A control's reading in the model's own unit.
 fn control_reading(model: ModelId, k: usize, c: f32) -> String {
     match (model_panel(model).reading)(k, c) {
-        Reading::Semitones(st) => format!("{} st", mxm_modulation_params::signed(st as f32, 1)),
+        Reading::Semitones(st) => format!("{} st", mxm_params::text::signed(st as f32, 1)),
         Reading::Times(x) => format!("×{x:.2}"),
         Reading::Decibels(db) if db == f64::NEG_INFINITY => "Off".to_owned(),
-        Reading::Decibels(db) => format!("{} dB", mxm_modulation_params::signed(db as f32, 1)),
+        Reading::Decibels(db) => format!("{} dB", mxm_params::text::signed(db as f32, 1)),
         Reading::Unused => "—".to_owned(),
     }
 }

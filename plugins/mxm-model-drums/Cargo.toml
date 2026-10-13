@@ -14,6 +14,7 @@ crate-type = ["cdylib", "lib"]
 [dependencies]
 nice-plug.workspace = true
 mxm-preset.workspace = true
+mxm-params.workspace = true
 mxm-tempo.workspace = true
 mxm-part-routing.workspace = true
 mxm-model-drums-dsp.workspace = true

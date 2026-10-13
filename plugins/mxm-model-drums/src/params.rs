@@ -154,7 +154,7 @@ impl RouteParams {
                 },
             )
             .with_smoother(SmoothingStyle::Linear(15.0))
-            .with_value_to_string(formatters::v2s_f32_percentage(0))
+            .with_value_to_string(mxm_params::text::whole_percentage())
             .with_string_to_value(formatters::s2v_f32_percentage()),
         }
     }
@@ -334,7 +334,7 @@ impl SlotParams {
 
     /// The slot's parameters in declaration order, beside `slot_ids`.
     #[must_use]
-    pub fn parameters(&self) -> [&dyn mxm_preset::ErasedParam; SLOT_PARAMETERS] {
+    pub fn parameters(&self) -> [&dyn mxm_params::ErasedParam; SLOT_PARAMETERS] {
         let c = self.controls.all();
         let r = self.routes.all();
         [
@@ -469,7 +469,7 @@ fn control(name: &str) -> FloatParam {
         },
     )
     .with_smoother(SmoothingStyle::Linear(15.0))
-    .with_value_to_string(formatters::v2s_f32_percentage(0))
+    .with_value_to_string(mxm_params::text::whole_percentage())
     .with_string_to_value(formatters::s2v_f32_percentage())
 }
 
@@ -769,6 +769,13 @@ mod tests {
     use nice_plug::params::Param;
 
     /// The brief's IDs, every one, unique: 40 a slot and ten kit-wide, 650 in all.
+    /// **Every parameter's text survives the host's round trip**, with the unit on, across the
+    /// collection's grids and switch points (`mxm_plugin_test::text_checks`).
+    #[test]
+    fn every_parameter_text_survives_the_hosts_round_trip() {
+        mxm_plugin_test::text_checks::every_text_round_trips(&MxmModelDrumsParams::default(), &[]);
+    }
+
     #[test]
     fn the_ids_are_the_briefs_complete_unique_and_650() {
         let params = MxmModelDrumsParams::default();
