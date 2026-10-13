@@ -546,9 +546,9 @@ impl MxmModelDrums {
         if let NoteEvent::MidiCC { cc, value, .. } = event {
             let raw = (value.clamp(0.0, 1.0) * 127.0).round() as u8;
             match cc {
-                DEV_VIEW_CC => self.telemetry.request_view(raw),
-                DEV_BROWSER_CC => self.telemetry.request_browser(raw >= 64),
-                DEV_THEME_CC => self.telemetry.request_theme(raw),
+                DEV_VIEW_CC => self.telemetry.dev.request_view(raw),
+                DEV_BROWSER_CC => self.telemetry.dev.request_browser(raw >= 64),
+                DEV_THEME_CC => self.telemetry.dev.request_theme(raw),
                 _ => {}
             }
         }
@@ -727,7 +727,7 @@ impl Plugin for MxmModelDrums {
                 index += 1;
             }
 
-            self.telemetry.publish_peak(block_peak);
+            self.telemetry.meter.publish(block_peak);
             self.telemetry
                 .publish_slot_peaks(self.engine.take_slot_peaks());
         }
@@ -824,16 +824,16 @@ mod tests {
         for (number, value) in requests {
             plugin.handle_developer_event(cc(number, value));
         }
-        assert_eq!(plugin.telemetry.take_view_request(), None);
-        assert_eq!(plugin.telemetry.take_browser_request(), None);
-        assert_eq!(plugin.telemetry.take_theme_request(), None);
+        assert_eq!(plugin.telemetry.dev.take_view(), None);
+        assert_eq!(plugin.telemetry.dev.take_browser(), None);
+        assert_eq!(plugin.telemetry.dev.take_theme(), None);
         plugin.dev_cc = true;
         for (number, value) in requests {
             plugin.handle_developer_event(cc(number, value));
         }
-        assert!(plugin.telemetry.take_view_request().is_some());
-        assert_eq!(plugin.telemetry.take_browser_request(), Some(true));
-        assert!(plugin.telemetry.take_theme_request().is_some());
+        assert!(plugin.telemetry.dev.take_view().is_some());
+        assert_eq!(plugin.telemetry.dev.take_browser(), Some(true));
+        assert!(plugin.telemetry.dev.take_theme().is_some());
     }
 
     #[test]
