@@ -30,6 +30,7 @@ mxm-audio-file = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main"
 mxm-audio-file-decode = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-drum-engine = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-dsp = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
+mxm-editor = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-listening = { git = "https://github.com/mxm-audio/mxm-tools", branch = "main" }
 mxm-model-drums-dsp = { path = "crates/mxm-model-drums-dsp" }
 mxm-modulation = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }

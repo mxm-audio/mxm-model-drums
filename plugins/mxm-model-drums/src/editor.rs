@@ -25,7 +25,6 @@ use mxm_ui::tree::{
 };
 use nice_plug::context::gui::GuiContext;
 use nice_plug::prelude::*;
-use nice_plug_egui::{EguiEditorState, NiceEguiApp, create_egui_editor};
 
 use self::binding::{
     Bound, ErasedParam, selector as bound_selector, set_together,
@@ -395,29 +394,16 @@ const SOURCES: [SourceChoice; 7] = [
     SourceChoice::Random,
 ];
 
-pub type MxmModelDrumsEditor = nice_plug_egui::EguiEditor<MxmModelDrumsApp>;
+pub type MxmModelDrumsEditor = mxm_editor::Editor<MxmModelDrumsApp>;
 
 pub fn create(
     params: Arc<MxmModelDrumsParams>,
     telemetry: Arc<Telemetry>,
 ) -> Option<MxmModelDrumsEditor> {
-    let state = EguiEditorState::from_size(
-        nice_plug::editor::dpi::LogicalSize::new(REFERENCE.0, REFERENCE.1),
-        1.0,
-    );
-    create_egui_editor(
-        state,
-        nice_plug_egui::RepaintNotifier::new(),
-        nice_plug_egui::EguiNiceSettings {
-            title: crate::NAME.to_owned(),
-            resize_hint: ResizeHint {
-                size_constraints: nice_plug::editor::SizeConstraints::min_logical_size(
-                    nice_plug::editor::dpi::LogicalSize::new(MINIMUM.0 as f32, MINIMUM.1 as f32),
-                ),
-                ..ResizeHint::RESIZABLE
-            },
-            ..Default::default()
-        },
+    mxm_editor::create(
+        crate::NAME,
+        REFERENCE,
+        MINIMUM,
         MxmModelDrumsApp::new(params, telemetry),
     )
 }
@@ -425,7 +411,6 @@ pub fn create(
 pub struct MxmModelDrumsApp {
     params: Arc<MxmModelDrumsParams>,
     telemetry: Arc<Telemetry>,
-    gui_context: Option<GuiContext>,
     selected_slot: usize,
     text_entry: HashMap<&'static str, Option<String>>,
     presets: PresetUi,
@@ -438,7 +423,6 @@ impl MxmModelDrumsApp {
         Self {
             params,
             telemetry,
-            gui_context: None,
             selected_slot: 0,
             text_entry: HashMap::new(),
             presets,
@@ -447,22 +431,8 @@ impl MxmModelDrumsApp {
     }
 }
 
-impl NiceEguiApp for MxmModelDrumsApp {
-    fn build(
-        &mut self,
-        egui_ctx: egui::Context,
-        nice_gui_ctx: GuiContext,
-        _frame: &mut nice_plug_egui::Frame,
-    ) -> Result<(), nice_plug_egui::baseview::HandlerError> {
-        mxm_ui::shell::install(&egui_ctx);
-        self.gui_context = Some(nice_gui_ctx);
-        Ok(())
-    }
-
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut nice_plug_egui::Frame) {
-        let Some(context) = self.gui_context.clone() else {
-            return;
-        };
+impl mxm_editor::Panel for MxmModelDrumsApp {
+    fn ui(&mut self, ui: &mut Ui, context: &GuiContext) {
         panel(
             ui,
             &self.params,
@@ -473,10 +443,6 @@ impl NiceEguiApp for MxmModelDrumsApp {
             &mut self.presets,
             &mut self.nav,
         );
-    }
-
-    fn editor_closed(&mut self) {
-        self.gui_context = None;
     }
 }
 
