@@ -23,7 +23,8 @@ split, 2026-10-06: the repository's root `LICENSE` covers it). It owns the perma
 event translation and telemetry. The drums, the slot engine and the catalogue's behaviour belong to
 [`../../crates/mxm-model-drums-dsp/AGENTS.md`](../../crates/mxm-model-drums-dsp/AGENTS.md).
 
-- `src/lib.rs`: the shell — event groups, note ownership, the slots' patches, `process`, the audio
+- `src/lib.rs`: the shell — event translation into `mxm_part_routing`'s `EventGroup`, note ownership
+  through its `PartState` with this plugin's laws (`NoteLaws`), the slots' patches, `process`, the audio
   layouts.
 - `src/params.rs`: the 650 parameters, their IDs (`slot_ids`, `GLOBAL_IDS`) and text; the available
   models and their labels.

@@ -26,8 +26,8 @@ use mxm_model_drums_dsp::engine::{
     CHOKE_GROUP_MAX, Engine, ModulationPatch, RouteTarget, SlotPatch, TriggerGroup,
 };
 use mxm_part_routing::{
-    Destination, FixedChannelCollision, MonophonicArbitrator, NoteAddress, NoteCandidate,
-    NoteOwner, PartAssignment, assignment_matches, claimed_channels,
+    ArbitrationResult, Destination, FixedChannelCollision, NoteAddress, NoteCandidate, NoteOwner,
+    PartAssignment, PartPolicy, PartState, ResolveFlags, assignment_matches, claimed_channels,
 };
 use nice_plug::midi::{Channel, Key, VoiceID};
 use nice_plug::prelude::*;
@@ -47,6 +47,10 @@ fn legacy_note(voice_id: VoiceID, channel: Channel, key: Key) -> (Option<i32>, u
 }
 
 const INTERNAL_BLOCK: usize = 64;
+/// The Kit key slot 0 answers on; slot `n` answers on `FIRST_KEY + n`.
+const FIRST_KEY: u8 = mxm_model_drums_dsp::FIRST_NOTE;
+/// Every slot's chromatic reference: note 60.
+const REFERENCE_KEYS: [f32; SLOT_COUNT] = [CHROMATIC_REFERENCE_KEY; SLOT_COUNT];
 const NUM_CHANNELS: usize = 16;
 const MAX_GROUP_NOTE_EVENTS: usize = 256;
 const DEV_VIEW_CC: u8 = 119;
@@ -73,17 +77,10 @@ pub struct MxmModelDrums {
     params: Arc<MxmModelDrumsParams>,
     engine: Box<Engine>,
     sample_rate: f32,
-    bend: [f32; NUM_CHANNELS],
-    wheel: [f32; NUM_CHANNELS],
-    pressure: [f32; NUM_CHANNELS],
-    slot_channel: [u8; SLOT_COUNT],
-    tuning: [f32; SLOT_COUNT],
-    chromatic_pitch: [f32; SLOT_COUNT],
-    /// The note that owns each slot's current hit. It addresses the hit until choke, retrigger or
-    /// panic, so a NoteChoke still finds a one-shot tail after its note was released.
-    owner: [Option<NoteOwner>; SLOT_COUNT],
-    /// Whether per-note expression still follows `owner`. NoteOff and CC123 end this, not the hit.
-    owns_expression: [bool; SLOT_COUNT],
+    /// Who owns each slot's current hit, and the expression it reads. An owner addresses its hit
+    /// until choke, retrigger or panic, so a NoteChoke still finds a one-shot tail after its note
+    /// was released; NoteOff and CC123 end its expression, not the hit.
+    parts: PartState<SLOT_COUNT, NUM_CHANNELS>,
     multi_output: bool,
     /// The engine's view of every slot: the discrete settings refreshed once an internal block, the
     /// controls and the keyboard's pitch at every event offset, Level, Pan and the route amounts
@@ -106,14 +103,7 @@ impl Default for MxmModelDrums {
             params: Arc::new(MxmModelDrumsParams::default()),
             engine: Box::new(Engine::new()),
             sample_rate: 48_000.0,
-            bend: [0.0; NUM_CHANNELS],
-            wheel: [0.0; NUM_CHANNELS],
-            pressure: [0.0; NUM_CHANNELS],
-            slot_channel: [0; SLOT_COUNT],
-            tuning: [0.0; SLOT_COUNT],
-            chromatic_pitch: [0.0; SLOT_COUNT],
-            owner: [None; SLOT_COUNT],
-            owns_expression: [false; SLOT_COUNT],
+            parts: PartState::new(),
             multi_output: false,
             patches: [SlotPatch::default(); SLOT_COUNT],
             audible: [true; SLOT_COUNT],
@@ -125,72 +115,16 @@ impl Default for MxmModelDrums {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-enum PartEvent {
-    Off(NoteAddress),
-    Choke(NoteAddress),
-    Tuning {
-        address: NoteAddress,
-        semitones: f32,
-    },
+/// One sample offset's events: `mxm_part_routing`'s group, sized for this plugin.
+type EventGroup = mxm_part_routing::EventGroup<MAX_GROUP_NOTE_EVENTS, NUM_CHANNELS>;
+
+/// Translates a host event into the group. The finite checks and the ranges (velocity 0–1, tuning
+/// ±48 semitones, bend scaled to ±1) are this plugin's; the group stores what it is given.
+trait Collect {
+    fn collect(&mut self, event: NoteEvent<()>);
 }
 
-#[derive(Debug, Clone, Copy)]
-struct EventGroup {
-    note_ons: MonophonicArbitrator<MAX_GROUP_NOTE_EVENTS>,
-    events: [Option<PartEvent>; MAX_GROUP_NOTE_EVENTS],
-    local_count: usize,
-    /// More releases, chokes and tunings arrived than `events` holds.
-    local_overflow: bool,
-    /// Any NoteChoke arrived, whether or not it was stored.
-    any_choke: bool,
-    panic: bool,
-    all_notes_off: bool,
-    bend: [Option<f32>; NUM_CHANNELS],
-    wheel: [Option<f32>; NUM_CHANNELS],
-    pressure: [Option<f32>; NUM_CHANNELS],
-}
-
-impl EventGroup {
-    fn new() -> Self {
-        Self {
-            note_ons: MonophonicArbitrator::new(),
-            events: [None; MAX_GROUP_NOTE_EVENTS],
-            local_count: 0,
-            local_overflow: false,
-            any_choke: false,
-            panic: false,
-            all_notes_off: false,
-            bend: [None; NUM_CHANNELS],
-            wheel: [None; NUM_CHANNELS],
-            pressure: [None; NUM_CHANNELS],
-        }
-    }
-
-    fn push_note_on(&mut self, candidate: NoteCandidate) {
-        // A same-sample NoteOn flood is panic rather than a chord whose winner depends on which
-        // event crossed the bound.
-        if !self.note_ons.push(candidate) {
-            self.panic = true;
-        }
-    }
-
-    /// Stores a release, choke or tuning. Past capacity only the flags remain, and
-    /// `resolve_events` replaces the group's local events with a superset no host order can change.
-    fn push_local(&mut self, event: PartEvent) {
-        self.any_choke |= matches!(event, PartEvent::Choke(_));
-        if self.local_count < MAX_GROUP_NOTE_EVENTS {
-            self.events[self.local_count] = Some(event);
-            self.local_count += 1;
-        } else {
-            self.local_overflow = true;
-        }
-    }
-
-    fn local_events(&self) -> impl Iterator<Item = PartEvent> + '_ {
-        self.events[..self.local_count].iter().flatten().copied()
-    }
-
+impl Collect for EventGroup {
     fn collect(&mut self, event: NoteEvent<()>) {
         match event {
             NoteEvent::NoteOn {
@@ -201,14 +135,18 @@ impl EventGroup {
                 ..
             } if velocity.is_finite() && velocity > 0.0 => {
                 let (voice_id, channel, note) = legacy_note(voice_id, channel, key);
-                self.push_note_on(NoteCandidate {
+                // Refuse an adversarial same-sample NoteOn flood as panic rather than install a
+                // partially collected chord whose winner depends on which event crossed the bound.
+                if !self.note_on(NoteCandidate {
                     owner: NoteOwner {
                         channel,
                         key: note,
                         note_id: voice_id,
                     },
                     strike: velocity.clamp(0.0, 1.0),
-                });
+                }) {
+                    self.panic();
+                }
             }
             NoteEvent::NoteOn {
                 voice_id,
@@ -223,7 +161,7 @@ impl EventGroup {
                 ..
             } => {
                 let (voice_id, channel, note) = legacy_note(voice_id, channel, key);
-                self.push_local(PartEvent::Off(note_address(channel, note, voice_id)));
+                self.release(note_address(channel, note, voice_id));
             }
             NoteEvent::Choke {
                 voice_id,
@@ -232,7 +170,7 @@ impl EventGroup {
                 ..
             } => {
                 let (voice_id, channel, note) = legacy_note(voice_id, channel, key);
-                self.push_local(PartEvent::Choke(note_address(channel, note, voice_id)));
+                self.choke(note_address(channel, note, voice_id));
             }
             NoteEvent::PolyTuning {
                 voice_id,
@@ -242,19 +180,18 @@ impl EventGroup {
                 ..
             } if tuning.is_finite() => {
                 let (voice_id, channel, note) = legacy_note(voice_id, channel, key);
-                self.push_local(PartEvent::Tuning {
-                    address: note_address(channel, note, voice_id),
-                    semitones: tuning.clamp(-48.0, 48.0),
-                });
+                self.tune(
+                    note_address(channel, note, voice_id),
+                    tuning.clamp(-48.0, 48.0),
+                );
             }
             NoteEvent::MidiPitchBend { channel, value, .. } if value.is_finite() => {
-                self.bend[channel as usize % NUM_CHANNELS] =
-                    Some((2.0 * (value - 0.5)).clamp(-1.0, 1.0));
+                self.bend(channel as usize, (2.0 * (value - 0.5)).clamp(-1.0, 1.0));
             }
             NoteEvent::MidiChannelPressure {
                 channel, pressure, ..
             } if pressure.is_finite() => {
-                self.pressure[channel as usize % NUM_CHANNELS] = Some(pressure.clamp(0.0, 1.0));
+                self.pressure(channel as usize, pressure.clamp(0.0, 1.0));
             }
             NoteEvent::MidiCC {
                 channel,
@@ -262,15 +199,70 @@ impl EventGroup {
                 value,
                 ..
             } if value.is_finite() => {
-                self.wheel[channel as usize % NUM_CHANNELS] = Some(value.clamp(0.0, 1.0));
+                self.wheel(channel as usize, value.clamp(0.0, 1.0));
             }
-            NoteEvent::MidiCC { cc, .. } if cc == control_change::ALL_SOUND_OFF => {
-                self.panic = true
-            }
+            NoteEvent::MidiCC { cc, .. } if cc == control_change::ALL_SOUND_OFF => self.panic(),
             NoteEvent::MidiCC { cc, .. } if cc == control_change::ALL_NOTES_OFF => {
-                self.all_notes_off = true
+                self.all_notes_off()
             }
             _ => {}
+        }
+    }
+}
+
+/// This instrument's note laws, which `mxm_part_routing::PartState::resolve` applies.
+struct NoteLaws {
+    assignments: [PartAssignment; SLOT_COUNT],
+    claimed: u16,
+    /// The key each slot's model sits at its own concert pitch on, for a chromatic owner.
+    reference_key: [f32; SLOT_COUNT],
+}
+
+impl PartPolicy for NoteLaws {
+    fn accepts(&self, slot: usize, owner: NoteOwner) -> bool {
+        assignment_matches(
+            self.assignments[slot],
+            FIRST_KEY + slot as u8,
+            owner,
+            self.claimed,
+            FixedChannelCollision::ExcludeClaimed,
+        )
+    }
+
+    /// A total order, so host order never picks the owner: channel breaks the last tie, which
+    /// ID-less MIDI on several unclaimed channels reaches for one Kit key.
+    fn outranks(&self, candidate: NoteCandidate, current: NoteCandidate) -> bool {
+        (
+            candidate.owner.key,
+            candidate.strike.to_bits(),
+            candidate.owner.note_id,
+            candidate.owner.channel,
+        ) > (
+            current.owner.key,
+            current.strike.to_bits(),
+            current.owner.note_id,
+            current.owner.channel,
+        )
+    }
+
+    /// Combining is still required so that host event order cannot change the sound...
+    fn reduce(&self, accumulated: f32, next: f32) -> f32 {
+        f32::max(accumulated, next)
+    }
+
+    /// ...but the value this instrument uses is the winner's own: a hit is its own velocity, and a
+    /// note nobody can hear must not set the level of the one they can (owner, 2026-09-20).
+    fn sounding(&self, result: &ArbitrationResult) -> f32 {
+        result.owner_strike
+    }
+
+    /// A pitched model sits at its own concert pitch, so the keyboard plays it in tune; any other
+    /// is reached at note 60 (owner, 2026-09-18).
+    fn chromatic_pitch(&self, slot: usize, owner: NoteOwner) -> f32 {
+        if self.assignments[slot] == PartAssignment::FixedNote {
+            0.0
+        } else {
+            f32::from(owner.key) - self.reference_key[slot]
         }
     }
 }
@@ -310,16 +302,11 @@ impl MxmModelDrums {
 
     fn resolve_events(&mut self, events: &EventGroup) -> ResolvedEvents {
         // A local-event flood keeps only what no host order can change: a choke anywhere in the
-        // group becomes panic; otherwise every owner releases expression and no tuning applies.
-        let overflow = events.local_overflow;
-        if events.panic || (overflow && events.any_choke) {
-            self.bend = [0.0; NUM_CHANNELS];
-            self.wheel = [0.0; NUM_CHANNELS];
-            self.pressure = [0.0; NUM_CHANNELS];
-            self.tuning = [0.0; SLOT_COUNT];
-            self.chromatic_pitch = [0.0; SLOT_COUNT];
-            self.owner = [None; SLOT_COUNT];
-            self.owns_expression = [false; SLOT_COUNT];
+        // group becomes panic; otherwise every owner releases expression and no tuning in the group
+        // applies. Stored events still apply, which the superset already includes.
+        let overflow = events.overflowed();
+        if events.panicked() || (overflow && events.any_choke()) {
+            self.parts.panic();
             return ResolvedEvents {
                 triggers: TriggerGroup::new(),
                 chokes: u16::MAX,
@@ -327,121 +314,28 @@ impl MxmModelDrums {
             };
         }
 
-        for channel in 0..NUM_CHANNELS {
-            if let Some(value) = events.bend[channel] {
-                self.bend[channel] = value;
-            }
-            if let Some(value) = events.wheel[channel] {
-                self.wheel[channel] = value;
-            }
-            if let Some(value) = events.pressure[channel] {
-                self.pressure[channel] = value;
-            }
-        }
-
         let assignments = self.midi_assignments();
-        let claimed = claimed_channels(&assignments);
-        let release_all = events.all_notes_off || overflow;
-        // A same-offset choke removes every NoteOn it matches before any slot arbitrates.
-        let mut strikes = events.note_ons;
-        if events.any_choke {
-            strikes.retain(|owner| {
-                !events.local_events().any(
-                    |event| matches!(event, PartEvent::Choke(address) if address.matches(owner)),
-                )
-            });
-        }
+        let laws = NoteLaws {
+            assignments,
+            claimed: claimed_channels(&assignments),
+            reference_key: REFERENCE_KEYS,
+        };
+        let flags = ResolveFlags {
+            release_all: events.all_notes_off_requested() || overflow,
+            apply_tunings: !overflow,
+        };
+        let parts = self.parts.resolve(events, &laws, flags);
         let mut resolved = ResolvedEvents {
             triggers: TriggerGroup::new(),
             chokes: 0,
             panic: false,
         };
-
-        for (slot, &assignment) in assignments.iter().enumerate() {
-            let accepts_owner = |owner: NoteOwner| {
-                assignment_matches(
-                    assignment,
-                    mxm_model_drums_dsp::FIRST_NOTE + slot as u8,
-                    owner,
-                    claimed,
-                    FixedChannelCollision::ExcludeClaimed,
-                )
-            };
-
-            // The stored owner is matched on its own terms, not through the current assignment:
-            // reassigning a slot's channel while its tail rings must not strand that note.
-            if let Some(owner) = self.owner[slot] {
-                let (mut choked, mut released, mut tuning) = (false, false, None);
-                for event in events.local_events() {
-                    match event {
-                        PartEvent::Choke(address) if address.matches(owner) => choked = true,
-                        PartEvent::Off(address) if address.matches(owner) => released = true,
-                        PartEvent::Tuning { address, semitones }
-                            if !overflow && address.matches(owner) =>
-                        {
-                            tuning = Some(semitones);
-                        }
-                        _ => {}
-                    }
-                }
-                // Reduced, not replayed, so host order cannot matter.
-                if choked {
-                    resolved.chokes |= 1 << slot;
-                    self.owner[slot] = None;
-                    self.owns_expression[slot] = false;
-                    self.tuning[slot] = 0.0;
-                } else {
-                    if let Some(semitones) = tuning.filter(|_| self.owns_expression[slot]) {
-                        self.tuning[slot] = semitones;
-                    }
-                    if released {
-                        self.owns_expression[slot] = false;
-                    }
-                }
+        for slot in 0..SLOT_COUNT {
+            if parts.chokes[slot] {
+                resolved.chokes |= 1 << slot;
             }
-            if release_all {
-                self.owns_expression[slot] = false;
-            }
-
-            let winner = strikes.resolve(
-                accepts_owner,
-                // A total order, so host order never picks the owner.
-                |candidate, current| {
-                    (
-                        candidate.owner.key,
-                        candidate.strike.to_bits(),
-                        candidate.owner.note_id,
-                        candidate.owner.channel,
-                    ) > (
-                        current.owner.key,
-                        current.strike.to_bits(),
-                        current.owner.note_id,
-                        current.owner.channel,
-                    )
-                },
-                // A hit is its own velocity: the winner's (the drum machine's, owner 2026-09-20).
-                f32::max,
-            );
-
-            if let Some(winner) = winner {
-                let owner = winner.owner;
-                self.owner[slot] = Some(owner);
-                self.owns_expression[slot] = true;
-                self.slot_channel[slot] = owner.channel;
-                self.chromatic_pitch[slot] = if assignment == PartAssignment::FixedNote {
-                    0.0
-                } else {
-                    f32::from(owner.key) - CHROMATIC_REFERENCE_KEY
-                };
-                self.tuning[slot] = 0.0;
-                for event in events.local_events().filter(|_| !overflow) {
-                    if let PartEvent::Tuning { address, semitones } = event
-                        && address.matches(owner)
-                    {
-                        self.tuning[slot] = semitones;
-                    }
-                }
-                resolved.triggers.push(slot, winner.owner_strike);
+            if let Some(strike) = parts.strikes[slot] {
+                resolved.triggers.push(slot, strike);
             }
         }
         resolved
@@ -495,10 +389,11 @@ impl MxmModelDrums {
             for (control, param) in patch.controls.iter_mut().zip(params.controls.all()) {
                 *control = param.value();
             }
-            let channel = self.slot_channel[index] as usize % NUM_CHANNELS;
-            patch.pitch =
-                (self.chromatic_pitch[index] + 2.0 * self.bend[channel] + self.tuning[index])
-                    .clamp(-48.0, 48.0);
+            let channel = self.parts.channel(index) as usize % NUM_CHANNELS;
+            patch.pitch = (self.parts.chromatic_pitch(index)
+                + 2.0 * self.parts.bend(channel)
+                + self.parts.tuning(index))
+            .clamp(-48.0, 48.0);
         }
     }
 
@@ -530,10 +425,12 @@ impl MxmModelDrums {
                 self.params.lfo3_shape.value().dsp(),
             ],
             wheel: std::array::from_fn(|slot| {
-                self.wheel[self.slot_channel[slot] as usize % NUM_CHANNELS]
+                self.parts
+                    .wheel(self.parts.channel(slot) as usize % NUM_CHANNELS)
             }),
             pressure: std::array::from_fn(|slot| {
-                self.pressure[self.slot_channel[slot] as usize % NUM_CHANNELS]
+                self.parts
+                    .pressure(self.parts.channel(slot) as usize % NUM_CHANNELS)
             }),
         };
         (modulation, self.params.master.smoothed.next())
@@ -656,14 +553,7 @@ impl Plugin for MxmModelDrums {
 
     fn reset(&mut self) {
         self.engine.reset();
-        self.bend = [0.0; NUM_CHANNELS];
-        self.wheel = [0.0; NUM_CHANNELS];
-        self.pressure = [0.0; NUM_CHANNELS];
-        self.slot_channel = [0; SLOT_COUNT];
-        self.tuning = [0.0; SLOT_COUNT];
-        self.chromatic_pitch = [0.0; SLOT_COUNT];
-        self.owner = [None; SLOT_COUNT];
-        self.owns_expression = [false; SLOT_COUNT];
+        self.parts = PartState::new();
         self.engine
             .reset_output_destinations(&self.output_destinations());
     }
@@ -912,7 +802,7 @@ mod tests {
             key: Key::Number(36),
             velocity: 0.0,
         }]));
-        assert!(!kit.owns_expression[0]);
+        assert!(!kit.parts.owns_expression(0));
         assert_eq!(kit.resolve_events(&group([choke(0, 36, None)])).chokes, 1);
 
         let mut plugin = MxmModelDrums::default();

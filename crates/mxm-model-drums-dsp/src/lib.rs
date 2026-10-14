@@ -41,7 +41,7 @@ pub use synth_kick::{Controls, Metal, MetalBand, Middle, SynthKick, SynthKickSpe
 pub use wires::{WIRE_GROUPS, WireGroupSpec, WireReport, WireSetSpec};
 
 /// Slots the instrument holds.
-pub const SLOT_COUNT: usize = 16;
+pub const SLOT_COUNT: usize = mxm_drum_engine::SLOT_COUNT;
 /// The MIDI note of slot 0 in Kit mode.
 pub const FIRST_NOTE: u8 = 36;
 /// The MIDI note of slot 15.

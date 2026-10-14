@@ -3,7 +3,8 @@ name = "mxm-model-drums-dsp"
 description = "Framework-free DSP for mxm-model-drums: its drum models and the sixteen-slot engine"
 version.workspace = true
 edition.workspace = true
-# The collection's modulation standard, output router, generators and guards, all framework-free; no GUI
+# The collection's modulation standard, output router, generators, guards and the drum engines'
+# shared frames, all framework-free; no GUI
 # or plugin-framework types.
 rust-version = "1.87"
 license.workspace = true
@@ -11,6 +12,7 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+mxm-drum-engine.workspace = true
 mxm-dsp.workspace = true
 mxm-modulation.workspace = true
 mxm-part-routing.workspace = true

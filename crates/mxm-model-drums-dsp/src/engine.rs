@@ -27,27 +27,18 @@ use crate::SLOT_COUNT;
 use crate::model::CONTROLS;
 use crate::synth_kick::{Controls, SynthKick, SynthKickSpec};
 use crate::{damped_kick, ringing_kick, twf_snare};
+pub use mxm_drum_engine::{CHOKE_GROUP_MAX, LfoShape, ModulationPatch, OutputFrame, TriggerGroup};
+use mxm_drum_engine::{LFO_SEEDS, Lfo, OUTPUT_TRANSFER_SECONDS, RANDOM_SEED, hash_bipolar};
 use mxm_dsp::guard::finite_or;
 use mxm_modulation::standard;
 use mxm_part_routing::{Destination, DestinationRouter};
-use mxm_rng::{Xorshift64, map};
+use mxm_rng::Xorshift64;
 
-/// Highest assignable choke group; 0 means the slot is in none.
-pub const CHOKE_GROUP_MAX: u8 = 16;
 /// Route slots a drum holds (the brief: `route1`…`route4`).
 pub const ROUTES: usize = 4;
-const OUTPUT_TRANSFER_SECONDS: f32 = 0.002;
 /// **Chosen**, `mxm-drum-machine`'s: the fade that ends a ring a retrigger, a choke or a model change
 /// cuts. Short enough to feel immediate, long enough to bury the step.
 const RETIRE_SECONDS: f32 = 0.005;
-const RANDOM_SEED: u64 = 0x243f_6a88_85a3_08d3;
-/// Distinct, because three LFOs sharing a seed would step together for ever on sample and hold.
-const LFO_SEEDS: [u64; 3] = [
-    0x2545_F491_4F6C_DD1D,
-    0x1319_8A2E_0370_7344,
-    0x5851_F42D_4C95_7F2D,
-];
-
 /// A slot's model: the catalogue's stepped id (the brief, Appendix A), append-only. An id without a
 /// model in this build — reserved or unassigned — is silence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -223,154 +214,6 @@ impl Default for SlotPatch {
             choke_group: 0,
             routes: [Route::default(); ROUTES],
         }
-    }
-}
-
-/// Shapes of the three kit LFOs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LfoShape {
-    #[default]
-    Sine,
-    Triangle,
-    RampUp,
-    RampDown,
-    Square,
-    SampleHold,
-}
-
-/// The kit's performed sources for one sample.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ModulationPatch {
-    pub lfo_rate_hz: [f32; 3],
-    pub lfo_shape: [LfoShape; 3],
-    pub wheel: [f32; SLOT_COUNT],
-    pub pressure: [f32; SLOT_COUNT],
-}
-
-impl Default for ModulationPatch {
-    /// The brief's defaults: 0.70, 1.30 and 4.00 Hz; Sine, Triangle, Sine.
-    fn default() -> Self {
-        Self {
-            lfo_rate_hz: [0.7, 1.3, 4.0],
-            lfo_shape: [LfoShape::Sine, LfoShape::Triangle, LfoShape::Sine],
-            wheel: [0.0; SLOT_COUNT],
-            pressure: [0.0; SLOT_COUNT],
-        }
-    }
-}
-
-/// Main stereo and the sixteen mono slot outputs for one sample.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OutputFrame {
-    pub main: [f32; 2],
-    pub individual: [f32; SLOT_COUNT],
-}
-
-impl Default for OutputFrame {
-    fn default() -> Self {
-        Self {
-            main: [0.0; 2],
-            individual: [0.0; SLOT_COUNT],
-        }
-    }
-}
-
-/// Trigger assertions at one sample offset: one velocity a slot, no allocation.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TriggerGroup {
-    velocities: [f32; SLOT_COUNT],
-    mask: u16,
-}
-
-impl Default for TriggerGroup {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl TriggerGroup {
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            velocities: [0.0; SLOT_COUNT],
-            mask: 0,
-        }
-    }
-
-    /// A hit on `slot` at `velocity` (0–1); two on one slot keep the harder.
-    pub fn push(&mut self, slot: usize, velocity: f32) {
-        if slot < SLOT_COUNT && velocity.is_finite() && velocity > 0.0 {
-            self.mask |= 1 << slot;
-            self.velocities[slot] = self.velocities[slot].max(velocity.clamp(0.0, 1.0));
-        }
-    }
-
-    #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.mask == 0
-    }
-}
-
-/// A free-running kit LFO, `mxm-drum-machine`'s.
-#[derive(Debug, Clone, Copy)]
-struct Lfo {
-    phase: f64,
-    held: f32,
-    noise: Xorshift64,
-    seed: u64,
-}
-
-impl Lfo {
-    fn new(seed: u64) -> Self {
-        let mut lfo = Self {
-            phase: 0.0,
-            held: 0.0,
-            noise: Xorshift64::from_state(seed),
-            seed,
-        };
-        lfo.draw();
-        lfo
-    }
-
-    /// The sample-and-hold sequence's next value: its own generator, drawn once a cycle.
-    fn draw(&mut self) {
-        self.held = hash_bipolar(self.noise.next_u64());
-    }
-
-    /// The value at the current phase.
-    fn value(&self, shape: LfoShape) -> f32 {
-        let phase = self.phase as f32;
-        match shape {
-            LfoShape::Sine => (std::f32::consts::TAU * phase).sin(),
-            LfoShape::Triangle => 4.0 * (phase - (phase + 0.5).floor()).abs() - 1.0,
-            LfoShape::RampUp => 2.0 * phase - 1.0,
-            LfoShape::RampDown => 1.0 - 2.0 * phase,
-            LfoShape::Square => {
-                if phase < 0.5 {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
-            LfoShape::SampleHold => self.held,
-        }
-    }
-
-    /// One sample on: the phase moves, and sample and hold draws at each wrap, whether or not
-    /// anything reads the value.
-    fn advance(&mut self, rate_hz: f32, sample_rate: f32) {
-        let rate = f64::from(finite_or(rate_hz, 1.0).clamp(0.01, 40.0));
-        let previous = self.phase;
-        self.phase = (self.phase + rate / f64::from(sample_rate)).fract();
-        if self.phase < previous {
-            self.draw();
-        }
-    }
-
-    fn reset(&mut self) {
-        self.phase = 0.0;
-        self.noise = Xorshift64::from_state(self.seed);
-        self.draw();
     }
 }
 
@@ -650,12 +493,12 @@ impl Engine {
         }
         let mut struck_groups: u32 = 0;
         for (index, patch) in patches.iter().enumerate() {
-            if triggers.mask & (1 << index) != 0 && patch.choke_group != 0 {
+            if triggers.mask() & (1 << index) != 0 && patch.choke_group != 0 {
                 struck_groups |= 1 << patch.choke_group.min(CHOKE_GROUP_MAX);
             }
         }
         for (index, (slot, patch)) in self.slots.iter_mut().zip(patches).enumerate() {
-            let struck = triggers.mask & (1 << index) != 0;
+            let struck = triggers.mask() & (1 << index) != 0;
             if !struck
                 && patch.choke_group != 0
                 && struck_groups & (1 << patch.choke_group.min(CHOKE_GROUP_MAX)) != 0
@@ -664,11 +507,11 @@ impl Engine {
             }
         }
         for (index, (slot, patch)) in self.slots.iter_mut().zip(patches).enumerate() {
-            if triggers.mask & (1 << index) == 0 {
+            if triggers.mask() & (1 << index) == 0 {
                 continue;
             }
             // A hit is its own velocity, whatever else is struck on the same sample.
-            slot.velocity = triggers.velocities[index];
+            slot.velocity = triggers.velocity(index);
             slot.random = hash_bipolar(self.random_state.next_u64());
             let sources = Sources {
                 // As they stand at this sample, which `process_routed` renders next.
@@ -794,11 +637,4 @@ impl Engine {
         }
         self.random_state = Xorshift64::from_state(RANDOM_SEED);
     }
-}
-
-/// One Random draw: `standard::random` of a uniform draw.
-#[inline]
-fn hash_bipolar(bits: u64) -> f32 {
-    let unit = map::unit_f32_closed((bits >> 32) as u32);
-    standard::random(unit)
 }
