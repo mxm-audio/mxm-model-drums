@@ -13,7 +13,7 @@ Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mx
   snare and the Damped kick. Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
-  `mxm-part-routing` (the outputs) and `mxm-rng` (the generators), all framework-free. No GUI or plugin-framework types.
+  `mxm-part-routing` (the outputs), `mxm-rng` (the generators) and `mxm-dsp` (the finite guard), all framework-free. No GUI or plugin-framework types.
 - **Method:** `research:physical-modelling/physical-modelling-synthesis.md`, `drum-membranes.md` and
   `snare-wires.md`. **No existing physical-modelling implementation was opened, and none may be**
   (`research:physical-modelling/AGENTS.md`, *Don't open existing implementations*).

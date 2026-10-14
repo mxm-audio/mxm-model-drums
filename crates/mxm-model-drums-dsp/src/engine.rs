@@ -27,6 +27,7 @@ use crate::SLOT_COUNT;
 use crate::model::CONTROLS;
 use crate::synth_kick::{Controls, SynthKick, SynthKickSpec};
 use crate::{damped_kick, ringing_kick, twf_snare};
+use mxm_dsp::guard::finite_or;
 use mxm_modulation::standard;
 use mxm_part_routing::{Destination, DestinationRouter};
 use mxm_rng::{Xorshift64, map};
@@ -800,9 +801,4 @@ impl Engine {
 fn hash_bipolar(bits: u64) -> f32 {
     let unit = map::unit_f32_closed((bits >> 32) as u32);
     standard::random(unit)
-}
-
-#[inline]
-fn finite_or(value: f32, fallback: f32) -> f32 {
-    if value.is_finite() { value } else { fallback }
 }
