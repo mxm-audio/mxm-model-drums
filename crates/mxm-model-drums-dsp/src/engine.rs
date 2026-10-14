@@ -29,6 +29,7 @@ use crate::synth_kick::{Controls, SynthKick, SynthKickSpec};
 use crate::{damped_kick, ringing_kick, twf_snare};
 use mxm_modulation::standard;
 use mxm_part_routing::{Destination, DestinationRouter};
+use mxm_rng::{Xorshift64, map};
 
 /// Highest assignable choke group; 0 means the slot is in none.
 pub const CHOKE_GROUP_MAX: u8 = 16;
@@ -314,7 +315,7 @@ impl TriggerGroup {
 struct Lfo {
     phase: f64,
     held: f32,
-    noise: u64,
+    noise: Xorshift64,
     seed: u64,
 }
 
@@ -323,7 +324,7 @@ impl Lfo {
         let mut lfo = Self {
             phase: 0.0,
             held: 0.0,
-            noise: seed,
+            noise: Xorshift64::from_state(seed),
             seed,
         };
         lfo.draw();
@@ -332,8 +333,7 @@ impl Lfo {
 
     /// The sample-and-hold sequence's next value: its own generator, drawn once a cycle.
     fn draw(&mut self) {
-        self.noise = xorshift64(self.noise);
-        self.held = hash_bipolar(self.noise);
+        self.held = hash_bipolar(self.noise.next_u64());
     }
 
     /// The value at the current phase.
@@ -368,7 +368,7 @@ impl Lfo {
 
     fn reset(&mut self) {
         self.phase = 0.0;
-        self.noise = self.seed;
+        self.noise = Xorshift64::from_state(self.seed);
         self.draw();
     }
 }
@@ -558,7 +558,7 @@ pub struct Engine {
     /// Sixteen, on the heap: two voices a model a slot, about half a megabyte a model in all.
     slots: Box<[Slot]>,
     lfos: [Lfo; 3],
-    random_state: u64,
+    random_state: Xorshift64,
     sample_rate: f32,
 }
 
@@ -582,7 +582,7 @@ impl Engine {
             prototypes,
             slots,
             lfos: std::array::from_fn(|i| Lfo::new(LFO_SEEDS[i])),
-            random_state: RANDOM_SEED,
+            random_state: Xorshift64::from_state(RANDOM_SEED),
             sample_rate: rate,
         };
         engine.set_transfer();
@@ -668,8 +668,7 @@ impl Engine {
             }
             // A hit is its own velocity, whatever else is struck on the same sample.
             slot.velocity = triggers.velocities[index];
-            self.random_state = xorshift64(self.random_state);
-            slot.random = hash_bipolar(self.random_state);
+            slot.random = hash_bipolar(self.random_state.next_u64());
             let sources = Sources {
                 // As they stand at this sample, which `process_routed` renders next.
                 lfo: std::array::from_fn(|i| self.lfos[i].value(modulation.lfo_shape[i])),
@@ -792,22 +791,14 @@ impl Engine {
         for lfo in &mut self.lfos {
             lfo.reset();
         }
-        self.random_state = RANDOM_SEED;
+        self.random_state = Xorshift64::from_state(RANDOM_SEED);
     }
-}
-
-#[inline]
-fn xorshift64(mut value: u64) -> u64 {
-    value ^= value << 13;
-    value ^= value >> 7;
-    value ^= value << 17;
-    value
 }
 
 /// One Random draw: `standard::random` of a uniform draw.
 #[inline]
 fn hash_bipolar(bits: u64) -> f32 {
-    let unit = ((bits >> 40) as u32) as f32 / ((1_u32 << 24) - 1) as f32;
+    let unit = map::unit_f32_closed((bits >> 32) as u32);
     standard::random(unit)
 }
 

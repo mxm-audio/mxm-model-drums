@@ -9,6 +9,7 @@ use mxm_listening::audibility::{Thresholds, Vocabulary};
 use mxm_listening::compare::{Comparison, compare_to_set};
 use mxm_listening::describe::{Options, describe_with};
 use mxm_listening::{Family, Report, Sound};
+use mxm_rng::Xorshift64Star;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -302,21 +303,12 @@ pub fn early_fundamental(r: &Report) -> Option<f64> {
         .min_by(f64::total_cmp)
 }
 
-/// Deterministic normal draws (xorshift64* and Box–Muller).
-pub struct Rng(pub u64);
-
-impl Rng {
-    pub fn uniform(&mut self) -> f64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        ((self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 + 0.5) / (1u64 << 53) as f64
-    }
-
-    pub fn normal(&mut self) -> f64 {
-        let (u, v) = (self.uniform(), self.uniform());
-        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
-    }
+/// A deterministic normal draw: `mxm-rng`'s xorshift64* through Box–Muller, each uniform taken at
+/// the centre of its step so neither is ever zero.
+pub fn normal(rng: &mut Xorshift64Star) -> f64 {
+    let mut uniform = || ((rng.next_u64() >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+    let (u, v) = (uniform(), uniform());
+    (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
 /// One listening point's targets: the layers at its softest tenth, its middle and its loudest tenth.
@@ -536,7 +528,7 @@ pub fn add_kit(x: &mut [f32], rate: u32) {
     let mut wires = Band::new(2_000.0, std::f64::consts::FRAC_1_SQRT_2, fs);
     let mut wires2 = Band::new(2_000.0, std::f64::consts::FRAC_1_SQRT_2, fs);
     let follow = 1.0 - (-1.0 / (0.002 * fs)).exp();
-    let (mut envelope, mut noise) = (0.0f64, 0x2545_F491_4F6C_DD1Du64);
+    let (mut envelope, mut noise) = (0.0f64, Xorshift64Star::from_state(0x2545_F491_4F6C_DD1D));
     for sample in x.iter_mut() {
         let dry = f64::from(*sample);
         let mut ring = 0.0;
@@ -549,12 +541,7 @@ pub fn add_kit(x: &mut [f32], rate: u32) {
         let mut wet = ring;
         if buzz > 0.0 {
             envelope += follow * (motion.abs() - envelope);
-            noise ^= noise >> 12;
-            noise ^= noise << 25;
-            noise ^= noise >> 27;
-            let white = (noise.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64
-                / (1u64 << 52) as f64
-                - 1.0;
+            let white = noise.bipolar_f64();
             let high = wires2.tick(wires.tick(white).1).1;
             wet += buzz * envelope * high;
         }
@@ -861,7 +848,7 @@ pub fn search<V: Voice>(
     let n = problem.dims();
     let mut mean = start.to_vec();
     let mut sigma = vec![sigma0; n];
-    let mut rng = Rng(seed.max(1) ^ 0x9E37_79B9_7F4A_7C15);
+    let mut rng = Xorshift64Star::from_state(seed.max(1) ^ 0x9E37_79B9_7F4A_7C15);
     let elite = (pop / 4).max(2);
     let (mut best_x, mut best) = (mean.clone(), evaluate(problem, &mean, signs, false).0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -880,7 +867,7 @@ pub fn search<V: Voice>(
                         let step = if frozen[i] {
                             0.0
                         } else {
-                            sigma[i] * rng.normal()
+                            sigma[i] * normal(&mut rng)
                         };
                         (mean[i] + step).clamp(0.0, 1.0)
                     })

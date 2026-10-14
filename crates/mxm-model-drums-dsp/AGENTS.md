@@ -12,8 +12,8 @@ Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mx
 - **Status:** the sixteen-slot engine (`engine.rs`) plays three models: the Ringing kick, the TWF
   snare and the Damped kick. Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
-- **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law) and
-  `mxm-part-routing` (the outputs), both framework-free. No GUI or plugin-framework types.
+- **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
+  `mxm-part-routing` (the outputs) and `mxm-rng` (the generators), all framework-free. No GUI or plugin-framework types.
 - **Method:** `research:physical-modelling/physical-modelling-synthesis.md`, `drum-membranes.md` and
   `snare-wires.md`. **No existing physical-modelling implementation was opened, and none may be**
   (`research:physical-modelling/AGENTS.md`, *Don't open existing implementations*).

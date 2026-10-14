@@ -22,6 +22,8 @@
 //! Steep input runs the force through the band-pass twice, 12 dB an octave, so a band takes the
 //! force's content there.
 
+use mxm_rng::Xorshift64Star;
+
 /// Energy below which a band is silent and parks, in the band's own (force² · s) units.
 const PARK_ENERGY: f64 = 1e-24;
 
@@ -81,7 +83,7 @@ struct Band {
 pub(crate) struct Residual {
     bands: Vec<Band>,
     steep: bool,
-    noise: u64,
+    noise: Xorshift64Star,
     gain: f64,
     dt: f64,
     quiet: bool,
@@ -120,7 +122,7 @@ impl Residual {
         Self {
             bands,
             steep,
-            noise: 0x9E37_79B9_7F4A_7C15,
+            noise: Xorshift64Star::from_state(0x9E37_79B9_7F4A_7C15),
             gain,
             dt: 1.0 / sample_rate,
             quiet: true,
@@ -129,11 +131,7 @@ impl Residual {
 
     /// xorshift64*, uniform in [−1, 1): deterministic, so a render is reproducible.
     fn white(&mut self) -> f64 {
-        self.noise ^= self.noise >> 12;
-        self.noise ^= self.noise << 25;
-        self.noise ^= self.noise >> 27;
-        let bits = self.noise.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11;
-        bits as f64 / (1u64 << 52) as f64 - 1.0
+        self.noise.bipolar_f64()
     }
 
     pub(crate) fn tick(&mut self, force: f64) -> f64 {
