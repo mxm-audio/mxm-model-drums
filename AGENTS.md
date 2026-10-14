@@ -149,7 +149,7 @@ breaks another is a broken change. CI builds and tests on all three when started
 
 | Crate | MSRV | Why |
 |---|---|---|
-| `crates/mxm-model-drums-dsp` | **1.87** | Runtime dependencies `mxm-modulation`, `mxm-part-routing`, `mxm-rng`, `mxm-dsp` and `mxm-drum-engine` only, all dependency-free at this floor; the plugin's sixteen-slot engine and its Ringing kick, and the P1a spike's struck membrane. **Verified on 1.87**, library |
+| `crates/mxm-model-drums-dsp` | **1.87** | Runtime dependencies `mxm-modulation`, `mxm-part-routing`, `mxm-rng`, `mxm-dsp` and `mxm-drum-engine` only, all framework-free kit crates at this floor (`mxm-drum-engine` builds on three of the others); the plugin's sixteen-slot engine and its Ringing kick, and the P1a spike's struck membrane. **Verified on 1.87**, library |
 | `plugins/mxm-model-drums` | **1.95** | Its paged sixteen-slot editor pulls in egui; depends on `mxm-model-drums-dsp`, which stays at 1.87 |
 
 ## Licensing

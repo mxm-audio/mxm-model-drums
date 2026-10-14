@@ -49,8 +49,6 @@ fn legacy_note(voice_id: VoiceID, channel: Channel, key: Key) -> (Option<i32>, u
 const INTERNAL_BLOCK: usize = 64;
 /// The Kit key slot 0 answers on; slot `n` answers on `FIRST_KEY + n`.
 const FIRST_KEY: u8 = mxm_model_drums_dsp::FIRST_NOTE;
-/// Every slot's chromatic reference: note 60.
-const REFERENCE_KEYS: [f32; SLOT_COUNT] = [CHROMATIC_REFERENCE_KEY; SLOT_COUNT];
 const NUM_CHANNELS: usize = 16;
 const MAX_GROUP_NOTE_EVENTS: usize = 256;
 const DEV_VIEW_CC: u8 = 119;
@@ -214,8 +212,6 @@ impl Collect for EventGroup {
 struct NoteLaws {
     assignments: [PartAssignment; SLOT_COUNT],
     claimed: u16,
-    /// The key each slot's model sits at its own concert pitch on, for a chromatic owner.
-    reference_key: [f32; SLOT_COUNT],
 }
 
 impl PartPolicy for NoteLaws {
@@ -262,7 +258,7 @@ impl PartPolicy for NoteLaws {
         if self.assignments[slot] == PartAssignment::FixedNote {
             0.0
         } else {
-            f32::from(owner.key) - self.reference_key[slot]
+            f32::from(owner.key) - CHROMATIC_REFERENCE_KEY
         }
     }
 }
@@ -318,7 +314,6 @@ impl MxmModelDrums {
         let laws = NoteLaws {
             assignments,
             claimed: claimed_channels(&assignments),
-            reference_key: REFERENCE_KEYS,
         };
         let flags = ResolveFlags {
             release_all: events.all_notes_off_requested() || overflow,
