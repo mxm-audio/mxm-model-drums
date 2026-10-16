@@ -1,5 +1,6 @@
 //! mxm-model-drums through MXM Player's real CLAP boundary: ordinary discovery, the stereo layout,
-//! a Kit hit that plays the Ringing kick, the general host names, and CLAP state.
+//! Init's kit on every Kit note, the general host names, CLAP state, a model built on demand, and
+//! soft hits on a loud crash's ring.
 //!
 //! Build first with `cargo xtask bundle mxm-model-drums --release`.
 
@@ -61,14 +62,14 @@ fn player_skips_the_full_layout_and_selects_stereo_compatibility() {
     assert_eq!(plugin.params.len(), 650, "the brief's 650 parameters");
 }
 
-/// Init plays: two Kit notes each sound, finite and under full scale.
+/// Init plays its kit: every Kit note sounds, finite and under full scale.
 #[test]
-fn a_kit_hit_plays_the_ringing_kick() {
+fn every_kit_note_plays_init_s_drum() {
     let Some(mut session) = loaded("model-drums-kit-hit") else {
         eprintln!("{SKIP}");
         return;
     };
-    for note in [36, 51] {
+    for note in 36..=51 {
         let audio = render(&mut session, note);
         let peak = audio.iter().fold(0.0f32, |p, s| p.max(s.abs()));
         assert!(audio.iter().all(|s| s.is_finite()), "note {note}");
@@ -145,4 +146,92 @@ fn the_model_selector_plays_the_snare() {
     assert!(snare.iter().all(|s| s.is_finite()));
     assert!(peak > 0.05 && peak < 1.0, "peak {peak}");
     assert_ne!(snare, kick);
+}
+
+/// How bright a render is: its first difference's power against its own, about `(2πf/rate)²` for a
+/// tone at `f` — a kick's thump reads near nothing, a cymbal's wash near one.
+fn brightness(x: &[f32]) -> f32 {
+    let power: f32 = x.iter().map(|s| s * s).sum();
+    let edges: f32 = x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+    edges / power.max(f32::MIN_POSITIVE)
+}
+
+/// A kit model is built off the audio thread when a slot asks for it (`plans/plan-synth-snare.md`
+/// §5): the slot plays the model it has until the new one arrives, then the crash plays.
+#[test]
+fn a_kit_model_arrives_and_plays() {
+    let Some(mut session) = loaded("model-drums-kit") else {
+        eprintln!("{SKIP}");
+        return;
+    };
+    let kick = render(&mut session, 36);
+    assert!(
+        brightness(&kick) < 0.01,
+        "the kick reads {}",
+        brightness(&kick)
+    );
+    let (id, _) = slot_1(&mut session, "Model");
+    session.app().set_parameter(id, 15.0);
+    session.advance_blocks(2).unwrap();
+    assert_eq!(slot_1(&mut session, "Model").1, "Crash 17");
+    let mut crash = Vec::new();
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        crash = render(&mut session, 36);
+        if brightness(&crash) > 0.05 {
+            break;
+        }
+    }
+    let peak = crash.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+    assert!(crash.iter().all(|s| s.is_finite()));
+    assert!(peak > 0.05 && peak < 1.0, "peak {peak}");
+    assert!(
+        brightness(&crash) > 0.05,
+        "the crash reads {}",
+        brightness(&crash)
+    );
+}
+
+/// The crash (note 49) struck at `loud` velocities, `every` blocks apart, then at `soft` ones, then
+/// left to ring; the left channel, and the sample the last hit fell on.
+fn loud_then_soft(name: &str, loud: &[f64], soft: &[f64], every: u64) -> Option<(Vec<f32>, usize)> {
+    let mut session = loaded(name)?;
+    session.advance_blocks(2).unwrap();
+    session.clear_capture();
+    let mut last = 0;
+    for &velocity in loud.iter().chain(soft) {
+        last = session.captured().len() / 2;
+        session.app().note_on(49, velocity);
+        session.advance_blocks(1).unwrap();
+        session.app().note_off(49);
+        session.advance_blocks(every - 1).unwrap();
+    }
+    session.advance_blocks(300).unwrap();
+    let left = session.captured().iter().step_by(2).copied().collect();
+    Some((left, last))
+}
+
+/// The owner's case (2026-10-16: "If I press 8+ loud notes and the a few soft ones, the loud stops
+/// ringing out"): ten loud crash hits, then three soft ones, each 0.04 to 0.16 s apart. The soft
+/// hits only add to the loud ring: it is no quieter for them, within the noise's 0.5 dB.
+#[test]
+fn soft_hits_leave_a_loud_crash_ringing() {
+    let loud = [1.0, 0.86, 0.97, 0.9, 1.0, 0.88, 0.95, 0.92, 0.99, 0.87];
+    let energy = |x: &[f32]| x.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
+    for (every, soft) in [(4u64, 0.3), (8, 0.15), (15, 0.3)] {
+        let Some((with, last)) =
+            loud_then_soft("model-drums-soft-on-loud", &loud, &[soft; 3], every)
+        else {
+            eprintln!("{SKIP}");
+            return;
+        };
+        let (alone, _) = loud_then_soft("model-drums-loud-alone", &loud, &[], every).unwrap();
+        // From 0.3 s after the last soft hit, 1.5 s.
+        let window = last + 14_400..last + 86_400;
+        let change = 10.0 * (energy(&with[window.clone()]) / energy(&alone[window])).log10();
+        assert!(
+            change > -0.5,
+            "every {every} blocks, soft {soft}: the loud ring {change:+.1} dB"
+        );
+    }
 }

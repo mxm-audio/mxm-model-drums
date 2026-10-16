@@ -118,6 +118,8 @@ technique or paper it comes from.
 - `docs/adding-a-drum-model.md`: the route from a recorded drum to a model a slot plays. A guide, owned here since the split (2026-10-06).
 - `docs/modelling-a-cymbal.md`: the cymbal's branch of that route, the checks before a page reaches
   the owner, and why Big Rusty's cymbals took four pages (2026-10-12).
+- `docs/hand-tuning-a-drum.md`: tuning a drum's sound by hand against its recording: the loop, the
+  readings, the patch's levers and what they found on Big Rusty's kick and snare (2026-10-14).
 - `plans/`: the plans of work since the split. `plan-synth-snare.md` is the snare by TWF, and the
   tool that builds a TWF patch from a recorded drum (2026-10-08).
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,
@@ -186,6 +188,6 @@ are checked later, together.
 
 | Doc | Scope |
 |---|---|
-| [`crates/mxm-model-drums-dsp/AGENTS.md`](crates/mxm-model-drums-dsp/AGENTS.md) | mxm-model-drums' DSP: the sixteen-slot engine, the TWF snare, the Damped kick and the Ringing kick (the synthesized kick at its tuned reference, twenty general controls), beside the plan's P1a impact spike: air-loaded batter and resonant heads coupled by the shell's air, a Hunt–Crossley striker, the calibrated glide and upward cascade, dense residual, snare wires and near-field microphone, and the reference kick and snare fitted to research-only recordings |
+| [`crates/mxm-model-drums-dsp/AGENTS.md`](crates/mxm-model-drums-dsp/AGENTS.md) | mxm-model-drums' DSP: the sixteen-slot engine, its models built when a slot asks for them, the TWF snare, the Damped kick, Big Rusty's kit (models 6–21) and the Ringing kick (the synthesized kick at its tuned reference, twenty general controls), beside the plan's P1a impact spike: air-loaded batter and resonant heads coupled by the shell's air, a Hunt–Crossley striker, the calibrated glide and upward cascade, dense residual, snare wires and near-field microphone, and the reference kick and snare fitted to research-only recordings |
 | [`plugins/AGENTS.md`](plugins/AGENTS.md) | Shared plugin conventions: nice-plug, the init patch, presets, `process()` rules, the editor contract, and installing a bundle in a DAW |
 | [`plugins/mxm-model-drums/AGENTS.md`](plugins/mxm-model-drums/AGENTS.md) | Model-drums identity, the 650 permanent parameters (twenty general controls and four routes a slot), Kit/chromatic event ownership read at the strike, two output layouts, Init, telemetry, and the reflowing editor with the model's names and route rows; bundled and validated |

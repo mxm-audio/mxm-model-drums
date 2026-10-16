@@ -9,8 +9,8 @@ instrument: realism is the goal, physical modelling one of its tools (the owner,
 Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
 (both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
-- **Status:** the sixteen-slot engine (`engine.rs`) plays three models: the Ringing kick, the TWF
-  snare and the Damped kick. Beside them the P1a spike's physical membrane voice and three reference
+- **Status:** the sixteen-slot engine (`engine.rs`) plays nineteen models: the Ringing kick, the
+  TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`). Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
   `mxm-part-routing` (the outputs), `mxm-rng` (the generators), `mxm-dsp` (the finite guard) and
@@ -45,15 +45,24 @@ One line each; what every module and example holds, and the costs measured, is i
 - The models, each `controls` (the slot's twenty general controls), `reading` (what the panel reads)
   and `reference()`, an approved patch's export: `src/ringing_kick.rs` (model 1, tuned; 17–20
   unused), `src/twf_snare.rs` (model 4, built; new noise every strike), `src/damped_kick.rs` (model
-  5, built, its soft and middle strikes set by ear; 18–20 unused). What they share: `src/model.rs`.
+  5, built, its soft and middle strikes set by ear; 18–20 unused), and `src/kit.rs` with `src/kit/`
+  (models 6–21, Big Rusty's kit, one control set; each module the fit's `export-spec` of an approved
+  patch in `target/approved/`, its metal and partials exactly). What they share: `src/model.rs`.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
-  two voices a model a slot (a retrigger's cut ring fades over 5 ms; changing a slot's model
-  allocates nothing), three kit LFOs, four routes a slot, the outputs through `mxm-part-routing`.
-  Model IDs are the brief's; `MODELS` lists the available ones, and an unavailable one is silence.
-  Loading a model only when a slot asks for it waits for the catalogue to grow
-  (`plans/plan-synth-snare.md` §5).
+  two voices a slot of a model that restarts (a retrigger's cut ring fades over 5 ms), twelve of one
+  that rings on (the kit: a hit quieter than the ring added to it, the older rings faded once a
+  newer one past its 0.1 s attack is 3 dB louder than them together, the quietest let go when all
+  twelve ring;
+  `Model::rings_on`), three kit LFOs, four
+  routes a slot, the outputs through `mxm-part-routing`. Model IDs are the brief's; `MODELS` lists
+  the available ones, and an unavailable one is silence. **A model is built when a slot asks for it**
+  (`plans/plan-synth-snare.md` §5): a `ModelLibrary` builds each once, its tables shared, and lets go
+  of one no slot plays; offline the engine builds in place, and a realtime host takes the library
+  and hands voices over (`wanting`, `install`, `spare`).
 - `src/lib.rs`: the slot count and the Kit notes (36–51).
-- Tests: `tests/physics.rs` (the plan's §8 physics-sanity row), `tests/engine.rs`, `tests/synth_kick.rs`.
+- Tests: `tests/physics.rs` (the plan's §8 physics-sanity row), `tests/engine.rs`, `tests/synth_kick.rs`;
+  `tests/kit_stress.rs` and `tests/kit_stack.rs` (`--ignored`, release: the kit under random controls,
+  and the stack a kit model needs to build and strike).
 - Examples: `model_drums_synth_kick_cost.rs` and `model_drums_engine_cost.rs` (costs);
   `model_drums_p1a.rs`; the sweeps and probes; `model_drums_glide_check.rs`;
   `model_drums_kick_fit.rs` (the kick's corpus fit); `model_drums_kick_synth_fit.rs` (the
@@ -66,8 +75,14 @@ One line each; what every module and example holds, and the costs measured, is i
   `analyse` shares its line reading and filter fit and must read the same patch as before. Its step
   method tries the next settings ahead on the machine's cores (`steps_ahead`) and must keep
   `step_search`'s result exactly: a build at `--ahead 1` and at the default writes the same patch.
-  `metal.rs` beside it is the cymbal route (`--metal yes`): every layer read, and what is read held
-  out of the step method ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
+  `metal.rs` beside it is the cymbal route (`--metal yes`), Big Rusty's drums' too: every layer
+  read, and what is read held out of the step method ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
+- `tools/drum_gate.py`: the checks a drum passes before the owner's review page, the part of the
+  drum each failure comes from, and the page. `tools/drum_kit.py`: a kit's drums built and gated
+  one at a time at low priority, the passing ones put on the page, whose opening line says what
+  there is to review, what is approved and what waits, with what it fails. `tools/drum_hand.py`:
+  hand-tuning, a build's patch varied by named edits and the readings that show what each did, model
+  against take on every layer ([`hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md)).
 
 # Local Contracts
 
@@ -144,9 +159,12 @@ Why each, and what broke: [NOTES.md § The order of forces](NOTES.md#the-order-o
   within −100 dB of the patch at every velocity. Its values are six figures of the patch, kept as
   tuned (the tables' Q is the patch's 0.7071, not 1/√2). `OUTPUT_TRIM` is measured: the hardest
   strike at zero alone peaks at −1 dBFS ([NOTES.md § The Ringing kick](NOTES.md#the-ringing-kick-and-the-engine)).
-- **The engine's realtime shape.** `Engine::new` and `set_sample_rate` allocate and run where the host
-  allows, never in `process`. `trigger_group`, `choke`, `process_routed` and `reset` allocate and
-  free nothing. A silent slot is not rendered, routed or metered (the owner, 2026-09-30); LFO values
+- **The engine's realtime shape.** `Engine::new`, `set_sample_rate`, `prepare` and a
+  `ModelLibrary`'s builds allocate and run where the host allows, never in `process`. Once its
+  library is taken, `trigger_group`, `choke`, `process_routed`, `reset`, `wanting`, `install` and
+  `spare` allocate and free nothing: displaced voices come back to be freed elsewhere. **A strike
+  copies no patch onto the stack** (`Controls::apply_to`, the voice's own working copies): a patch
+  with metal is 11 kB and a voice 55 kB, and a host's audio thread may be small (2026-10-16). A silent slot is not rendered, routed or metered (the owner, 2026-09-30); LFO values
   are worked out only where read, their phases move every sample. The slots live on the heap.
 - **Realtime shape, even as a spike:** `MembraneDrum::new` allocates and evaluates Bessel functions,
   so it is never called on an audio thread. `tick`, `strike` and `set_strike_point` allocate nothing.
@@ -165,6 +183,19 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
 - **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md)
   §7, not fitting** (the owner, 2026-09-25). A corpus fit's score is not a verdict on the sound. Work
   §5's order: onset, sweep and rest pitch, decay, balance; read the owner's phrases through §7's tables.
+  **The build and the gate draft and check; they do not tune the sound** (the owner, 2026-10-13:
+  "Perhaps the automated way is the wrong way to go?", agreed). The build reads a first draft from
+  the recordings and `tools/drum_gate.py` catches gross faults (rest pitch, missing or extra lines,
+  the recording's hiss); the strike, the body and the balance are tuned by hand, one change at a
+  time against the recording, and where it is taste the owner hears two or three variants side by
+  side: [`docs/hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md), with `tools/drum_hand.py`.
+  **Each method and finding is written there as it is found** (the owner, 2026-10-14: "remember to
+  write all these methods and findings down"). Its rules, from Big Rusty's kit (approved
+  2026-10-16): read an attack note as waveforms and half cycles, and a tail note as texture, before
+  band levels; after changing a loud part, read every band and layer (the page matches loudness);
+  one mode of the drum is one part of the model, or parts whose phases are set; no tick where the
+  take is silent; check a measure against a picture before trusting it. Why: [NOTES.md §
+  Fine-tuning a drum](NOTES.md#fine-tuning-a-drum-in-full).
 - **Run the listener first** (`listen site <site>`, `listen compare --set`; mxm-tools'
   `crates/mxm-listening`) and read its reports before asking the owner what a sound does, and before
   a page goes to them.
@@ -181,10 +212,12 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   when the tools show it inside the reference ranges on the attack, the ring's spectral shape over
   time, and the change from soft to hard.
 - **Measure and model every strike, not only the loudest** (the owner, 2026-10-11): read each layer,
-  and check each against its own takes. **Look at every hit's spectrogram beside its take's before a
-  page goes out, and compare a ring line by line** (`tone.line_level`), not only by bands (2026-10-12:
-  "have you even looked at them?"). A note that comes back means the measure is blind: find one that
-  shows it before rebuilding ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
+  and check each against its own takes. **A drum reaches the owner's page only through
+  `tools/drum_gate.py`** (the owner, 2026-10-12: "Why do you only find out when I tell you?", "Cant
+  you make a script to go through for each drum that guides you through it?"): every check, each
+  against two of the drum's own takes, a verdict per hit, and the pictures it lists looked at. A
+  note that comes back means a measure is blind: add the one that shows it to the gate
+  ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
 - **Fit calibrations across the corpus, not one drum** (the plan's §4.9). Shared physics constants
   (radiation, glide constant, loss law, cascade) take one value per drum type; each recording gets
   only its own physical settings (tunings, damping, head thickness, strike point, microphone, depth,

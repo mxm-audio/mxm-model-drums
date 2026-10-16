@@ -16,7 +16,7 @@ use egui::Ui;
 use mxm_model_drums_dsp::engine::{MODELS, ModelId, ROUTES, RouteTarget};
 use mxm_model_drums_dsp::model::{CONTROLS, Reading};
 use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
-use mxm_model_drums_dsp::{damped_kick, ringing_kick, twf_snare};
+use mxm_model_drums_dsp::{damped_kick, kit, ringing_kick, twf_snare};
 use mxm_ui::control::{self, ParamView, Size, Steps, Wave, Wheel};
 use mxm_ui::space::{MIN_TARGET, SPACE_2, SPACE_3, SPACE_5};
 use mxm_ui::theme::Tokens;
@@ -40,7 +40,7 @@ pub use mxm_preset::PresetUi;
 
 /// The opening size: the quarter-4K budget, hugged. **Measured** by
 /// `the_opening_size_is_the_budget_hugged`, which fails with the size it should be.
-const REFERENCE: (u32, u32) = (1881, 1040);
+const REFERENCE: (u32, u32) = (1903, 783);
 /// The smallest window this editor advertises: the widest card with the workspace's gutters, or
 /// the app bar at its last compact step. **Measured** by the paging and bar checks.
 const MINIMUM: (u32, u32) = (444, 320);
@@ -126,6 +126,7 @@ fn model_panel(model: ModelId) -> &'static Panel {
     match model {
         ModelId::TWF_SNARE => &SNARE_PANEL,
         ModelId::DAMPED_KICK => &DAMPED_PANEL,
+        id if id.0 >= ModelId::KICK_24_OPEN.0 && id.is_available() => &KIT_PANEL,
         _ => &KICK_PANEL,
     }
 }
@@ -146,6 +147,15 @@ const SNARE_PANEL: Panel = Panel {
     noise: &[&[16, 17], &[18, 19, 20]],
     tone: &[&[2, 3]],
     reading: twf_snare::reading,
+};
+
+const KIT_PANEL: Panel = Panel {
+    controls: &KIT,
+    strike: &[&[1, 4], &[6, 7, 5]],
+    waveforms: &[&[8, 10, 12], &[9, 11, 13], &[14, 15]],
+    noise: &[&[16]],
+    tone: &[&[2, 3]],
+    reading: kit::reading,
 };
 
 const DAMPED_PANEL: Panel = Panel {
@@ -295,6 +305,75 @@ const DAMPED: [ModelControl; 17] = [
     ModelControl {
         name: "Noise decay",
         help: "How long that noise lasts.",
+    },
+];
+
+/// The kit's sixteen controls, by number from 1: four registers, each a table and a quarter of the
+/// metal's bands, lowest first, and the noise between the metal's lines.
+const KIT: [ModelControl; 16] = [
+    ModelControl {
+        name: "Tune",
+        help: "Tunes the whole drum or cymbal, every ring with it.",
+    },
+    ModelControl {
+        name: "Decay",
+        help: "Shortens or lengthens the whole ring.",
+    },
+    ModelControl {
+        name: "Tone",
+        help: "Darkens or brightens it.",
+    },
+    ModelControl {
+        name: "Attack",
+        help: "How hard it is struck: a faster rise and a sharper strike.",
+    },
+    ModelControl {
+        name: "Velocity",
+        help: "How far a soft hit moves from a hard one. At the bottom only the level follows velocity.",
+    },
+    ModelControl {
+        name: "Pitch drop",
+        help: "How far the pitch falls when it is struck.",
+    },
+    ModelControl {
+        name: "Pitch decay",
+        help: "How quickly the falling pitch settles.",
+    },
+    ModelControl {
+        name: "Lows",
+        help: "The lowest part of the sound.",
+    },
+    ModelControl {
+        name: "Lows decay",
+        help: "How long the lows ring.",
+    },
+    ModelControl {
+        name: "Low mids",
+        help: "The low middle of the sound.",
+    },
+    ModelControl {
+        name: "Low mids decay",
+        help: "How long the low middle rings.",
+    },
+    ModelControl {
+        name: "High mids",
+        help: "The high middle of the sound.",
+    },
+    ModelControl {
+        name: "High mids decay",
+        help: "How long the high middle rings.",
+    },
+    ModelControl {
+        name: "Highs",
+        help: "The top of the sound.",
+    },
+    ModelControl {
+        name: "Highs decay",
+        help: "How long the top rings.",
+    },
+    ModelControl {
+        name: "Noise",
+        help: "Noise against tone: more wash between the ringing lines, or cleaner lines.",
     },
 ];
 
@@ -1580,6 +1659,38 @@ fn explanation(model: ModelId) -> &'static str {
         "A snare with its snares on: a sharp crack, a ringing head and the snares' buzz; the real drum at zero, and far past it."
     } else if model == ModelId::DAMPED_KICK {
         "A worn kick with a pillow inside: a short, dry thump, damped more as it is hit harder; the real drum at zero, and far past it."
+    } else if model == ModelId::KICK_24_OPEN {
+        "A big open kick, no pillow: a deep thump that falls in pitch into a long low ring; the real drum at zero, and far past it."
+    } else if model == ModelId::SNARE_14_A {
+        "A deep wired snare with a low thump under the stick and a ringing body; the real drum at zero, and far past it."
+    } else if model == ModelId::SNARE_14_B {
+        "The same snare with a sharper attack: its first peak comes sooner, as the recording's does; the real drum at zero, and far past it."
+    } else if model == ModelId::TOM_14 {
+        "A 14-inch tom: a short, singing rack tom; the real drum at zero, and far past it."
+    } else if model == ModelId::TOM_15 {
+        "A 15-inch tom: a little lower and longer than the 14; the real drum at zero, and far past it."
+    } else if model == ModelId::TOM_18 {
+        "An 18-inch floor tom: low and round; the real drum at zero, and far past it."
+    } else if model == ModelId::TOM_22 {
+        "A 22-inch floor tom: very low, with a long ring; the real drum at zero, and far past it."
+    } else if model == ModelId::HIHAT_CLOSED {
+        "A closed 14-inch hi-hat: a tight, short chick; the real cymbals at zero, and far past them."
+    } else if model == ModelId::HIHAT_OPEN {
+        "An open 14-inch hi-hat: a washy ring; the real cymbals at zero, and far past them."
+    } else if model == ModelId::CRASH_17 {
+        "A 17-inch crash: a bright splash that rings out; the real cymbal at zero, and far past it."
+    } else if model == ModelId::CRASH_17_SIZZLE {
+        "A 17-inch crash with sizzles fitted: a long, rattling wash; the real cymbal at zero, and far past it."
+    } else if model == ModelId::RIDE_22 {
+        "A 22-inch ride struck on its bow: a clear ping over a long wash; the real cymbal at zero, and far past it."
+    } else if model == ModelId::RIDE_22_BELL {
+        "The 22-inch ride struck on its bell: a bright, ringing bell tone; the real cymbal at zero, and far past it."
+    } else if model == ModelId::RIDE_19_SIZZLE {
+        "A 19-inch ride with sizzles fitted: a ping inside a long rattle; the real cymbal at zero, and far past it."
+    } else if model == ModelId::CHINA_18 {
+        "An 18-inch china: a trashy, explosive crash; the real cymbal at zero, and far past it."
+    } else if model == ModelId::STACK {
+        "A stack of three cymbals: a short, trashy, cutting hit; the real stack at zero, and far past it."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {

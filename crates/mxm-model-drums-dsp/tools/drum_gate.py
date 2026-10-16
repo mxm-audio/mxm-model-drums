@@ -1,0 +1,687 @@
+"""The gate a drum passes before it reaches the owner's review page: every check of
+`docs/modelling-a-cymbal.md`, "Before a page reaches the owner", run for one drum at a time and
+judged against how far the drum's own recordings differ from each other.
+
+    python drum_gate.py <manifest.tsv> <drum> <build dir> --label "Tom, 14-inch" --site <site dir>
+        [--override "why it goes up anyway"] [--fit EXE] [--listen EXE] [--page-tools DIR]
+
+<manifest.tsv> is the fit's local, never committed manifest; <build dir> a build's output (`build
+--out`), holding <drum>/fit-named.tsv. For one drum:
+
+1. Its soft, middle and hard layers rendered from the build, each take's whole ring (the fit's
+   `page` mode), beside each layer's first take.
+2. Each layer's second take decoded (ffmpeg) and matched to the first in body loudness: the drum
+   against itself, the yardstick.
+3. Per hit, the model against the first take, and the second take against it, by:
+   - the listener (`listen compare`): ringing lines the model lacks, the rest pitch, its top findings;
+   - lines the model rings louder than the take, 40-400 Hz at a second's resolution (an extra tone
+     at a pitch the take does not ring escapes the first);
+   - the strike's click, high-passed at 2 kHz over the first 5 ms (`STRIKE_HZ`, `STRIKE_S`);
+   - the octaves over 0.05-1.5 s, the largest miss;
+   - the recording's hiss: the model's highs where the take is down to its floor, against that floor
+     (`FLOOR_UNDER_DB`; on its own, not against the takes, which carry the same hiss).
+4. The verdict per hit (`MARGINS`): a measure past the takes' own by its margin fails; the rest
+   pitch counts only where the two takes agree on one. The drum passes when every hit does.
+   Where a hit rings a line louder than the take or strikes too bright or dull, the drum's parts
+   are rendered alone (`Parts`: the bands, each table, the tick) and each is read at that pitch
+   against the whole: the part a fix goes to, and its line.
+5. The four pictures of every hit (mxm-drum-machine's `ab_plot.py`), listed: look at each before
+   the drum goes up; the gate reads numbers, not what a picture shows.
+6. A drum that passes, or goes up with `--override` and its reason (shown on the page), joins the
+   page in <site>, its measures under each hit; `ab_serve.py <site>` serves it.
+
+Local only: the recordings are third-party, research-only, and nothing here writes them anywhere
+but the local site.
+"""
+
+import argparse
+import ctypes
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import wave
+from pathlib import Path
+
+import numpy as np
+from scipy.signal import butter, find_peaks, sosfiltfilt
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[2]
+WORKSPACE = REPO.parents[1]
+FIT = REPO / "target" / "release" / "examples" / "model_drums_kick_synth_fit.exe"
+LISTEN = WORKSPACE / "tools" / "mxm-tools" / "target" / "release" / "listen.exe"
+PAGE_TOOLS = WORKSPACE / "instruments" / "mxm-drum-machine" / "crates" / "mxm-drum-machine-dsp"
+STRENGTHS = ("soft", "middle", "hard")
+
+# How far past the takes' own each measure may go before the hit fails (missing lines, dB louder,
+# the strike's highs in dB either way) or is flagged (the octaves, coarse: a single window decides).
+MARGINS = {"missing": 2, "louder_db": 10.0, "strike_db": 3.0, "octave_db": 8.0, "pitch": 0.03}
+
+# Where the take is down to its noise floor, the model's highs stand at least this far under it, dB:
+# the recording's hiss is not the drum (the owner, 2026-10-13: "this sounds like you have recreated
+# som recording hiss on the model", on the soft kick, snare and 18-inch tom). Every take's 4-16 kHz
+# falls under 1.3 dB over its last second; the models sat within 6 dB of it, the approved toms too.
+FLOOR_UNDER_DB = 10.0
+# From 2 kHz: read from 4, the snare's soft hit passed while its 2.3-3.5 kHz band rang the hiss to its
+# end (2026-10-13).
+HISS_HZ = (2000, 16000)
+HISS_AFTER_S = 0.5
+# The strike's click: high-passed here, over this long from the onset; a kick's beater peaks 3.5-4.5 ms in.
+STRIKE_HZ = 2000
+STRIKE_S = 0.005
+
+OCTAVES = [50, 100, 200, 400, 800, 1600, 3200, 6400, 12800]
+OCTAVE_TIMES = [0.05, 0.15, 0.3, 0.6, 1.0, 1.5]
+
+
+def lower_priority():
+    """This process and everything it starts below normal: the owner's machine stays usable (the
+    owner, 2026-10-11: "stop running so much in parallel, my machine is unusable")."""
+    if sys.platform == "win32":
+        below_normal = 0x4000
+        ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), below_normal)
+    else:
+        os.nice(10)
+
+
+# --- Audio -------------------------------------------------------------------------------------
+
+def read_wav(path):
+    """A mono WAV, 32-bit float or 24-bit, as floats."""
+    data = Path(path).read_bytes()
+    pos, fmt, bits, rate, samples = 12, None, None, None, None
+    while pos + 8 <= len(data):
+        tag, size = data[pos:pos + 4], int.from_bytes(data[pos + 4:pos + 8], "little")
+        body = data[pos + 8:pos + 8 + size]
+        if tag == b"fmt ":
+            fmt = int.from_bytes(body[:2], "little")
+            rate = int.from_bytes(body[4:8], "little")
+            bits = int.from_bytes(body[14:16], "little")
+        elif tag == b"data":
+            if bits == 32:
+                samples = np.frombuffer(body, "<f4").astype(np.float64)
+            else:
+                raw = np.frombuffer(body[:len(body) // 3 * 3], np.uint8).reshape(-1, 3).astype(np.int32)
+                ints = raw[:, 0] | raw[:, 1] << 8 | raw[:, 2] << 16
+                samples = np.where(ints >= 1 << 23, ints - (1 << 24), ints) / float(1 << 23)
+        pos += 8 + size + (size & 1)
+    assert samples is not None and fmt in (1, 3, 0xFFFE), path
+    return samples, rate
+
+
+def write_24(path, x, rate):
+    ints = np.round(np.clip(x, -1.0, 1.0 - 2 ** -23) * (1 << 23)).astype(np.int32)
+    raw = np.stack([ints & 0xFF, (ints >> 8) & 0xFF, (ints >> 16) & 0xFF], axis=1).astype(np.uint8)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(3)
+        w.setframerate(rate)
+        w.writeframes(raw.tobytes())
+
+
+def decode(path, channel, rate):
+    raw = subprocess.run(["ffmpeg", "-v", "quiet", "-i", path, "-af", f"pan=mono|c0=c{channel}",
+                          "-f", "f32le", "-acodec", "pcm_f32le", "-ar", str(rate), "-"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, "<f4").astype(np.float64)
+
+
+def onset(x):
+    """The first sample within 40 dB of the peak."""
+    return int(np.argmax(np.abs(x) >= 0.01 * np.abs(x).max()))
+
+
+def from_onset(x):
+    return x[onset(x):]
+
+
+def body(x, rate):
+    """The listener's body loudness, unweighted: the mean power of the 5 ms windows of the first
+    second within 20 dB of the loudest."""
+    w = rate // 200
+    p = np.array([np.mean(x[i:i + w] ** 2) for i in range(0, min(len(x), rate) - w, w)])
+    return np.sqrt(p[p >= 0.01 * p.max()].mean())
+
+
+# --- Measures ----------------------------------------------------------------------------------
+
+def octave_miss(m, o, rate):
+    """The largest octave miss over 0.05-1.5 s, 100 ms windows, where the take stands within 40 dB
+    of its loudest window there; and where."""
+    def rows(x):
+        out = []
+        for t in OCTAVE_TIMES:
+            seg = x[int(t * rate):int((t + 0.1) * rate)]
+            if len(seg) < 256:
+                out.append(None)
+                continue
+            s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+            f = np.fft.rfftfreq(len(seg), 1 / rate)
+            out.append([10 * np.log10(s[(f >= a) & (f < b)].sum() + 1e-20) for a, b in zip(OCTAVES, OCTAVES[1:])])
+        return out
+    rm, ro = rows(m), rows(o)
+    top = max(max(r) for r in ro if r)
+    worst = (0.0, 0.0, 0)
+    for t, a, b in zip(OCTAVE_TIMES, rm, ro):
+        if a and b:
+            for lo, x, y in zip(OCTAVES, a, b):
+                if y > top - 40 and abs(x - y) > abs(worst[0]):
+                    worst = (x - y, t, lo)
+    return worst
+
+
+def louder_lines(m, o, rate):
+    """Lines of either sound (40-400 Hz, 0.1-1.1 s, a second's Hann) the model rings 6 dB or more
+    over the take, among the five strongest of each, within 30 dB of the strongest: (Hz, dB)."""
+    def spectrum(x):
+        seg = x[int(0.1 * rate):int(1.1 * rate)]
+        s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 20)) ** 2
+        return np.fft.rfftfreq(1 << 20, 1 / rate), 10 * np.log10(s + 1e-30)
+    fm, sm = spectrum(m)
+    fo, so = spectrum(o)
+    band = (fo > 40) & (fo < 400)
+    def peaks(f, s):
+        k = np.where(band)[0]
+        pk, _ = find_peaks(s[k], prominence=6)
+        return [f[k][q] for q in sorted(pk, key=lambda q: -s[k][q])[:5]]
+    at = lambda f, s, hz: s[(f > hz - 1.5) & (f < hz + 1.5)].max()
+    strongest = max(sm[band].max(), so[band].max())
+    found = {}
+    for hz in peaks(fm, sm) + peaks(fo, so):
+        d = at(fm, sm, hz) - at(fo, so, hz)
+        if d >= 6 and at(fm, sm, hz) > strongest - 30 and all(abs(hz - h) > 3 for h in found):
+            found[hz] = d
+    return sorted(found.items())
+
+
+def hiss(m, o, rate):
+    """The model's highs (`HISS_HZ`) once the take has been down to its floor (its last 0.5 s, within
+    3 dB of it) for `HISS_AFTER_S`, against that floor, dB: the loudest 200 ms window; None where the
+    take never comes down to it. A model's ring passes through the floor's level on its way down."""
+    def level(x, a, b):
+        seg = x[int(a * rate):int(b * rate)]
+        s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+        f = np.fft.rfftfreq(len(seg), 1 / rate)
+        return 10 * np.log10(s[(f >= HISS_HZ[0]) & (f < HISS_HZ[1])].mean() + 1e-30)
+    end = min(len(m), len(o)) / rate
+    if end < 1.0:
+        return None
+    floor = level(o, end - 0.5, end)
+    down = next((t for t in np.arange(0.3, end - 0.2, 0.1) if level(o, t, t + 0.2) - floor <= 3), None)
+    if down is None:
+        return None
+    there = [level(m, t, t + 0.2) - floor for t in np.arange(down + HISS_AFTER_S, end - 0.2, 0.1)]
+    return max(there) if there else None
+
+
+def strike_highs(m, o, rate):
+    """The model's click over the take's, dB: the energy above `STRIKE_HZ`, high-passed (fourth
+    order, both ways) before it is cut to the first `STRIKE_S`. Read from the bare first 3 ms, the
+    window's edges spread a drum's thump over the highs: Big Rusty's kick, whose tick fired 13-14 dB
+    over its take's click, read within 2 dB, and a snare 3.5-7 dB over read 1-4 dB dull (2026-10-14)."""
+    def highs(x):
+        h = sosfiltfilt(butter(4, STRIKE_HZ, btype="high", fs=rate, output="sos"), x[:int(0.03 * rate)])
+        return 10 * np.log10(np.sum(h[:int(STRIKE_S * rate)] ** 2) + 1e-30)
+    return highs(m) - highs(o)
+
+
+# --- Where a fault comes from ------------------------------------------------------------------
+
+class Parts:
+    """The drum's parts, each rendered alone from a copy of the build: the bands without the stick's
+    tick (the tables muted, the tick at 0), and each table (the metal 79 dB down, the other tables
+    muted).
+    The fit matches each render to the take's loudness, so each part's own gain is read back by least
+    squares against the whole render: the voice, its kit and its room are linear, and what the parts
+    leave of the whole is the tick."""
+
+    def __init__(self, fit, manifest, build, drum, work):
+        self.fit, self.manifest, self.drum, self.work = fit, manifest, drum, work / "parts"
+        self.src = Path(build) / drum
+        self.named = (self.src / "fit-named.tsv").read_text(encoding="utf-8")
+        self.tables = [t for t in ("t1", "t2", "t3", "t4")
+                       if self.value(f"{t}_db") is not None and self.value(f"{t}_db") > -79.9]
+        metal = self.src / "metal.tsv"
+        # The bands' exact lines, the hardest's (`exact`, i, Hz, dB, trim) and the softer tones'
+        # (`softer_exact`, reading, i, Hz, dB, trim); one trimmed away is not there.
+        self.exact = []
+        for r in metal.read_text(encoding="utf-8").splitlines() if metal.exists() else []:
+            f = r.split("\t")
+            at = {"exact": 2, "softer_exact": 3}.get(f[0])
+            if at is not None and float(f[at]) > 0 and (len(f) <= at + 2 or float(f[at + 2]) > -120):
+                self.exact.append(float(f[at]))
+        self.renders = None
+
+    def value(self, key):
+        m = re.search(rf"^{re.escape(key)}\t(\S+)", self.named, re.M)
+        return float(m.group(1)) if m else None
+
+    def lines(self, t):
+        """A table's lines: (overtone, Hz), its root by each overtone's ratio."""
+        root = self.value(f"{t}_hz")
+        return [(j, root * self.value(f"{t}o{j}_ratio")) for j in range(1, 9)
+                if self.value(f"{t}o{j}_ratio") is not None and (self.value(f"{t}o{j}_db") or 0) > -79.9]
+
+    def name(self, t):
+        return f"table {t[1]} (root {self.value(f'{t}_hz'):.1f} Hz)"
+
+    def table_of(self, name):
+        return next((t for t in self.tables if self.name(t) == name), None)
+
+    def render(self):
+        if self.renders is not None:
+            return self.renders
+        import shutil
+        variants = {"the bands": ({f"{t}_db" for t in self.tables}, True)}
+        for t in self.tables:
+            variants[self.name(t)] = ({"metal_db"} | {f"{u}_db" for u in self.tables if u != t}, False)
+        self.renders = {}
+        for k, (name, (muted, no_tick)) in enumerate(variants.items()):
+            d = self.work / f"part{k}"
+            if d.exists():
+                shutil.rmtree(d)
+            shutil.copytree(self.src, d / "build" / self.drum)
+            # The metal at -80 dB is off, and with it the softer hits' own table readings: -79 keeps
+            # them, 79 dB down.
+            text = re.sub(r"^(\S+)\t\S+$",
+                          lambda m: (f"{m[1]}\t-79" if m[1] == "metal_db" else f"{m[1]}\t-80") if m[1] in muted
+                          else m[0], self.named, flags=re.M)
+            (d / "build" / self.drum / "fit-named.tsv").write_text(text, encoding="utf-8")
+            metal = d / "build" / self.drum / "metal.tsv"
+            if no_tick and metal.exists():
+                metal.write_text(re.sub(r"^strike\t\S+$", "strike\t0", metal.read_text(encoding="utf-8"),
+                                        flags=re.M), encoding="utf-8")
+            subprocess.run([str(self.fit), self.manifest, "page", "--drum", self.drum, "--rung", "14", "--from",
+                            str(d / "build"), "--site", str(d / "render")], check=True, capture_output=True)
+            self.renders[name] = d / "render" / "audio"
+        return self.renders
+
+    def split(self, j, whole):
+        """Hit j's parts on the whole render's scale, the tick last (what the parts leave), and how
+        much of the whole's power the rendered parts explain."""
+        alone = {}
+        for name, audio in self.render().items():
+            path = audio / f"{j + 1:03d}-model.wav"
+            if path.exists():
+                x, _ = read_wav(path)
+                alone[name] = np.pad(x, (0, max(0, len(whole) - len(x))))[:len(whole)]
+        names = list(alone)
+        a, *_ = np.linalg.lstsq(np.stack([alone[n] for n in names], axis=1), whole, rcond=None)
+        out = {n: g * alone[n] for n, g in zip(names, a)}
+        rest = whole - sum(out.values())
+        out["the tick"] = rest
+        explained = 1 - np.sum(rest ** 2) / np.sum(whole ** 2)
+        return out, explained
+
+    def nearest(self, name, hz):
+        """The part's own line nearest `hz`, within 3 Hz: (overtone, Hz) of a table's line, (None, Hz)
+        of a band's exact line, or None."""
+        t = self.table_of(name)
+        pool = self.lines(t) if t else [(None, h) for h in self.exact] if name == "the bands" else []
+        near = min(pool, key=lambda p: abs(p[1] - hz), default=None)
+        return near if near is not None and abs(near[1] - hz) <= 3 else None
+
+
+def sources(parts, j, whole, onset, gain, o, model, rate):
+    """Where the hit's louder lines and the strike's highs come from: each part alone against the
+    whole model at that pitch (0 dB: it is all that part), loudest first. `{"explained", "lines":
+    [{"hz", "over", "parts": [{"part", "table", "overtone", "line_hz", "db"}]}], "strike": {"over",
+    "parts": [{"part", "db"}]} or None}`."""
+    split, explained = parts.split(j, whole)
+    cut = {n: x[onset:] * gain for n, x in split.items()}
+    m = whole[onset:] * gain
+    def spectrum(x):
+        seg = x[int(0.1 * rate):int(1.1 * rate)]
+        s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 20)) ** 2
+        return np.fft.rfftfreq(1 << 20, 1 / rate), 10 * np.log10(s + 1e-30)
+    f, sm = spectrum(m)
+    spectra = {n: spectrum(x)[1] for n, x in cut.items()}
+    at = lambda s, hz: s[(f > hz - 1.5) & (f < hz + 1.5)].max()
+    lines = []
+    for hz, d in model["louder"]:
+        if d < 6:
+            continue
+        whole_db = at(sm, hz)
+        found = []
+        for n, s in spectra.items():
+            near = parts.nearest(n, hz)
+            found.append({"part": n, "table": parts.table_of(n), "overtone": near[0] if near else None,
+                          "line_hz": near[1] if near else None, "db": float(at(s, hz) - whole_db)})
+        lines.append({"hz": float(hz), "over": float(d), "parts": sorted(found, key=lambda p: -p["db"])})
+    strike = None
+    if abs(model["strike_db"]) > 3:
+        strike = {"over": float(model["strike_db"]),
+                  "parts": sorted(({"part": n, "db": float(strike_highs(x, o, rate))} for n, x in cut.items()),
+                                  key=lambda p: -p["db"])}
+    return {"explained": float(explained), "lines": lines, "strike": strike}
+
+
+def said(found):
+    """`sources`' finding as text."""
+    out = [f"the parts explain {100 * found['explained']:.1f} % of the model's power"]
+    def part(p):
+        own = ", its line at {:.1f} Hz".format(p["line_hz"]) if p["line_hz"] else ""
+        return f"{p['part']}{own} {p['db']:+.0f}"
+    for line in found["lines"]:
+        out.append(f"{line['hz']:.0f} Hz ({line['over']:+.0f} dB over the take): "
+                   + "; ".join(part(p) for p in line["parts"]))
+    if found["strike"]:
+        out.append(f"the strike's highs ({found['strike']['over']:+.0f} dB against the take), each part's "
+                   "against the take: " + "; ".join(f"{p['part']} {p['db']:+.0f}" for p in found["strike"]["parts"]))
+    return out
+
+
+def listened(listen, ref, cand, md):
+    """The listener's report: lines the take rings and the model lacks, the rest pitches when they
+    differ, and its top findings."""
+    subprocess.run([str(listen), "compare", str(ref), str(cand), "--family", "percussive",
+                    "--md", str(md), "--quiet"], capture_output=True)
+    text = Path(md).read_text(encoding="utf-8") if Path(md).exists() else ""
+    line = next((l for l in text.splitlines() if l.startswith("- lines the reference")), "")
+    missing = [v.strip() for v in line.split("floor): ")[-1].split(",") if v.strip()] if line else []
+    rest = re.search(r"Rest pitch, 160–400 ms: ([\d.]+) → ([\d.]+) Hz", text)
+    top = re.findall(r"^\d+\. \*\*(.+?)\*\*: (.+?)(?:; with it|; also at|$)", text, re.M)[:5]
+    return missing, (float(rest.group(1)), float(rest.group(2))) if rest else None, top
+
+
+def measure(m, o, rate, listen, work, name):
+    a, b = work / f"{name}-ref.wav", work / f"{name}-cand.wav"
+    common = 0.89 / max(np.abs(m).max(), np.abs(o).max(), 1e-9)
+    write_24(a, o * common, rate)
+    write_24(b, m * common, rate)
+    missing, rest, top = listened(listen, a, b, work / f"{name}.md")
+    return {"missing": missing, "rest": rest, "top": top, "louder": louder_lines(m, o, rate),
+            "strike_db": strike_highs(m, o, rate), "octave": octave_miss(m, o, rate), "hiss": hiss(m, o, rate)}
+
+
+# --- The verdict -------------------------------------------------------------------------------
+
+def verdict(model, takes):
+    """What fails (it keeps the hit off the page) and what is flagged, against the takes' own."""
+    fails, flags = [], []
+    if len(model["missing"]) > len(takes["missing"]) + MARGINS["missing"]:
+        fails.append(f"lacks {len(model['missing'])} of the take's ringing lines "
+                     f"({', '.join(model['missing'][:6])} Hz), where two takes differ by {len(takes['missing'])}")
+    take_louder = [hz for hz, _ in takes["louder"]]
+    for hz, d in model["louder"]:
+        if d >= MARGINS["louder_db"] and all(abs(hz - h) > 3 for h in take_louder):
+            fails.append(f"rings {hz:.0f} Hz {d:+.0f} dB over the take")
+        elif d >= 6:
+            flags.append(f"{hz:.0f} Hz {d:+.0f} dB over the take")
+    room = max(abs(takes["strike_db"]), 2.0) + MARGINS["strike_db"]
+    if abs(model["strike_db"]) > room:
+        what = "clicks" if model["strike_db"] > 0 else "strikes dull"
+        fails.append(f"{what}: the strike's highs {model['strike_db']:+.0f} dB against the take "
+                     f"(two takes {takes['strike_db']:+.0f})")
+    if takes["rest"] is None and model["rest"] is not None:
+        ref, got = model["rest"]
+        if abs(got / ref - 1) > MARGINS["pitch"]:
+            fails.append(f"rings at {got:.0f} Hz where the take rests at {ref:.0f} Hz")
+    if model.get("hiss") is not None and model["hiss"] > -FLOOR_UNDER_DB:
+        fails.append(f"rings the recording's hiss: its highs where the take is down to its floor stand "
+                     f"{model['hiss']:+.0f} dB against it (at most {-FLOOR_UNDER_DB:.0f})")
+    miss, t, lo = model["octave"]
+    if abs(miss) > abs(takes["octave"][0]) + MARGINS["octave_db"]:
+        flags.append(f"its {lo}-{2 * lo} Hz octave {miss:+.0f} dB at {t} s (two takes {takes['octave'][0]:+.0f})")
+    return fails, flags
+
+
+# --- The page ----------------------------------------------------------------------------------
+
+def esc(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+LEDE = """<h1>Drums: the models against the recordings</h1>
+  <p class="lede">{{CHANGES}}One drum at a time: pick it above, or <b>Next</b> at the bottom. Each has its soft,
+  middle and hard hit. <b>Model</b> is the synth, <b>Original</b> the recording, <b>Both</b> plays
+  one then the other. Open <b>Waveforms and spectrogram</b> under a hit: <i>Onset</i> is the strike,
+  <i>Cycles</i> its first 40 ms, <i>Whole hit</i> both waveforms and their level in dB, and
+  <i>Spectrogram</i> where the sound sits in time and pitch, with a map of where the model is louder
+  (red) or quieter (blue). Draw on any picture, write a note and <b>Send to Claude</b>; or mark a hit
+  <b>Approve</b> or <b>Needs work</b>. Every drum here passed the checks under its hits, against how
+  far two of its own recordings differ, unless it says why it is here anyway. Local only: the
+  recordings are third-party.</p>"""
+
+EXTRA_CSS = """nav a.on { color:var(--text); text-decoration:underline; text-underline-offset:4px; }
+nav .left { color:var(--muted); font-weight:500; font-size:13px; }
+.next { display:inline-block; margin-top:14px; color:var(--accent); font-weight:600; text-decoration:none; }
+.counts-today { color:var(--muted); font-size:12px; }
+.override { font-size:13px; border-left:3px solid var(--accent); padding-left:6px; margin:6px 0; }
+"""
+
+EXTRA_JS = """<script>
+const sections = [...document.querySelectorAll('main section')];
+function showSection() {
+  const want = decodeURIComponent(location.hash.slice(1));
+  const pick = want === 'all' ? null : (sections.find(s => s.id === want) || sections[0]);
+  sections.forEach(s => { s.hidden = pick !== null && s !== pick; });
+  document.querySelectorAll('nav a').forEach(a =>
+    a.classList.toggle('on', a.getAttribute('href') === '#' + (pick ? pick.id : 'all')));
+}
+window.addEventListener('hashchange', () => { showSection(); window.scrollTo(0, 0); });
+showSection();
+function renderNav() {
+  document.querySelectorAll('nav a[data-section]').forEach(a => {
+    const rows = [...document.querySelectorAll('#' + a.dataset.section + ' .row')];
+    const left = rows.filter(r => (review[r.dataset.id] || { status: 'review' }).status !== 'approved').length;
+    a.querySelector('.left').textContent = left ? ` ${left}` : ' \\u2713';
+  });
+}
+</script>
+"""
+
+
+def template(tools):
+    s = (tools / "examples" / "drum_machine_ab_page.rs").read_text(encoding="utf-8")
+    start = s.index('const TEMPLATE: &str = r##"') + len('const TEMPLATE: &str = r##"')
+    return s[start:s.index('"##;', start)]
+
+
+def sub(s, old, new):
+    assert s.count(old) == 1, old[:80]
+    return s.replace(old, new)
+
+
+def measures_html(model, takes):
+    lines = (f"Ringing lines the take has and the model lacks: {len(model['missing'])} (two takes "
+             f"differ by {len(takes['missing'])}).")
+    louder = ", ".join(f"{hz:.0f} Hz {d:+.0f} dB" for hz, d in model["louder"]) or "none"
+    pitch = ("Rings at the take&rsquo;s pitch." if model["rest"] is None
+             else f"Rings at {model['rest'][1]:.0f} Hz where the take rests at {model['rest'][0]:.0f} Hz"
+             + (" (two takes disagree on a pitch here)." if takes["rest"] else "."))
+    hiss_text = ("" if model.get("hiss") is None else
+                 f" Its highs where the recording is down to its hiss: {model['hiss']:+.0f} dB against it.")
+    return (f"{lines} Lines louder than the take: {louder}. The strike&rsquo;s highs "
+            f"{model['strike_db']:+.0f} dB (two takes {takes['strike_db']:+.0f}). {pitch} Octaves: at most "
+            f"{abs(model['octave'][0]):.0f} dB off (two takes {abs(takes['octave'][0]):.0f}).{hiss_text}")
+
+
+def write_page(site, tools, state):
+    version = str(int(time.time()))
+    sections, mapping, pitches = [], [], {}
+    for drum, d in state.items():
+        rows = ""
+        for h in d["hits"]:
+            ident = h["id"]
+            mapping.append({"id": ident, "label": h["label"], "machine": d["kit"], "voice": f"layer {h['layer']}"})
+            pitches[ident] = d["body_hz"]
+            a, b = f"{ident:03d}-model.wav?v={version}", f"{ident:03d}-original.wav?v={version}"
+            figures = "".join(
+                f'<div class="figure"><div class="sheet" data-id="{ident:03d}" data-view="{view}">'
+                f'<img src="images/{ident:03d}-{view}.png?v={version}" loading="lazy" alt="{esc(h["label"])} {view}">'
+                f'<canvas></canvas></div><div class="tools"><button class="undo">Undo</button>'
+                f'<button class="clear">Clear</button><input class="note" placeholder="What is wrong here?">'
+                f'<button class="send">Send to Claude</button><span class="status"></span></div></div>'
+                for view in ("onset", "cycles", "whole", "spectrogram"))
+            rows += (
+                f'<article class="row" data-id="{ident}">\n'
+                f'  <div class="name"><span class="id">{ident:02d}</span> {esc(h["label"])}'
+                f'<div class="voice">layer {h["layer"]}</div><div class="rv-cell" data-id="{ident}"></div></div>\n'
+                f'  <div class="play"><button class="pa" data-src="audio/{a}">Model</button>'
+                f'<button class="pb" data-src="audio/{b}">Original</button>'
+                f'<button class="both" data-first="audio/{a}" data-second="audio/{b}">Both</button></div>\n'
+                f'  <div class="source"><span class="counts-today">{h["measures"]}</span></div>\n'
+                f'  <details class="wave"><summary>Waveforms and spectrogram</summary>{figures}</details>\n'
+                f'</article>\n')
+        anchor = re.sub(r"[^a-z0-9]", "", drum.lower())
+        why = (f'<p class="override">Here although its checks did not pass: {esc(d["override"])}</p>\n'
+               if d.get("override") else "")
+        sections.append((anchor, d["label"], why + rows, d["kit"]))
+    nav = "".join(f'<a href="#{a}" data-section="{a}">{esc(n)}<span class="left"></span></a>'
+                  for a, n, _, _ in sections) + '<a href="#all">All</a>'
+    body = ""
+    for k, (a, n, rows, kit) in enumerate(sections):
+        nxt = sections[(k + 1) % len(sections)]
+        body += (f'<section id="{a}"><h2>{esc(n)} <span class="machine">{esc(kit)}</span></h2>\n{rows}'
+                 f'<a class="next" href="#{nxt[0]}">Next: {esc(nxt[1])} →</a></section>\n')
+    page = template(tools)
+    page = sub(page, "<title>Drum A/B</title>", "<title>Drum review</title>")
+    h1 = page.index("<h1>")
+    page = page[:h1] + LEDE + page[page.index("</p>", h1) + len("</p>"):]
+    page = sub(page, '<option value="all">All drums</option>', '<option value="all">All hits</option>')
+    page = sub(page, "#counts {", EXTRA_CSS + "#counts {")
+    page = sub(page, "function renderCounts() {", "function renderCounts() {\n  renderNav();")
+    page = sub(page, "</script>\n</body>", "</script>\n" + EXTRA_JS + "</body>")
+    notes = site / "notes.html"
+    page = (page.replace("{{CHANGES}}", notes.read_text(encoding="utf-8") if notes.exists() else "")
+            .replace("{{NAV}}", nav).replace("{{BODY}}", body).replace("{{VERSION}}", version))
+    assert "{{" not in page
+    (site / "index.html").write_text(page, encoding="utf-8")
+    (site / "build.txt").write_text(version, encoding="utf-8")
+    (site / "mapping.json").write_text(json.dumps(mapping, indent=1), encoding="utf-8")
+    arms = "".join(f"    {k} => Some({hz:.1f}),\n" for k, hz in sorted(pitches.items()))
+    (site / "pitches.rs").write_text("pub const fn reference_pitch_hz() {\n" + arms + "    _ => None\n}\n",
+                                     encoding="utf-8")
+
+
+# --- One drum ----------------------------------------------------------------------------------
+
+NO_TAKE = {"missing": [], "rest": None, "top": [], "louder": [], "strike_db": 0.0, "octave": (0.0, 0, 0),
+           "hiss": None}
+
+
+def judge(fit, listen, manifest, build, drum, work, label, say=print):
+    """The drum rendered from `build` into `work` and each hit judged, `say`ing what it finds: a list
+    of `{"j", "layer", "label", "model", "yard", "fails", "flags", "sources", "m", "o", "rate"}`, `m`
+    and `o` the model and its take from their onsets, matched in body loudness; and the body pitch."""
+    work.mkdir(parents=True, exist_ok=True)
+    say(f"== {drum}: rendering its layers from {build}")
+    subprocess.run([str(fit), manifest, "page", "--drum", drum, "--rung", "14", "--from",
+                    str(build), "--site", str(work / "render")], check=True, capture_output=True)
+    rendered = json.loads((work / "render" / "ab-mapping.json").read_text(encoding="utf-8"))
+    layers = [int(re.search(r"layer (\d+)", e["label"]).group(1)) for e in rendered]
+    body_hz = float(re.search(r"body ([\d.]+) Hz", rendered[0].get("note", "body 0 Hz")).group(1))
+    rows = [r.split("\t") for r in Path(manifest).read_text(encoding="utf-8").splitlines()
+            if r and not r.startswith("#")]
+    parts = Parts(fit, manifest, build, drum, work)
+    hits = []
+    for j, layer in enumerate(layers):
+        whole, rate = read_wav(work / "render" / "audio" / f"{j + 1:03d}-model.wav")
+        o, _ = read_wav(work / "render" / "audio" / f"{j + 1:03d}-original.wav")
+        takes = sorted((r for r in rows if r[0] == drum and int(r[2]) == layer), key=lambda r: int(r[3]))
+        second = decode(takes[1][5], int(takes[1][4]), rate) if len(takes) > 1 else None
+        start, o = onset(whole), from_onset(o)
+        gain = body(o, rate) / body(whole[start:], rate)
+        m = whole[start:] * gain
+        model = measure(m, o, rate, listen, work, f"{j + 1:03d}-model")
+        if second is not None:
+            t2 = from_onset(second)
+            yard = measure(t2 * body(o, rate) / body(t2, rate), o, rate, listen, work, f"{j + 1:03d}-take")
+        else:
+            yard = NO_TAKE
+        fails, flags = verdict(model, yard)
+        name = f"{label}, {STRENGTHS[j] if len(layers) == 3 else f'layer {layer}'}"
+        say(f"\n{name} (layer {layer}): {'FAILS' if fails else 'passes'}")
+        for f in fails:
+            say(f"  fails:   {f}")
+        for f in flags:
+            say(f"  flagged: {f}")
+        found = None
+        if any(d >= 6 for _, d in model["louder"]) or abs(model["strike_db"]) > 3:
+            found = sources(parts, j, whole, start, gain, o, model, rate)
+            say("  where it comes from, each part alone against the whole model there (0 dB: all of it):")
+            for f in said(found):
+                say(f"    {f}")
+        say("  the listener's top findings (read them):")
+        for what, detail in model["top"]:
+            say(f"    - {what}: {detail[:140]}")
+        hits.append({"j": j, "layer": layer, "label": name, "model": model, "yard": yard, "fails": fails,
+                     "flags": flags, "sources": found, "m": m, "o": o, "rate": rate})
+    return hits, body_hz
+
+
+def publish(site, page_tools, drum, label, kit, body_hz, hits, ids, override=None, say=print):
+    """The judged hits on the page in `site`, at rows `ids`, and their pictures."""
+    state_path = site / "gate.json"
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    (site / "audio").mkdir(parents=True, exist_ok=True)
+    rows = []
+    for h, ident in zip(hits, ids):
+        m, o, rate = h["m"], h["o"], h["rate"]
+        common = 0.89 / max(np.abs(m).max(), np.abs(o).max(), 1e-9)
+        write_24(site / "audio" / f"{ident:03d}-model.wav", m * common, rate)
+        write_24(site / "audio" / f"{ident:03d}-original.wav", o * common, rate)
+        rows.append({"id": ident, "layer": h["layer"], "label": h["label"],
+                     "measures": measures_html(h["model"], h["yard"])})
+    state[drum] = {"label": label, "kit": kit, "body_hz": body_hz, "hits": rows,
+                   **({"override": override} if override else {})}
+    state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    write_page(site, page_tools, state)
+    plot = subprocess.run([sys.executable, str(page_tools / "tools" / "ab_plot.py"), str(site / "mapping.json"),
+                           str(site / "pitches.rs"), str(site)] + [str(r["id"]) for r in rows],
+                          env={**os.environ, "AB_PLOT_SPAN_S": "10"}, capture_output=True, text=True)
+    if plot.returncode:
+        say(plot.stderr)
+    say(f"\n{drum} is on the page in {site}. Before telling the owner, look at each picture:")
+    for r in rows:
+        for view in ("onset", "whole", "spectrogram"):
+            say("  " + str(site / "images" / "{:03d}-{}.png".format(r["id"], view)))
+
+
+def page_ids(site, drum, given):
+    """The drum's rows on the page: `given` (a,b,c), its rows there already, or the next three."""
+    state_path = site / "gate.json"
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+    if given:
+        return [int(v) for v in given.split(",")]
+    if state.get(drum, {}).get("hits"):
+        return [h["id"] for h in state[drum]["hits"]]
+    taken = {h["id"] for d in state.values() for h in d["hits"]}
+    return [max(taken | {0}) + k for k in (1, 2, 3)]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("manifest")
+    ap.add_argument("drum")
+    ap.add_argument("build")
+    ap.add_argument("--label", required=True, help="the drum's name on the page")
+    ap.add_argument("--kit", default="", help="the kit's name on the page")
+    ap.add_argument("--site", required=True, type=Path)
+    ap.add_argument("--override", help="put it up although it fails: why (shown on the page)")
+    ap.add_argument("--ids", help="its hits' row numbers on the page, a,b,c (a page's notes and approvals "
+                    "are kept by row); new rows follow the last by default")
+    ap.add_argument("--fit", type=Path, default=FIT)
+    ap.add_argument("--listen", type=Path, default=LISTEN)
+    ap.add_argument("--page-tools", type=Path, default=PAGE_TOOLS)
+    args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    lower_priority()
+    site = args.site.resolve()
+    hits, body_hz = judge(args.fit.resolve(), args.listen.resolve(), args.manifest, Path(args.build), args.drum,
+                          site / "gate" / args.drum, args.label)
+    failed = any(h["fails"] for h in hits)
+    if failed and not args.override:
+        print(f"\n{args.drum} stays off the page: fix what fails, or put it up with --override \"why\".")
+        return 1
+    publish(site, args.page_tools, args.drum, args.label, args.kit, body_hz, hits,
+            page_ids(site, args.drum, args.ids), args.override if failed else None)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

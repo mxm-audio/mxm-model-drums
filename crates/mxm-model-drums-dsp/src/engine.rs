@@ -9,24 +9,36 @@
 //! every sample. A bend or a note's tuning that arrives while a drum rings reaches the next hit. The kick's
 //! controls are the whole patch under them, worked out once a hit, not a filter a sample.
 //!
-//! **Two voices a slot.** A retrigger restarts the drum while the ring it cuts fades over
-//! `RETIRE_SECONDS` in the other voice, the choke's de-click (the owner, revision 2: "ok"). A third hit
-//! inside that fade takes the fading voice at once.
+//! **A model restarts or rings on** ([`Model::rings_on`]). The Ringing kick, the Snare and the
+//! Damped kick restart: two voices a slot, and a retrigger restarts the drum while the ring it cuts
+//! fades over `RETIRE_SECONDS` in the other voice, the choke's de-click (the owner, revision 2: "ok");
+//! a third hit inside that fade takes the fading voice at once. The kit's drums and cymbals ring on
+//! (the owner, 2026-10-16: "The quiet hit would come on top of the loud one"): a hit quieter than
+//! the ring is added to it, each in a voice of its own; **once a newer ring, past its first 0.1 s, is
+//! 3 dB louder than all the older ones together, they fade** over the same 5 ms ("at some point in the tail, a new sound will
+//! be louder. When that happens all sounds should just change to the new sound"; "a quick and dirty
+//! way to calculate the current loudness of all combined hits"): each voice's loudness the mean
+//! square of what it plays over 50 ms, theirs together the sum. Twelve voices a slot; a slot whose
+//! voices all ring lets its quietest go. The hits do not interact.
 //!
 //! **A silent slot costs nothing but a check.** It is not rendered, routed or metered, and the
 //! kit LFOs' values are worked out only when a sounding slot's Level or Pan, or a hit, reads them;
 //! their phases move every sample (idle, 1.0 % of a core before, measured by
 //! `examples/model_drums_engine_cost.rs`).
 //!
-//! **The tables are built once.** The engine holds one prototype voice a model (`MODELS`); setting the
-//! sample rate rebuilds them at the new rate, their tables shared, and clones them into every slot:
-//! two voices a model, so changing a slot's model allocates nothing. Nothing is built or freed in
-//! `process_routed` or `trigger_group`.
+//! **A model is built when a slot asks for it** (`plans/plan-synth-snare.md` §5). A [`ModelLibrary`]
+//! builds each model once, its tables then shared by every slot that plays it, and lets go of one
+//! no slot plays. A slot holds its model's voices, and the old model's while they fade. Offline
+//! the engine holds the library and builds where a slot first asks; a realtime host takes it
+//! ([`Engine::take_library`]), and the engine then asks for what it lacks ([`Engine::wanting`]),
+//! installs what it is handed ([`Engine::install`]) and gives back what it no longer needs
+//! ([`Engine::spare`]): nothing is built, allocated or freed in `process_routed` or
+//! `trigger_group`. Until a slot's new model arrives, it plays the one it has.
 
 use crate::SLOT_COUNT;
 use crate::model::CONTROLS;
 use crate::synth_kick::{Controls, SynthKick, SynthKickSpec};
-use crate::{damped_kick, ringing_kick, twf_snare};
+use crate::{damped_kick, kit, ringing_kick, twf_snare};
 pub use mxm_drum_engine::{CHOKE_GROUP_MAX, LfoShape, ModulationPatch, OutputFrame, TriggerGroup};
 use mxm_drum_engine::{LFO_SEEDS, Lfo, OUTPUT_TRANSFER_SECONDS, RANDOM_SEED, hash_bipolar};
 use mxm_dsp::guard::finite_or;
@@ -39,6 +51,36 @@ pub const ROUTES: usize = 4;
 /// **Chosen**, `mxm-drum-machine`'s: the fade that ends a ring a retrigger, a choke or a model change
 /// cuts. Short enough to feel immediate, long enough to bury the step.
 const RETIRE_SECONDS: f32 = 0.005;
+/// A slot's voices of a model that restarts: the one that plays and the one whose cut ring fades.
+const RESTART_VOICES: usize = 2;
+/// A slot's voices of a model that rings on: eight loud hits too close for one to take over and a
+/// few soft ones on them, with room for the next (a host-test probe, 2026-10-16: at eight voices
+/// the soft hits pushed loud rings out, 0.3–1.6 dB). A kit voice ringing costs about 2 % of a core
+/// (`examples/model_drums_engine_cost.rs`), a silent one nothing.
+pub const RING_VOICES: usize = 12;
+/// The time a voice's loudness is averaged over, its output's mean square: whether a newer ring has
+/// overtaken the older ones together, and which a full slot lets go. Power, not peak: a soft hit's
+/// stick spikes above a loud ring's peaks while it sounds far quieter, and read by peak it cut the
+/// ring (the owner, 2026-10-16: "If I press 8+ loud notes and the a few soft ones, the loud stops
+/// ringing out").
+const LOUDNESS_SECONDS: f32 = 0.05;
+/// How long a new ring sounds before it may take over: its attack is louder than the ring it
+/// settles into, and a soft hit's attack over a loud ring's tail, compared, cut a tail that would
+/// have outlasted it (a host-test probe, 2026-10-16). A louder hit's takeover waits as long,
+/// masked by it.
+const TAKEOVER_HOLD_SECONDS: f32 = 0.1;
+/// How much louder than the older rings together a new one must be to take over, in power: 3 dB.
+/// Summing rings is never wrong, cutting one is heard, so a close call keeps them.
+const TAKEOVER_MARGIN: f32 = 2.0;
+
+/// A slot's voices' pace a sample: the retire fade's step, the loudness average's step, and how
+/// many samples a new ring sounds before it may take over.
+#[derive(Debug, Clone, Copy)]
+struct Pace {
+    retire_step: f32,
+    loudness_step: f32,
+    hold: u32,
+}
 /// A slot's model: the catalogue's stepped id (the brief, Appendix A), append-only. An id without a
 /// model in this build — reserved or unassigned — is silence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -53,6 +95,23 @@ impl ModelId {
     pub const MEMBRANE_SNARE: Self = Self(3);
     pub const TWF_SNARE: Self = Self(4);
     pub const DAMPED_KICK: Self = Self(5);
+    /// A kit's drums and cymbals (`kit`), in the order they rendered.
+    pub const KICK_24_OPEN: Self = Self(6);
+    pub const SNARE_14_A: Self = Self(7);
+    pub const SNARE_14_B: Self = Self(8);
+    pub const TOM_14: Self = Self(9);
+    pub const TOM_15: Self = Self(10);
+    pub const TOM_18: Self = Self(11);
+    pub const TOM_22: Self = Self(12);
+    pub const HIHAT_CLOSED: Self = Self(13);
+    pub const HIHAT_OPEN: Self = Self(14);
+    pub const CRASH_17: Self = Self(15);
+    pub const CRASH_17_SIZZLE: Self = Self(16);
+    pub const RIDE_22: Self = Self(17);
+    pub const RIDE_22_BELL: Self = Self(18);
+    pub const RIDE_19_SIZZLE: Self = Self(19);
+    pub const CHINA_18: Self = Self(20);
+    pub const STACK: Self = Self(21);
 
     /// Whether this build plays the model.
     #[must_use]
@@ -81,24 +140,125 @@ pub struct Model {
     pub reference: fn() -> SynthKickSpec,
     /// The general controls as the voice's `Controls`, and the velocity morph's reach.
     pub controls: fn(&[f32; CONTROLS]) -> (Controls, f64),
+    /// A new hit rings on top of the ring (`RING_VOICES` a slot) rather than restarting the drum.
+    pub rings_on: bool,
 }
 
 /// The models this build plays, in ID order (the brief, Appendix A).
-pub const MODELS: [Model; 3] = [
+pub const MODELS: [Model; 19] = [
     Model {
         id: ModelId::RINGING_KICK,
         reference: ringing_kick::reference,
         controls: ringing_kick::controls,
+        rings_on: false,
     },
     Model {
         id: ModelId::TWF_SNARE,
         reference: twf_snare::reference,
         controls: twf_snare::controls,
+        rings_on: false,
     },
     Model {
         id: ModelId::DAMPED_KICK,
         reference: damped_kick::reference,
         controls: damped_kick::controls,
+        rings_on: false,
+    },
+    Model {
+        id: ModelId::KICK_24_OPEN,
+        reference: kit::kick_24_open::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::SNARE_14_A,
+        reference: kit::snare_14_a::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::SNARE_14_B,
+        reference: kit::snare_14_b::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::TOM_14,
+        reference: kit::tom_14::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::TOM_15,
+        reference: kit::tom_15::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::TOM_18,
+        reference: kit::tom_18::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::TOM_22,
+        reference: kit::tom_22::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::HIHAT_CLOSED,
+        reference: kit::hihat_closed::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::HIHAT_OPEN,
+        reference: kit::hihat_open::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::CRASH_17,
+        reference: kit::crash_17::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::CRASH_17_SIZZLE,
+        reference: kit::crash_17_sizzle::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::RIDE_22,
+        reference: kit::ride_22::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::RIDE_22_BELL,
+        reference: kit::ride_22_bell::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::RIDE_19_SIZZLE,
+        reference: kit::ride_19_sizzle::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::CHINA_18,
+        reference: kit::china_18::reference,
+        controls: kit::controls,
+        rings_on: true,
+    },
+    Model {
+        id: ModelId::STACK,
+        reference: kit::stack::reference,
+        controls: kit::controls,
+        rings_on: true,
     },
 ];
 
@@ -252,46 +412,33 @@ impl Sources {
     }
 }
 
+/// One slot's voices of one model: two of a model that restarts, so the ring a retrigger cuts fades
+/// in one while the other plays the hit; `RING_VOICES` of one that rings on; none for a model this
+/// build does not play. Built off the audio thread by a [`ModelLibrary`] and handed to the engine
+/// whole ([`Engine::install`]).
 #[derive(Debug, Clone)]
-struct Slot {
+pub struct SlotVoices {
     model: ModelId,
-    /// Two voices a model, in `MODELS`' order: model `m`'s are `2m` and `2m + 1`.
     voices: Box<[SynthKick]>,
-    /// The voice the latest hit struck.
-    current: usize,
-    /// Each voice's gain while its ring is retired, falling by `retire_step` a sample; `None` playing.
-    retiring: Box<[Option<f32>]>,
-    output: DestinationRouter,
-    /// Whether the last sample carried audio: a voice sounding at a non-zero level.
-    sounding: bool,
-    velocity: f32,
-    random: f32,
-    peak: f32,
+    /// Each voice's gain while its ring is retired, falling by the retire step a sample; `None`
+    /// playing.
+    retiring: [Option<f32>; RING_VOICES],
+    /// Each voice's loudness, its output's mean square over `LOUDNESS_SECONDS`.
+    level: [f32; RING_VOICES],
+    /// Each voice's hit in the order struck, the latest the highest; and the next.
+    struck: [u64; RING_VOICES],
+    /// Samples each voice has sounded since its hit, held at the takeover's hold.
+    age: [u32; RING_VOICES],
+    strikes: u64,
+    /// The model rings on (`Model::rings_on`): rings a newer one overtakes fade.
+    rings_on: bool,
 }
 
-impl Slot {
-    fn new(prototypes: &[SynthKick]) -> Self {
-        let voices = Self::voices_of(prototypes);
-        Self {
-            model: ModelId::OFF,
-            retiring: vec![None; voices.len()].into(),
-            voices,
-            current: 0,
-            output: DestinationRouter::new(Destination::Main, 96),
-            sounding: false,
-            // Full before any hit, so the Velocity source rests at zero.
-            velocity: 1.0,
-            random: 0.0,
-            peak: 0.0,
-        }
-    }
-
-    /// Two silent voices of every model. Allocates: not on the audio thread.
-    fn voices_of(prototypes: &[SynthKick]) -> Box<[SynthKick]> {
-        prototypes
-            .iter()
-            .flat_map(|p| [p.clone(), p.clone()])
-            .collect()
+impl SlotVoices {
+    /// The model these voices play.
+    #[must_use]
+    pub fn model(&self) -> ModelId {
+        self.model
     }
 
     fn is_active(&self) -> bool {
@@ -307,19 +454,367 @@ impl Slot {
         }
     }
 
-    /// The model the patch selects. A ring of the outgoing one fades; an idle slot changes at once.
-    fn set_model(&mut self, model: ModelId) {
-        if model != self.model {
-            self.retire();
-            self.model = model;
+    /// The voices' next sample, each retiring one on its fade.
+    fn tick(&mut self, pace: Pace) -> f32 {
+        let mut out = 0.0;
+        for (((voice, retiring), level), age) in self
+            .voices
+            .iter_mut()
+            .zip(&mut self.retiring)
+            .zip(&mut self.level)
+            .zip(&mut self.age)
+        {
+            if !voice.is_active() {
+                *retiring = None;
+                *level = 0.0;
+                continue;
+            }
+            let sample = voice.tick();
+            *level += (sample * sample - *level) * pace.loudness_step;
+            *age = (*age + 1).min(pace.hold);
+            match retiring {
+                None => out += sample,
+                Some(gain) => {
+                    out += sample * *gain;
+                    *gain -= pace.retire_step;
+                    if *gain <= 0.0 {
+                        voice.reset();
+                        *retiring = None;
+                    }
+                }
+            }
+        }
+        if self.rings_on {
+            self.retire_overtaken(pace.hold);
+        }
+        out
+    }
+
+    /// Fades the rings struck before one that, past its attack, is now clearly louder than all of
+    /// them together: their loudness the sum of their mean squares, quick and dirty, as the owner
+    /// asked for.
+    fn retire_overtaken(&mut self, hold: u32) {
+        let n = self.voices.len();
+        let playing = |v: &Self, i: usize| v.voices[i].is_active() && v.retiring[i].is_none();
+        for j in 0..n {
+            if !playing(self, j) || self.age[j] < hold {
+                continue;
+            }
+            let older = |v: &Self, i: usize| playing(v, i) && v.struck[i] < v.struck[j];
+            let together: f32 = (0..n)
+                .filter(|&i| older(self, i))
+                .map(|i| self.level[i])
+                .sum();
+            if together > 0.0 && self.level[j] > TAKEOVER_MARGIN * together {
+                for i in 0..n {
+                    if older(self, i) {
+                        self.retiring[i] = Some(1.0);
+                    }
+                }
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        for voice in self.voices.iter_mut() {
+            voice.reset();
+        }
+        self.retiring = [None; RING_VOICES];
+        self.level = [0.0; RING_VOICES];
+        self.struck = [0; RING_VOICES];
+        self.age = [0; RING_VOICES];
+        self.strikes = 0;
+    }
+
+    /// The same voices at another sample rate, silent, their tables shared. Allocates.
+    fn at_rate(&self, rate: f64) -> Box<Self> {
+        Box::new(Self {
+            model: self.model,
+            voices: self.voices.iter().map(|v| v.at_rate(rate)).collect(),
+            retiring: [None; RING_VOICES],
+            level: [0.0; RING_VOICES],
+            struck: [0; RING_VOICES],
+            age: [0; RING_VOICES],
+            strikes: 0,
+            rings_on: self.rings_on,
+        })
+    }
+
+    /// The voice a hit that rings on plays in: a silent one; else the retiring one nearest its
+    /// end, taken at once; else the quietest.
+    fn ring_on(&self) -> usize {
+        if let Some(free) = self.voices.iter().position(|v| !v.is_active()) {
+            return free;
+        }
+        let ending = self
+            .retiring
+            .iter()
+            .enumerate()
+            .filter_map(|(i, gain)| gain.map(|g| (i, g)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        ending.map_or_else(|| self.quietest(usize::MAX).unwrap_or(0), |(i, _)| i)
+    }
+
+    /// A slot whose voices all ring lets its quietest go but `struck`, so the next hit finds a
+    /// voice; one already fading is room enough.
+    fn make_room(&mut self, struck: usize) {
+        let full = self.voices.iter().all(SynthKick::is_active);
+        if full && self.retiring.iter().all(Option::is_none) {
+            if let Some(i) = self.quietest(struck) {
+                self.retiring[i] = Some(1.0);
+            }
+        }
+    }
+
+    /// The quietest voice ringing and not fading, but `except`.
+    fn quietest(&self, except: usize) -> Option<usize> {
+        (0..self.voices.len())
+            .filter(|&i| i != except && self.voices[i].is_active() && self.retiring[i].is_none())
+            .min_by(|&a, &b| self.level[a].total_cmp(&self.level[b]))
+    }
+}
+
+/// The models a kit plays, each built once — its tables, the costly part, then shared by every slot
+/// that plays it — when a slot first asks for it, and let go when none does: a catalogue of
+/// hundreds is not built at the plugin's load (`plans/plan-synth-snare.md` §5; the owner,
+/// 2026-09-30: "will the startup time and memory not suffer when they are all pre calculated on
+/// plugin load, instead of on model load?"). Builds and allocates: never on the audio thread.
+#[derive(Debug, Clone)]
+pub struct ModelLibrary {
+    rate: f64,
+    built: Vec<(ModelId, SynthKick)>,
+}
+
+impl ModelLibrary {
+    #[must_use]
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            rate: f64::from(finite_or(sample_rate, 48_000.0).max(1_000.0)),
+            built: Vec::new(),
+        }
+    }
+
+    /// The models held, at another rate, their tables shared.
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        let rate = f64::from(finite_or(sample_rate, 48_000.0).max(1_000.0));
+        if rate != self.rate {
+            self.rate = rate;
+            for (_, prototype) in &mut self.built {
+                *prototype = prototype.at_rate(rate);
+            }
+        }
+    }
+
+    /// Two silent voices of `model` for one slot, the model built first if no slot plays it yet;
+    /// none for a model this build does not play.
+    pub fn voices(&mut self, model: ModelId) -> Box<SlotVoices> {
+        let voices: Box<[SynthKick]> = match model.index() {
+            None => Box::new([]),
+            Some(m) => {
+                let i = match self.built.iter().position(|(id, _)| *id == model) {
+                    Some(i) => i,
+                    None => {
+                        let built = SynthKick::new((MODELS[m].reference)(), self.rate);
+                        self.built.push((model, built));
+                        self.built.len() - 1
+                    }
+                };
+                let prototype = &self.built[i].1;
+                let count = if MODELS[m].rings_on {
+                    RING_VOICES
+                } else {
+                    RESTART_VOICES
+                };
+                vec![prototype.clone(); count].into_boxed_slice()
+            }
+        };
+        Box::new(SlotVoices {
+            model,
+            voices,
+            retiring: [None; RING_VOICES],
+            level: [0.0; RING_VOICES],
+            struck: [0; RING_VOICES],
+            age: [0; RING_VOICES],
+            strikes: 0,
+            rings_on: model.index().is_some_and(|m| MODELS[m].rings_on),
+        })
+    }
+
+    /// Builds every one of `models` not held yet, side by side on as many threads as the machine
+    /// has, each with room for a build: a kit's sixteen at once take about as long as the slowest
+    /// one, where one after another took four seconds.
+    pub fn build(&mut self, models: &[ModelId]) {
+        let mut missing: Vec<ModelId> = Vec::new();
+        for &model in models {
+            if model.index().is_some()
+                && !missing.contains(&model)
+                && !self.built.iter().any(|(id, _)| *id == model)
+            {
+                missing.push(model);
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        let rate = self.rate;
+        let threads = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .clamp(1, missing.len());
+        let chunks: Vec<&[ModelId]> = missing.chunks(missing.len().div_ceil(threads)).collect();
+        let built: Vec<(ModelId, SynthKick)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = chunks
+                .iter()
+                .filter_map(|chunk| {
+                    std::thread::Builder::new()
+                        .stack_size(BUILD_STACK)
+                        .spawn_scoped(scope, move || {
+                            chunk
+                                .iter()
+                                .filter_map(|&id| {
+                                    let m = id.index()?;
+                                    Some((id, SynthKick::new((MODELS[m].reference)(), rate)))
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .ok()
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|h| h.join().ok())
+                .flatten()
+                .collect()
+        });
+        self.built.extend(built);
+    }
+
+    /// Lets go of every model but `models`; a slot still ringing one keeps its tables until its
+    /// voices are freed.
+    pub fn keep(&mut self, models: &[ModelId]) {
+        self.built.retain(|(id, _)| models.contains(id));
+    }
+
+    /// The models held.
+    #[must_use]
+    pub fn held(&self) -> Vec<ModelId> {
+        self.built.iter().map(|(id, _)| *id).collect()
+    }
+}
+
+/// The stack a model is built on, bytes: a voice is about 55 kB and its patch 11 kB, and a build
+/// holds several of each.
+const BUILD_STACK: usize = 16 << 20;
+
+/// What installing a slot's new voices displaced: voices to free off the audio thread.
+pub type Displaced = [Option<Box<SlotVoices>>; 2];
+
+#[derive(Debug, Clone)]
+struct Slot {
+    /// The model the patch selects. Until its voices are installed the slot plays the ones it has.
+    wanted: ModelId,
+    /// The model last asked of the library for this slot, so a realtime engine asks once.
+    asked: ModelId,
+    /// The model's voices; the voices a model change replaced, fading out.
+    voices: Option<Box<SlotVoices>>,
+    outgoing: Option<Box<SlotVoices>>,
+    /// The voice the latest hit struck.
+    current: usize,
+    output: DestinationRouter,
+    /// Whether the last sample carried audio: a voice sounding at a non-zero level.
+    sounding: bool,
+    velocity: f32,
+    random: f32,
+    peak: f32,
+}
+
+impl Slot {
+    fn new() -> Self {
+        Self {
+            wanted: ModelId::OFF,
+            asked: ModelId::OFF,
+            voices: None,
+            outgoing: None,
+            current: 0,
+            output: DestinationRouter::new(Destination::Main, 96),
+            sounding: false,
+            // Full before any hit, so the Velocity source rests at zero.
+            velocity: 1.0,
+            random: 0.0,
+            peak: 0.0,
+        }
+    }
+
+    fn installed(&self) -> ModelId {
+        self.voices.as_ref().map_or(ModelId::OFF, |v| v.model)
+    }
+
+    fn is_active(&self) -> bool {
+        self.voices.as_ref().is_some_and(|v| v.is_active())
+            || self.outgoing.as_ref().is_some_and(|v| v.is_active())
+    }
+
+    /// Fades every sounding voice out.
+    fn retire(&mut self) {
+        for v in [&mut self.voices, &mut self.outgoing].into_iter().flatten() {
+            v.retire();
+        }
+    }
+
+    /// The model the patch selects. An engine that holds its library builds it at once
+    /// (allocating, for offline renders); what installing displaced is returned.
+    fn set_model(&mut self, model: ModelId, library: Option<&mut ModelLibrary>) -> Displaced {
+        self.wanted = model;
+        match library {
+            Some(library) if self.installed() != model => {
+                self.asked = model;
+                self.install(library.voices(model))
+            }
+            _ => [None, None],
+        }
+    }
+
+    /// The new model's voices in place; the old ones fade as `outgoing` if they ring. Voices for a
+    /// model the patch no longer selects come straight back. Allocates nothing.
+    fn install(&mut self, voices: Box<SlotVoices>) -> Displaced {
+        if voices.model != self.wanted {
+            if self.asked == voices.model {
+                self.asked = self.installed();
+            }
+            return [Some(voices), None];
+        }
+        let mut displaced = [self.outgoing.take(), None];
+        if let Some(mut old) = self.voices.replace(voices) {
+            if old.is_active() {
+                old.retire();
+                self.outgoing = Some(old);
+            } else {
+                displaced[1] = Some(old);
+            }
+        }
+        self.current = 0;
+        displaced
+    }
+
+    /// The outgoing voices once silent, to free off the audio thread.
+    fn spare(&mut self) -> Option<Box<SlotVoices>> {
+        if self.outgoing.as_ref().is_some_and(|v| !v.is_active()) {
+            self.outgoing.take()
+        } else {
+            None
         }
     }
 
     /// Strikes the model under `patch`'s controls and routes.
     fn strike(&mut self, patch: &SlotPatch, sources: &Sources, velocity: f32) {
-        let Some(m) = self.model.index() else {
+        let Some(v) = self.voices.as_mut() else {
             return;
         };
+        let Some(m) = v.model.index() else {
+            return;
+        };
+        if v.voices.len() < RESTART_VOICES {
+            return;
+        }
         let mut controls = patch.controls;
         for (k, c) in controls.iter_mut().enumerate() {
             let routed = sources.sum(&patch.routes, RouteTarget::Control(k as u8 + 1));
@@ -330,43 +825,40 @@ impl Slot {
             controls.tune =
                 (controls.tune + f64::from(finite_or(patch.pitch, 0.0))).clamp(-48.0, 48.0);
         }
-        // The ring this hit cuts fades in the voice it plays in; the model's other voice takes the hit.
-        let pair = 2 * m;
-        let new = if self.current / 2 == m {
-            let old = self.current;
-            if self.voices[old].is_active() && self.retiring[old].is_none() {
-                self.retiring[old] = Some(1.0);
-            }
-            pair + 1 - (old - pair)
+        let rings_on = MODELS[m].rings_on;
+        let new = if rings_on {
+            v.ring_on()
         } else {
-            pair
+            // The ring this hit cuts fades in the voice it plays in; the model's other voice takes
+            // the hit.
+            let old = self.current;
+            if v.voices[old].is_active() {
+                if v.retiring[old].is_none() {
+                    v.retiring[old] = Some(1.0);
+                }
+                1 - old
+            } else {
+                old
+            }
         };
-        self.voices[new].reset();
-        self.retiring[new] = None;
-        self.voices[new].strike_with(&controls, reach, f64::from(velocity));
+        v.voices[new].reset();
+        v.retiring[new] = None;
+        v.level[new] = 0.0;
+        v.strikes += 1;
+        v.struck[new] = v.strikes;
+        v.age[new] = 0;
+        v.voices[new].strike_with(&controls, reach, f64::from(velocity));
         self.current = new;
+        if rings_on {
+            v.make_room(new);
+        }
     }
 
-    /// The voices' next sample, each retiring one on its fade.
-    fn tick(&mut self, retire_step: f32) -> f32 {
+    /// The voices' next sample.
+    fn tick(&mut self, pace: Pace) -> f32 {
         let mut out = 0.0;
-        for (voice, retiring) in self.voices.iter_mut().zip(&mut self.retiring) {
-            if !voice.is_active() {
-                *retiring = None;
-                continue;
-            }
-            let sample = voice.tick();
-            match retiring {
-                None => out += sample,
-                Some(gain) => {
-                    out += sample * *gain;
-                    *gain -= retire_step;
-                    if *gain <= 0.0 {
-                        voice.reset();
-                        *retiring = None;
-                    }
-                }
-            }
+        for v in [&mut self.voices, &mut self.outgoing].into_iter().flatten() {
+            out += v.tick(pace);
         }
         out
     }
@@ -383,10 +875,9 @@ impl Slot {
     }
 
     fn reset(&mut self) {
-        for voice in &mut self.voices {
-            voice.reset();
+        for v in [&mut self.voices, &mut self.outgoing].into_iter().flatten() {
+            v.reset();
         }
-        self.retiring.fill(None);
         self.sounding = false;
         self.velocity = 1.0;
         self.random = 0.0;
@@ -397,13 +888,16 @@ impl Slot {
 /// The sixteen slots, the kit LFOs and the outputs.
 #[derive(Debug, Clone)]
 pub struct Engine {
-    /// Each of `MODELS` at the current rate, silent: every slot's voices are clones of them.
-    prototypes: Box<[SynthKick]>,
-    /// Sixteen, on the heap: two voices a model a slot, about half a megabyte a model in all.
+    /// The models' library while the engine builds them itself, offline; a realtime host takes it
+    /// ([`Engine::take_library`]) and hands voices over ([`Engine::wanting`], [`Engine::install`]).
+    library: Option<ModelLibrary>,
+    /// Sixteen, on the heap: each slot its model's voices, and the old model's while they fade.
     slots: Box<[Slot]>,
     lfos: [Lfo; 3],
     random_state: Xorshift64,
     sample_rate: f32,
+    /// A voice's loudness average's step a sample (`LOUDNESS_SECONDS`).
+    loudness_step: f32,
 }
 
 impl Default for Engine {
@@ -413,43 +907,93 @@ impl Default for Engine {
 }
 
 impl Engine {
-    /// Builds every model's tables and every slot at 48 kHz. Allocates: not on the audio thread.
+    /// Sixteen slots at 48 kHz, no model built yet. It holds its library: a slot's model is built
+    /// where the slot first asks for it, allocating (offline renders, tests), until a host takes the
+    /// library. Allocates: not on the audio thread.
     #[must_use]
     pub fn new() -> Self {
         let rate = 48_000.0;
-        let prototypes: Box<[SynthKick]> = MODELS
-            .iter()
-            .map(|m| SynthKick::new((m.reference)(), f64::from(rate)))
-            .collect();
-        let slots = (0..SLOT_COUNT).map(|_| Slot::new(&prototypes)).collect();
         let mut engine = Self {
-            prototypes,
-            slots,
+            library: Some(ModelLibrary::new(rate)),
+            slots: (0..SLOT_COUNT).map(|_| Slot::new()).collect(),
             lfos: std::array::from_fn(|i| Lfo::new(LFO_SEEDS[i])),
             random_state: Xorshift64::from_state(RANDOM_SEED),
             sample_rate: rate,
+            loudness_step: 0.0,
         };
         engine.set_transfer();
         engine
     }
 
-    /// Rebuilds every voice at `sample_rate`, the tables shared, and silences them. Allocates: call it
-    /// where the host allows (activation), not from `process`.
+    /// The library, for a realtime host to build models off the audio thread with: after this the
+    /// engine never builds, allocates or frees, and asks for what it lacks ([`Engine::wanting`]).
+    pub fn take_library(&mut self) -> Option<ModelLibrary> {
+        self.library.take()
+    }
+
+    /// Every slot's installed voices rebuilt at `sample_rate`, the tables shared, and silenced; so is
+    /// a held library. Allocates: call it where the host allows (activation), not from `process`.
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
         let rate = finite_or(sample_rate, 48_000.0).max(1_000.0);
         if rate != self.sample_rate {
             self.sample_rate = rate;
-            self.prototypes = self
-                .prototypes
-                .iter()
-                .map(|p| p.at_rate(f64::from(rate)))
-                .collect();
+            if let Some(library) = &mut self.library {
+                library.set_sample_rate(rate);
+            }
             for slot in &mut self.slots {
-                slot.voices = Slot::voices_of(&self.prototypes);
-                slot.retiring.fill(None);
+                slot.voices = slot.voices.as_ref().map(|v| v.at_rate(f64::from(rate)));
+                slot.outgoing = None;
             }
         }
         self.set_transfer();
+    }
+
+    /// Each slot's model installed at once from `library`, which must be at the engine's rate, what
+    /// it replaces freed. Allocates and frees: activation and state restore, not `process`.
+    pub fn prepare(&mut self, library: &mut ModelLibrary, models: &[ModelId; SLOT_COUNT]) {
+        library.build(models);
+        for (slot, &model) in self.slots.iter_mut().zip(models) {
+            slot.wanted = model;
+            slot.asked = model;
+            if slot.installed() != model {
+                drop(slot.install(library.voices(model)));
+            }
+            slot.outgoing = None;
+        }
+    }
+
+    /// A slot whose selected model is neither installed nor asked for yet, and that model: ask a
+    /// library for its voices off the audio thread and [`Engine::install`] them. Each is asked once.
+    pub fn wanting(&mut self) -> Option<(usize, ModelId)> {
+        let (index, slot) = self
+            .slots
+            .iter_mut()
+            .enumerate()
+            .find(|(_, s)| s.wanted != s.installed() && s.asked != s.wanted)?;
+        slot.asked = slot.wanted;
+        Some((index, slot.wanted))
+    }
+
+    /// Lets a slot ask again, its request not sent.
+    pub fn unask(&mut self, slot: usize) {
+        if let Some(slot) = self.slots.get_mut(slot) {
+            slot.asked = slot.installed();
+        }
+    }
+
+    /// A slot's new voices in place; the old ones fade out. What it displaced comes back, to be
+    /// freed off the audio thread; so do voices for a model the slot no longer selects. Allocates
+    /// and frees nothing.
+    pub fn install(&mut self, slot: usize, voices: Box<SlotVoices>) -> Displaced {
+        match self.slots.get_mut(slot) {
+            Some(slot) => slot.install(voices),
+            None => [Some(voices), None],
+        }
+    }
+
+    /// Voices a model change left that have gone silent, to free off the audio thread.
+    pub fn spare(&mut self) -> Option<Box<SlotVoices>> {
+        self.slots.iter_mut().find_map(Slot::spare)
     }
 
     fn set_transfer(&mut self) {
@@ -459,6 +1003,7 @@ impl Engine {
         for slot in &mut self.slots {
             slot.output.set_transition_samples(samples);
         }
+        self.loudness_step = 1.0 - (-1.0 / (self.sample_rate * LOUDNESS_SECONDS)).exp();
     }
 
     fn retire_step(&self) -> f32 {
@@ -489,7 +1034,7 @@ impl Engine {
         triggers: TriggerGroup,
     ) {
         for (slot, patch) in self.slots.iter_mut().zip(patches) {
-            slot.set_model(patch.model);
+            drop(slot.set_model(patch.model, self.library.as_mut()));
         }
         let mut struck_groups: u32 = 0;
         for (index, patch) in patches.iter().enumerate() {
@@ -569,10 +1114,14 @@ impl Engine {
             self.lfos[i].advance(modulation.lfo_rate_hz[i], self.sample_rate);
             value
         });
-        let retire_step = self.retire_step();
+        let pace = Pace {
+            retire_step: self.retire_step(),
+            loudness_step: self.loudness_step,
+            hold: (self.sample_rate * TAKEOVER_HOLD_SECONDS) as u32,
+        };
         let mut output = OutputFrame::default();
         for (index, (slot, patch)) in self.slots.iter_mut().zip(patches).enumerate() {
-            slot.set_model(patch.model);
+            drop(slot.set_model(patch.model, self.library.as_mut()));
             if !slot.is_active() {
                 // Silent: nothing to render, route or meter. It takes its destination at once when
                 // it next sounds (`route_output` moves a slot that carried nothing without a
@@ -581,7 +1130,7 @@ impl Engine {
                 continue;
             }
             slot.route_output(destinations[index]);
-            let mono = slot.tick(retire_step);
+            let mono = slot.tick(pace);
             slot.peak = slot.peak.max(mono.abs());
             let sources = Sources {
                 lfo,

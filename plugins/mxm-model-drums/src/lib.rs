@@ -19,11 +19,15 @@ pub mod params;
 pub mod preset;
 pub mod telemetry;
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use mxm_model_drums_dsp::SLOT_COUNT;
 use mxm_model_drums_dsp::engine::{
-    CHOKE_GROUP_MAX, Engine, ModulationPatch, RouteTarget, SlotPatch, TriggerGroup,
+    CHOKE_GROUP_MAX, Engine, ModelId, ModelLibrary, ModulationPatch, RouteTarget, SlotPatch,
+    SlotVoices, TriggerGroup,
 };
 use mxm_part_routing::{
     ArbitrationResult, Destination, FixedChannelCollision, NoteAddress, NoteCandidate, NoteOwner,
@@ -93,13 +97,134 @@ pub struct MxmModelDrums {
     /// Each LFO's rate its sync resolved for this block, or `None` for its free rate.
     synced_lfo_hz: [Option<f32>; 3],
     dev_cc: bool,
+    /// The audio thread's ends of the models' handover; the builder holds the other ends, run on the
+    /// builder thread.
+    handover: Handover,
+    builder: Arc<Mutex<Builder>>,
+    /// Held for its drop, which stops and joins the thread.
+    _builder_thread: BuilderThread,
+}
+
+/// How many requests, voices or spent voices each handover queue holds: a request a slot, and room
+/// to spare.
+const HANDOVER: usize = 4 * SLOT_COUNT;
+
+/// The builder thread's stack, bytes: a voice is about 55 kB and its patch 11 kB, and a build holds
+/// several of each.
+const BUILD_STACK: usize = 16 << 20;
+
+/// How often the builder looks for requests: the audio thread never wakes it, so it asks nothing of
+/// the host or the system from `process`.
+const BUILD_POLL: Duration = Duration::from_millis(5);
+
+/// The audio thread's ends of the models' handover (`plans/plan-synth-snare.md` §5): it asks for a
+/// slot's new model, takes the voices built for it, and gives back the voices it no longer plays,
+/// all without allocating or freeing.
+struct Handover {
+    asks: rtrb::Producer<(usize, ModelId)>,
+    arrived: rtrb::Consumer<(usize, Box<SlotVoices>)>,
+    spent: rtrb::Producer<Box<SlotVoices>>,
+}
+
+/// The builder's side, run on the plugin's own thread (`BuilderThread`): it builds what the slots
+/// ask for — each model once, its tables shared by every slot that plays it — frees what they give
+/// back, and lets go of a model no slot plays.
+struct Builder {
+    library: ModelLibrary,
+    asks: rtrb::Consumer<(usize, ModelId)>,
+    arrived: rtrb::Producer<(usize, Box<SlotVoices>)>,
+    spent: rtrb::Consumer<Box<SlotVoices>>,
+    wanted: [ModelId; SLOT_COUNT],
+}
+
+impl Builder {
+    /// One round: free what came back, build what is asked, stopping between builds when `stop`
+    /// is set.
+    fn run(&mut self, stop: &AtomicBool) {
+        while let Ok(voices) = self.spent.pop() {
+            drop(voices);
+        }
+        while self.arrived.slots() > 0 && !stop.load(Ordering::Relaxed) {
+            let Ok((slot, model)) = self.asks.pop() else {
+                break;
+            };
+            if let Some(wanted) = self.wanted.get_mut(slot) {
+                *wanted = model;
+            }
+            let voices = self.library.voices(model);
+            if self.arrived.push((slot, voices)).is_err() {
+                break;
+            }
+        }
+        self.library.keep(&self.wanted);
+    }
+}
+
+/// The plugin's own builder thread. A model takes a quarter of a second to build and a kit's change
+/// asks for several, too long for the host's shared background thread: a host unloads the plugin
+/// once its instances are destroyed, and a task still running in it then crashes the host
+/// (`clap-validator`'s parameter fuzz, 2026-10-16). This thread is stopped and joined when the
+/// plugin is dropped, so nothing of the plugin runs after it.
+struct BuilderThread {
+    stop: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl BuilderThread {
+    fn spawn(builder: Arc<Mutex<Builder>>) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let handle = std::thread::Builder::new()
+            .name("mxm-model-drums builder".into())
+            .stack_size(BUILD_STACK)
+            .spawn(move || {
+                while !stopped.load(Ordering::Relaxed) {
+                    if let Ok(mut builder) = builder.lock() {
+                        builder.run(&stopped);
+                    }
+                    std::thread::park_timeout(BUILD_POLL);
+                }
+            })
+            .ok();
+        Self { stop, handle }
+    }
+}
+
+impl Drop for BuilderThread {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            handle.thread().unpark();
+            let _ = handle.join();
+        }
+    }
 }
 
 impl Default for MxmModelDrums {
     fn default() -> Self {
+        // The engine builds nothing itself: its library goes to the builder.
+        let mut engine = Box::new(Engine::new());
+        let library = engine
+            .take_library()
+            .unwrap_or_else(|| ModelLibrary::new(48_000.0));
+        let (asks, asked) = rtrb::RingBuffer::new(HANDOVER);
+        let (built, arrived) = rtrb::RingBuffer::new(HANDOVER);
+        let (spent, freed) = rtrb::RingBuffer::new(HANDOVER);
+        let handover = Handover {
+            asks,
+            arrived,
+            spent,
+        };
+        let builder = Arc::new(Mutex::new(Builder {
+            library,
+            asks: asked,
+            arrived: built,
+            spent: freed,
+            wanted: [ModelId::OFF; SLOT_COUNT],
+        }));
         Self {
             params: Arc::new(MxmModelDrumsParams::default()),
-            engine: Box::new(Engine::new()),
+            engine,
             sample_rate: 48_000.0,
             parts: PartState::new(),
             multi_output: false,
@@ -109,6 +234,9 @@ impl Default for MxmModelDrums {
             telemetry: telemetry::Telemetry::shared(),
             synced_lfo_hz: [None; 3],
             dev_cc: std::env::var_os(DEV_CC_ENV).is_some(),
+            handover,
+            _builder_thread: BuilderThread::spawn(builder.clone()),
+            builder,
         }
     }
 }
@@ -280,6 +408,50 @@ fn note_address(channel: u8, note: u8, note_id: Option<i32>) -> NoteAddress {
 }
 
 impl MxmModelDrums {
+    /// Every slot's model installed at once, anything in flight dropped: activation, off the audio
+    /// thread.
+    fn prepare_models(&mut self) {
+        while self.handover.arrived.pop().is_ok() {}
+        let models: [ModelId; SLOT_COUNT] =
+            std::array::from_fn(|i| self.params.slots[i].model_id());
+        if let Ok(mut builder) = self.builder.lock() {
+            while builder.asks.pop().is_ok() {}
+            while builder.spent.pop().is_ok() {}
+            builder.library.set_sample_rate(self.sample_rate);
+            builder.wanted = models;
+            let builder = &mut *builder;
+            self.engine.prepare(&mut builder.library, &models);
+            builder.library.keep(&models);
+        }
+    }
+
+    /// The models' handover, once a callback: install the voices that arrived, give back what they
+    /// displaced and what has gone silent, and ask for what a slot now selects; the builder thread
+    /// finds them. Allocates and frees nothing.
+    fn hand_over(&mut self) {
+        // Room first for what an installation gives back: it is never dropped here.
+        while self.handover.spent.slots() >= 2 {
+            let Ok((slot, voices)) = self.handover.arrived.pop() else {
+                break;
+            };
+            for spent in self.engine.install(slot, voices).into_iter().flatten() {
+                let _ = self.handover.spent.push(spent);
+            }
+        }
+        while self.handover.spent.slots() >= 1 {
+            let Some(spent) = self.engine.spare() else {
+                break;
+            };
+            let _ = self.handover.spent.push(spent);
+        }
+        while let Some((slot, model)) = self.engine.wanting() {
+            if self.handover.asks.push((slot, model)).is_err() {
+                self.engine.unask(slot);
+                break;
+            }
+        }
+    }
+
     fn midi_assignments(&self) -> [PartAssignment; SLOT_COUNT] {
         std::array::from_fn(|slot| {
             PartAssignment::from_parameter(self.params.slots[slot].midi_channel.value())
@@ -538,8 +710,10 @@ impl Plugin for MxmModelDrums {
         }
         self.sample_rate = buffer_config.sample_rate;
         self.multi_output = audio_io_layout.aux_output_ports.len() == SLOT_COUNT;
-        // Rebuilds the voices at the rate, the tables shared: here, never in `process`.
+        // Rebuilds the voices at the rate, the tables shared, and installs every slot's model:
+        // here, never in `process`.
         self.engine.set_sample_rate(self.sample_rate);
+        self.prepare_models();
         self.engine.reset();
         self.engine
             .reset_output_destinations(&self.output_destinations());
@@ -616,6 +790,8 @@ impl Plugin for MxmModelDrums {
             self.telemetry
                 .publish_slot_peaks(self.engine.take_slot_peaks());
         }
+
+        self.hand_over();
 
         if self.engine.is_active() {
             ProcessStatus::Tail((7.0 * self.sample_rate).min(u32::MAX as f32) as u32)
@@ -1081,14 +1257,60 @@ mod through_process {
         }
     }
 
-    /// Init through `process()` is the Ringing kick's reference: a Kit hit on the stereo layout, at
-    /// Level and Master unity and centred, is the lone voice times the pan law's centre.
+    /// A host's parameter fuzz in process: random values on every parameter, random hits, the
+    /// builder run between buffers as its thread would. Slow: `--ignored`.
+    #[test]
+    #[ignore = "slow: a stress run"]
+    fn random_parameters_and_models_stay_finite() {
+        // `process` on a host's audio thread, whose stack may be small (`MXM_STRESS_STACK_KB`);
+        // activation and the builder on threads of their own, as a host runs them.
+        let kb: usize = std::env::var("MXM_STRESS_STACK_KB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(2048);
+        let mut plugin = Box::new(activated(0, |_| {}));
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut unit = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % 1_000_001) as f32 / 1_000_000.0
+        };
+        for set in 0..50 {
+            for (_, ptr, _) in plugin.params.param_map() {
+                // SAFETY: exclusive test ownership; no process or GUI thread exists.
+                unsafe {
+                    ptr._internal_set_normalized_value(unit());
+                    ptr._internal_update_smoother(SAMPLE_RATE, true);
+                }
+            }
+            for _ in 0..5 {
+                let notes: Vec<u8> = (0..4).map(|_| 36 + (unit() * 15.0) as u8).collect();
+                let rendered = std::thread::scope(|scope| {
+                    std::thread::Builder::new()
+                        .stack_size(kb * 1024)
+                        .spawn_scoped(scope, || render(&mut plugin, &notes))
+                        .unwrap()
+                        .join()
+                        .unwrap()
+                });
+                assert!(
+                    rendered.main.iter().flatten().all(|s| s.is_finite()),
+                    "set {set}"
+                );
+                plugin.builder.lock().unwrap().run(&AtomicBool::new(false));
+            }
+        }
+    }
+
+    /// Init through `process()` is its kick's reference: a Kit hit on the stereo layout, at Level
+    /// and Master unity and centred, is the lone voice times the pan law's centre.
     #[test]
     fn a_kit_hit_through_process_is_the_reference_kick() {
         let mut plugin = activated(1, |_| {});
         let rendered = render(&mut plugin, &[36]);
         let mut kick = mxm_model_drums_dsp::SynthKick::new(
-            mxm_model_drums_dsp::ringing_kick::reference(),
+            mxm_model_drums_dsp::kit::kick_24_open::reference(),
             f64::from(SAMPLE_RATE),
         );
         kick.strike(f64::from(0.8f32));

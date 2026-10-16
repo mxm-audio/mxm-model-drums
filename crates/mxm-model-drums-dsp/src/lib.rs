@@ -23,6 +23,7 @@ pub mod damped_kick;
 pub mod drum;
 pub mod engine;
 mod head;
+pub mod kit;
 pub mod membrane;
 pub mod model;
 pub mod reference;

@@ -1,12 +1,12 @@
 //! The sixteen-slot engine: silence, the reference at zero, the retrigger's and the choke's fades,
-//! routes, and the controls a model does not use.
+//! the kit's rings that ring on, routes, and the controls a model does not use.
 
 use mxm_model_drums_dsp::engine::{
-    Engine, MODELS, ModelId, ModulationPatch, OutputFrame, Route, RouteSource, RouteTarget,
-    SlotPatch, TriggerGroup,
+    Engine, MODELS, ModelId, ModelLibrary, ModulationPatch, OutputFrame, Route, RouteSource,
+    RouteTarget, SlotPatch, TriggerGroup,
 };
 use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
-use mxm_model_drums_dsp::{damped_kick, ringing_kick, twf_snare};
+use mxm_model_drums_dsp::{damped_kick, kit, ringing_kick, twf_snare};
 use mxm_part_routing::Destination;
 
 const RATE: f32 = 48_000.0;
@@ -144,6 +144,75 @@ fn a_retrigger_fades_the_old_ring_and_starts_the_new_one_clean() {
             out[gap + k]
         );
     }
+}
+
+/// The slot's output, `slot` struck at each `(sample, velocity)` and run to `samples`.
+fn struck(patches: &[SlotPatch; SLOT_COUNT], hits: &[(usize, f32)], samples: usize) -> Vec<f32> {
+    let d = own_outputs();
+    let m = ModulationPatch::default();
+    let mut e = engine(&d);
+    let mut out = Vec::with_capacity(samples);
+    let mut at = 0;
+    for &(when, v) in hits {
+        out.extend(slot_out(&run(&mut e, patches, &m, &d, when - at), 0));
+        hit(&mut e, patches, &m, 0, v);
+        at = when;
+    }
+    out.extend(slot_out(&run(&mut e, patches, &m, &d, samples - at), 0));
+    out
+}
+
+fn energy(x: &[f32]) -> f32 {
+    x.iter().map(|s| s * s).sum()
+}
+
+/// A kit model's hits ring on (the owner, 2026-10-16: "If weak hit is hit it should just be
+/// added"): a quiet hit on a loud crash's ring, quieter than the ring, is the two rings summed.
+#[test]
+fn a_kit_hit_rings_on_under_the_next() {
+    let patches = [SlotPatch {
+        model: ModelId::CRASH_17,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    let (gap, len) = (4_000, 20_000);
+    let both = struck(&patches, &[(0, 1.0), (gap, 0.05)], len);
+    let loud = struck(&patches, &[(0, 1.0)], len);
+    let quiet = struck(&patches, &[(gap, 0.05)], len);
+    for k in 0..len {
+        let want = loud[k] + quiet[k];
+        assert!(
+            (both[k] - want).abs() < 1e-5,
+            "sample {k}: {} not {want}",
+            both[k]
+        );
+    }
+}
+
+/// A newer hit louder than the ring takes over (the owner, 2026-10-16: "When that happens all
+/// sounds should just change to the new sound"): the old rings fade once the new one is louder than
+/// them together, and from then on the slot plays the new hit alone.
+#[test]
+fn a_louder_hit_takes_over_the_ring() {
+    let patches = [SlotPatch {
+        model: ModelId::CRASH_17,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    let (gap, len) = (24_000, 40_000);
+    let both = struck(&patches, &[(0, 1.0), (gap, 1.0)], len);
+    let new = struck(&patches, &[(gap, 1.0)], len);
+    let loud = struck(&patches, &[(0, 1.0)], len);
+    // The old ring is gone within 0.2 s of the new hit: the new one's 0.1 s attack, its loudness
+    // over the old averaged over 50 ms, then the 5 ms fade.
+    let after = gap + 9_600;
+    for k in after..len {
+        assert!(
+            (both[k] - new[k]).abs() < 1e-6,
+            "sample {k}: {} not {}",
+            both[k],
+            new[k]
+        );
+    }
+    assert!(energy(&loud[after..len]) > 0.0);
 }
 
 /// A struck slot ends the ring of another in its choke group within 5 ms; a slot outside it rings on.
@@ -305,10 +374,15 @@ fn each_controls_reading_is_what_it_does() {
 }
 
 /// At zero controls a slot set to each model after the kick plays that model's reference exactly,
-/// and its ring ends.
+/// and its ring ends: the drums whose rings fit ten seconds, and the kit's kick, which rings on
+/// (the kit's cymbals ring long, and a debug build renders their metal slowly: `kit` holds them to
+/// their references through the same voice).
 #[test]
 fn every_models_hit_at_zero_is_its_reference() {
-    for model in &MODELS[1..] {
+    for model in MODELS[1..]
+        .iter()
+        .filter(|m| m.id.0 <= ModelId::DAMPED_KICK.0)
+    {
         let d = own_outputs();
         let mut e = engine(&d);
         let patches = [SlotPatch {
@@ -406,4 +480,110 @@ fn the_damped_kicks_controls_map_to_their_stated_ranges() {
         assert_eq!(at(k, 1.0), (Controls::default(), 1.0), "control {k}");
         assert_eq!(reading(k, 1.0), Reading::Unused, "control {k}");
     }
+}
+
+/// A kit model's hit at zero is its reference: the kit's kick, its first second.
+#[test]
+fn a_kit_models_hit_at_zero_is_its_reference() {
+    let d = own_outputs();
+    let mut e = engine(&d);
+    let patches = [SlotPatch {
+        model: ModelId::KICK_24_OPEN,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    let m = ModulationPatch::default();
+    hit(&mut e, &patches, &m, 2, 0.8);
+    let out = slot_out(&run(&mut e, &patches, &m, &d, RATE as usize), 2);
+    let mut voice = SynthKick::new(kit::kick_24_open::reference(), f64::from(RATE));
+    voice.strike(f64::from(0.8f32));
+    let mut want = vec![0.0f32; out.len()];
+    voice.render(&mut want);
+    assert_eq!(out, want);
+    assert!(out.iter().any(|s| *s != 0.0));
+}
+
+/// The kit's controls: zero its references, each end its stated reach; its readings the mapping's
+/// own; 17 to 20 unused.
+#[test]
+fn the_kits_controls_map_to_their_stated_ranges() {
+    use kit::{Reading, reading};
+    use mxm_model_drums_dsp::Controls;
+    let zero = [0.0f32; kit::CONTROLS];
+    assert_eq!(kit::controls(&zero), (Controls::default(), 1.0));
+    let at = |k: usize, v: f32| {
+        let mut c = zero;
+        c[k - 1] = v;
+        kit::controls(&c)
+    };
+    assert_eq!(at(1, 1.0).0.tune, 24.0);
+    assert_eq!(at(2, -1.0).0.decay, [0.125; 4]);
+    assert_eq!(at(8, 1.0).0.mix_db[0], 12.0);
+    assert_eq!(at(15, 1.0).0.decay[3], 8.0);
+    assert_eq!(at(16, -1.0).0.noise_db, f64::NEG_INFINITY);
+    assert_eq!(reading(16, 0.5), Reading::Decibels(6.0));
+    for k in 17..=20 {
+        assert_eq!(at(k, 1.0), (Controls::default(), 1.0));
+        assert_eq!(reading(k, 1.0), Reading::Unused);
+    }
+}
+
+/// A realtime host's handover: the engine without its library asks for a slot's new model once,
+/// plays the old one until the new voices are installed, fades the old ring, and gives the old
+/// voices back once silent; voices for a model the slot no longer selects come straight back.
+#[test]
+fn a_realtime_engine_asks_installs_and_gives_back() {
+    let d = own_outputs();
+    let mut e = engine(&d);
+    let mut library = e.take_library().expect("a new engine holds its library");
+    library.set_sample_rate(RATE);
+    let m = ModulationPatch::default();
+    let kick = [SlotPatch::default(); SLOT_COUNT];
+    e.prepare(&mut library, &[ModelId::RINGING_KICK; SLOT_COUNT]);
+    assert_eq!(e.wanting(), None);
+    hit(&mut e, &kick, &m, 0, 1.0);
+    run(&mut e, &kick, &m, &d, 480);
+
+    let mut snare = kick;
+    snare[0].model = ModelId::TWF_SNARE;
+    run(&mut e, &snare, &m, &d, 1);
+    assert_eq!(e.wanting(), Some((0, ModelId::TWF_SNARE)));
+    assert_eq!(e.wanting(), None, "asked once");
+    // Until it arrives the slot plays the kick.
+    hit(&mut e, &snare, &m, 0, 1.0);
+    let before = slot_out(&run(&mut e, &snare, &m, &d, 480), 0);
+    let mut kick_voice = SynthKick::new(ringing_kick::reference(), f64::from(RATE));
+    kick_voice.strike(1.0);
+    let mut want = vec![0.0f32; 480];
+    kick_voice.render(&mut want);
+    // The earlier hit's ring fades over the first 5 ms (240 samples) in the other voice.
+    assert_eq!(before[300..], want[300..]);
+
+    // Installed, the kick fades and the snare plays from its own hit.
+    let displaced = e.install(0, library.voices(ModelId::TWF_SNARE));
+    assert!(
+        displaced.iter().all(Option::is_none),
+        "the ringing kick fades, it is not freed yet"
+    );
+    hit(&mut e, &snare, &m, 0, 1.0);
+    let after = slot_out(&run(&mut e, &snare, &m, &d, 4_800), 0);
+    let mut snare_voice = SynthKick::new(twf_snare::reference(), f64::from(RATE));
+    snare_voice.strike(1.0);
+    let mut want = vec![0.0f32; 4_800];
+    snare_voice.render(&mut want);
+    assert_eq!(after[300..], want[300..]);
+    let spare = e.spare().expect("the faded kick comes back");
+    assert_eq!(spare.model(), ModelId::RINGING_KICK);
+    assert!(e.spare().is_none());
+
+    // Voices for a model the slot no longer selects come straight back, and it asks again.
+    let stale = e.install(1, library.voices(ModelId::TWF_SNARE));
+    assert_eq!(
+        stale[0].as_ref().map(|v| v.model()),
+        Some(ModelId::TWF_SNARE)
+    );
+
+    // The library lets go of what no slot plays.
+    library.keep(&[ModelId::TWF_SNARE]);
+    assert_eq!(library.held(), vec![ModelId::TWF_SNARE]);
+    drop(ModelLibrary::new(RATE));
 }

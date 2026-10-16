@@ -126,8 +126,15 @@ model load?"):
 **Done (revision 13):** the snare is model 4, "Snare" on the panel (`twf_snare.rs`), its reference the
 built wired snare exported at eight figures with new noise every strike; what the models share is
 `model.rs`; the engine holds two voices of every available model in each slot (`MODELS`), so a
-model change allocates nothing, which holds for a handful of models. **Still to do** before the
-catalogue grows: the four items above, and the voice's rename.
+model change allocates nothing, which holds for a handful of models.
+
+**Done (2026-10-16), when Big Rusty's kit made the catalogue nineteen:** a model is built when a
+slot asks for it, off the audio thread, and handed over lock-free (`engine::ModelLibrary`,
+`Engine::wanting`/`install`/`spare`; the plugin's own builder thread, `rtrb` queues); until it
+arrives the slot plays the model it has; slots playing one model share its tables, and a model no
+slot plays is let go; activation installs every slot's model at once. **Still to do:** the animated
+filter's calibration shared, a table only as long as its highest overtone needs, and the voice's
+rename.
 
 ## 6. Beyond drums
 

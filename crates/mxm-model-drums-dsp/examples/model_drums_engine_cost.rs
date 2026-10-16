@@ -1,12 +1,13 @@
 //! What the sixteen-slot engine costs to play, as the plugin plays it: the Ringing kick's reference in
 //! every slot, rendered at 48 kHz for ten seconds of hits and timed. Prints each case's share of one
 //! core: idle, one slot, sixteen together, sixteen retriggered fast (a ring fading under each new
-//! hit), and sixteen with every control at its end (the longest decays, the brightest tone).
+//! hit), and sixteen with every control at its end (the longest decays, the brightest tone); then
+//! one voice of each kit model, struck hard once and left to ring.
 //!
 //! `cargo run --release -p mxm-model-drums-dsp --example model_drums_engine_cost`
 
 use mxm_model_drums_dsp::SLOT_COUNT;
-use mxm_model_drums_dsp::engine::{Engine, ModulationPatch, SlotPatch, TriggerGroup};
+use mxm_model_drums_dsp::engine::{Engine, ModelId, ModulationPatch, SlotPatch, TriggerGroup};
 use mxm_part_routing::Destination;
 use std::hint::black_box;
 use std::time::Instant;
@@ -23,6 +24,8 @@ fn cost(slots: usize, every: f32, patch: SlotPatch) -> f64 {
     let destinations = [Destination::Main; SLOT_COUNT];
     let total = (SECONDS * RATE) as usize;
     let period = (every * RATE) as usize;
+    // The slots' model built before the clock starts, as the plugin's arrives built.
+    black_box(engine.process_routed(&patches, &modulation, &destinations));
     let start = Instant::now();
     let mut sum = 0.0f32;
     for n in 0..total {
@@ -60,6 +63,17 @@ fn main() {
         println!(
             "{name}: {:.1} % of one core",
             100.0 * cost(slots, every, patch)
+        );
+    }
+    // A voice of each kit model, struck hard once and left to ring for the ten seconds.
+    for id in 6..=21 {
+        let patch = SlotPatch {
+            model: ModelId(id),
+            ..SlotPatch::default()
+        };
+        println!(
+            "one voice of model {id}, ringing: {:.2} % of one core",
+            100.0 * cost(1, SECONDS, patch)
         );
     }
 }

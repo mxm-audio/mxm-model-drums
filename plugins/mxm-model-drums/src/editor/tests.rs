@@ -546,7 +546,27 @@ fn an_unavailable_current_id_is_shown_but_never_offered() {
     }
     assert_eq!(
         model_options(ModelId::RINGING_KICK),
-        vec!["Ringing kick", "Snare", "Damped kick"]
+        vec![
+            "Ringing kick",
+            "Snare",
+            "Damped kick",
+            "Kick 24 open",
+            "Snare 14 A",
+            "Snare 14 B",
+            "Tom 14",
+            "Tom 15",
+            "Tom 18",
+            "Tom 22",
+            "Hi-hat closed",
+            "Hi-hat open",
+            "Crash 17",
+            "Crash 17 sizzle",
+            "Ride 22",
+            "Ride 22 bell",
+            "Ride 19 sizzle",
+            "China 18",
+            "Stack",
+        ]
     );
 }
 

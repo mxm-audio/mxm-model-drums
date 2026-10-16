@@ -136,16 +136,18 @@ Only with the owner's approval of the tuned patch as the model's reference.
 1. **The reference.** The fit's `export --from-fit <patch>` writes the patch as the body of the
    model's `reference()`, six figures, labelled tuned; its `reference` mode renders that function
    beside the patch and must read −100 dB or further apart at every velocity (the kick: −110 to −119).
-   Trim its output so the hardest strike alone peaks at −1 dBFS (`OUTPUT_TRIM`, measured).
+   Trim its output so the hardest strike alone peaks at −1 dBFS (`OUTPUT_TRIM`, measured). A patch
+   with a cymbal route's metal or a hand-tuned partial goes by `export-spec` instead, which writes
+   the whole module at full precision with its trim measured (Big Rusty's kit, `src/kit/`).
 2. **The model module** beside `src/ringing_kick.rs`: `reference()`, `controls()` (the general
    controls onto `Controls` and the velocity morph's reach) and `reading()` (each control's effect in
    its own unit, taken from `controls()`, which the panel shows). Its tests: zero is the reference
    exactly, each control's stated reach, 17–20 no-ops.
 3. **The catalogue.** A new ID, the next unused one (the brief, Appendix A: append-only; reserved IDs
    keep their meaning), in `engine::ModelId` and `params::AVAILABLE_MODELS`, and the brief's catalogue
-   row and controls table. The engine builds each model's voice once, off the audio thread, and a slot
-   holds voices for every model it can play, so changing a slot's model never allocates in
-   `process()`. (v1's engine knows only the kick; the second model is where it learns more.)
+   row and controls table. The engine's `ModelLibrary` builds a model when a slot first asks for it,
+   off the audio thread, its tables shared by every slot that plays it, and the plugin hands the
+   voices over without allocating in `process()` (`plans/plan-synth-snare.md` §5).
 4. **The panel.** The model's control names and hover text, and which card shows which control
    (`src/editor.rs`); the panel shows only the controls the model uses, in its own units.
 5. **Checks.** The engine's and the plugin's tests, a Kit hit through `process()` equal to the

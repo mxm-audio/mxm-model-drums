@@ -48,6 +48,8 @@ mxm-ui = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-xtask = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 nice-plug = { version = "=0.4.2", default-features = false, features = ["editor", "assert_process_allocs"] }
 nice-plug-egui = { version = "=0.5.1", default-features = false, features = ["opengl"] }
+# The models' handover between the audio thread and the builder (`plugins/mxm-model-drums`).
+rtrb = "=0.3.5"
 
 [profile.release]
 lto = "thin"

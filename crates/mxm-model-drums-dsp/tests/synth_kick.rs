@@ -2,8 +2,9 @@
 //! `plans/plan-mxm-model-drums-synth-kick.md` §3).
 
 use mxm_model_drums_dsp::synth_kick::{
-    BANK_OFF_DB, Bank, Body, Broad, Noise, Overtone, PARTIALS, Partial, Partials, Ring, Table,
-    Tone, Wires,
+    BANK_OFF_DB, Bank, Body, Broad, METAL_BANDS, METAL_EXACT, METAL_EXACT_GONE_DB, METAL_KNOTS,
+    Metal, MetalSofter, MetalTone, Noise, OVERTONES, Overtone, PARTIALS, Partial, Partials, Ring,
+    Table, Tone, Wires,
 };
 use mxm_model_drums_dsp::{SynthKick, SynthKickSpec};
 
@@ -606,4 +607,133 @@ fn fresh_noise_moves_the_seed_each_strike() {
     });
     assert_eq!(a, c);
     assert_ne!(c, e);
+}
+
+/// A sine's amplitude at `hz` in `x`, by its one bin.
+fn amplitude_at(x: &[f32], hz: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, &s) in x.iter().enumerate() {
+        let phase = std::f64::consts::TAU * hz * i as f64 / RATE;
+        re += f64::from(s) * phase.cos();
+        im += f64::from(s) * phase.sin();
+    }
+    2.0 * (re * re + im * im).sqrt() / x.len() as f64
+}
+
+/// A table's lines at a softer reading of the metal (`MetalTone::tables_db`): a strike there plays
+/// that reading's balance, the hardest strike the patch's. Read whole, a table followed its loudest
+/// line, and Big Rusty's 14-inch tom's soft 405 Hz rang 24 dB over its take (2026-10-12).
+#[test]
+fn a_softer_reading_moves_each_table_line() {
+    let mut overtones = [Overtone {
+        ratio: 1.0,
+        level: 0.0,
+        phase: 0.0,
+    }; OVERTONES];
+    overtones[0].level = 1.0;
+    overtones[1] = Overtone {
+        ratio: 2.0,
+        level: 1.0,
+        phase: 0.0,
+    };
+    let tone: &'static MetalTone = {
+        let mut t = MetalTone::default();
+        t.tables_db[0][1] = -20.0;
+        Box::leak(Box::new(t))
+    };
+    let mut spec = SynthKickSpec::default();
+    spec.tables[0] = Table {
+        level: 1.0,
+        hz: 200.0,
+        overtones,
+        t60_s: 5.0,
+        ..Table::default()
+    };
+    // The metal itself silent: its readings carry the table's lines.
+    let mut metal = Metal {
+        level: 1.0,
+        strike: 0.0,
+        ..Metal::default()
+    };
+    for band in &mut metal.bands {
+        band.curve_db = [-200.0; METAL_KNOTS];
+    }
+    metal.softer[0] = MetalSofter {
+        velocity: 0.25,
+        curve_db: [[-200.0; METAL_KNOTS]; METAL_BANDS],
+        tone: Some(tone),
+        ..MetalSofter::default()
+    };
+    spec.metal = metal;
+    let balance = |velocity: f64| {
+        let out = render(spec, velocity, 0.3);
+        let ring = &out[(0.05 * RATE) as usize..];
+        20.0 * (amplitude_at(ring, 400.0) / amplitude_at(ring, 200.0)).log10()
+    };
+    let (hard, soft) = (balance(1.0), balance(0.25));
+    assert!(
+        hard.abs() < 0.5,
+        "the hardest strike's balance: {hard:.2} dB"
+    );
+    assert!(
+        (soft + 20.0).abs() < 0.5,
+        "the soft strike's balance: {soft:.2} dB"
+    );
+}
+
+/// An exact line's trim moves it alone (`MetalTone::exact_trim_db`): its band keeps the scale it
+/// was read at, so the band's other lines stay where they are, and a line trimmed to
+/// `METAL_EXACT_GONE_DB` is gone. Without trims, or with every trim 0, the render is bit-identical.
+#[test]
+fn a_trimmed_exact_line_moves_alone() {
+    // Two lines on the lowest band's bins (its period is 1.6 s), the rest of the metal silent.
+    let spec = |trims: Option<&'static [f64; METAL_EXACT]>| {
+        let mut metal = Metal {
+            level: 1.0,
+            strike: 0.0,
+            exact_trim_db: trims,
+            ..Metal::default()
+        };
+        for band in &mut metal.bands {
+            band.curve_db = [-200.0; METAL_KNOTS];
+        }
+        metal.bands[0].curve_db = [0.0; METAL_KNOTS];
+        metal.exact_hz[..2].copy_from_slice(&[55.0, 70.0]);
+        SynthKickSpec {
+            metal,
+            ..SynthKickSpec::default()
+        }
+    };
+    let trims = |first: f64| -> &'static [f64; METAL_EXACT] {
+        let mut t = [0.0; METAL_EXACT];
+        t[0] = first;
+        Box::leak(Box::new(t))
+    };
+    let lines = |trims| {
+        // Over one period, where the table's bins part.
+        let out = render(spec(trims), 1.0, 1.8);
+        let ring = &out[(0.1 * RATE) as usize..(1.7 * RATE) as usize];
+        (amplitude_at(ring, 55.0), amplitude_at(ring, 70.0))
+    };
+    let db = |a: f64, b: f64| 20.0 * (a / b).log10();
+    let (a, b) = lines(None);
+    let (ta, tb) = lines(Some(trims(-12.0)));
+    assert!(
+        (db(ta, a) + 12.0).abs() < 0.1,
+        "the trimmed line: {:.2} dB",
+        db(ta, a)
+    );
+    assert!(db(tb, b).abs() < 0.1, "its neighbour: {:.2} dB", db(tb, b));
+    let (ga, gb) = lines(Some(trims(METAL_EXACT_GONE_DB)));
+    // What is left in its bin is the playback's leakage from its neighbour.
+    assert!(db(ga, a) < -40.0, "the line taken out: {:.1} dB", db(ga, a));
+    assert!(
+        db(gb, b).abs() < 0.1,
+        "its neighbour then: {:.2} dB",
+        db(gb, b)
+    );
+    assert_eq!(
+        render(spec(None), 1.0, 0.3),
+        render(spec(Some(trims(0.0))), 1.0, 0.3)
+    );
 }

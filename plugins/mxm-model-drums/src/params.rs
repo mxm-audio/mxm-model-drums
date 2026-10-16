@@ -35,7 +35,97 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
         id: ModelId::DAMPED_KICK,
         label: "Damped kick",
     },
+    ModelSpec {
+        id: ModelId::KICK_24_OPEN,
+        label: "Kick 24 open",
+    },
+    ModelSpec {
+        id: ModelId::SNARE_14_A,
+        label: "Snare 14 A",
+    },
+    ModelSpec {
+        id: ModelId::SNARE_14_B,
+        label: "Snare 14 B",
+    },
+    ModelSpec {
+        id: ModelId::TOM_14,
+        label: "Tom 14",
+    },
+    ModelSpec {
+        id: ModelId::TOM_15,
+        label: "Tom 15",
+    },
+    ModelSpec {
+        id: ModelId::TOM_18,
+        label: "Tom 18",
+    },
+    ModelSpec {
+        id: ModelId::TOM_22,
+        label: "Tom 22",
+    },
+    ModelSpec {
+        id: ModelId::HIHAT_CLOSED,
+        label: "Hi-hat closed",
+    },
+    ModelSpec {
+        id: ModelId::HIHAT_OPEN,
+        label: "Hi-hat open",
+    },
+    ModelSpec {
+        id: ModelId::CRASH_17,
+        label: "Crash 17",
+    },
+    ModelSpec {
+        id: ModelId::CRASH_17_SIZZLE,
+        label: "Crash 17 sizzle",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_22,
+        label: "Ride 22",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_22_BELL,
+        label: "Ride 22 bell",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_19_SIZZLE,
+        label: "Ride 19 sizzle",
+    },
+    ModelSpec {
+        id: ModelId::CHINA_18,
+        label: "China 18",
+    },
+    ModelSpec {
+        id: ModelId::STACK,
+        label: "Stack",
+    },
 ];
+
+/// Init's kit (the owner, 2026-10-16: "please add the drums to the init", "so I dont have to do it
+/// manually"): Big Rusty's kit, one model a slot, each where General MIDI's drum map puts its kind —
+/// the Kit notes 36–51 are slots 1–16 — and the cymbals that map has no note for on the notes of
+/// drums the kit lacks (side stick, clap, pedal hi-hat, the low-mid and high toms).
+pub const INIT_KIT: [ModelId; SLOT_COUNT] = [
+    ModelId::KICK_24_OPEN,    // 36 bass drum
+    ModelId::RIDE_22_BELL,    // 37 (side stick)
+    ModelId::SNARE_14_A,      // 38 snare
+    ModelId::CHINA_18,        // 39 (hand clap)
+    ModelId::SNARE_14_B,      // 40 second snare
+    ModelId::TOM_22,          // 41 low floor tom
+    ModelId::HIHAT_CLOSED,    // 42 closed hi-hat
+    ModelId::TOM_18,          // 43 high floor tom
+    ModelId::STACK,           // 44 (pedal hi-hat)
+    ModelId::TOM_15,          // 45 low tom
+    ModelId::HIHAT_OPEN,      // 46 open hi-hat
+    ModelId::CRASH_17_SIZZLE, // 47 (low-mid tom)
+    ModelId::TOM_14,          // 48 high-mid tom
+    ModelId::CRASH_17,        // 49 crash
+    ModelId::RIDE_19_SIZZLE,  // 50 (high tom)
+    ModelId::RIDE_22,         // 51 ride
+];
+
+/// Init's choke groups: the hi-hats choke each other, as the pedal closing an open hat does.
+pub const INIT_CHOKE: [u8; SLOT_COUNT] = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0];
 
 /// The available model with this ID, if any.
 #[must_use]
@@ -316,16 +406,16 @@ pub struct SlotParams {
 }
 
 impl SlotParams {
-    fn new(_index: usize) -> Self {
+    fn new(index: usize) -> Self {
         Self {
-            // Init: every slot plays the Ringing kick (the brief's Init assignments).
-            model: model_param(ModelId::RINGING_KICK.0),
+            // Init: the kit, a model a slot (`INIT_KIT`).
+            model: model_param(INIT_KIT[index].0),
             controls: ControlParams::default(),
             level: gain("Level", 0.0),
             pan: pan_param(),
             mute: BoolParam::new("Mute", false),
             solo: BoolParam::new("Solo", false),
-            choke_group: choke_group_param(),
+            choke_group: choke_group_param(INIT_CHOKE[index]),
             output: output_param(),
             midi_channel: midi_channel_param(),
             routes: Routes::default(),
@@ -616,27 +706,31 @@ fn output_param() -> IntParam {
         }))
 }
 
-fn choke_group_param() -> IntParam {
-    IntParam::new("Choke group", 0, IntRange::Linear { min: 0, max: 16 })
-        .with_value_to_string(Arc::new(|value| {
-            if value == 0 {
-                "Off".to_owned()
-            } else {
-                value.to_string()
-            }
-        }))
-        .with_string_to_value(Arc::new(|text| {
-            let text = text.trim();
-            if text.eq_ignore_ascii_case("off") || text.eq_ignore_ascii_case("none") {
-                Some(0)
-            } else {
-                text.strip_prefix("Group ")
-                    .or_else(|| text.strip_prefix("Choke "))
-                    .unwrap_or(text)
-                    .parse::<i32>()
-                    .ok()
-            }
-        }))
+fn choke_group_param(default: u8) -> IntParam {
+    IntParam::new(
+        "Choke group",
+        i32::from(default),
+        IntRange::Linear { min: 0, max: 16 },
+    )
+    .with_value_to_string(Arc::new(|value| {
+        if value == 0 {
+            "Off".to_owned()
+        } else {
+            value.to_string()
+        }
+    }))
+    .with_string_to_value(Arc::new(|text| {
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("off") || text.eq_ignore_ascii_case("none") {
+            Some(0)
+        } else {
+            text.strip_prefix("Group ")
+                .or_else(|| text.strip_prefix("Choke "))
+                .unwrap_or(text)
+                .parse::<i32>()
+                .ok()
+        }
+    }))
 }
 
 fn midi_channel_param() -> IntParam {
@@ -800,12 +894,14 @@ mod tests {
         }
     }
 
-    /// Init: every slot the Ringing kick at zero, routes Off, nothing grouped, muted or reassigned.
+    /// Init: the kit, a model a slot at zero, routes Off, the hi-hats choking each other, nothing
+    /// muted or reassigned.
     #[test]
-    fn init_is_sixteen_ringing_kicks_at_their_reference() {
+    fn init_is_the_kit_at_its_reference() {
         let params = MxmModelDrumsParams::default();
-        for slot in &params.slots {
-            assert_eq!(slot.model_id(), ModelId::RINGING_KICK);
+        for (i, slot) in params.slots.iter().enumerate() {
+            assert_eq!(slot.model_id(), INIT_KIT[i]);
+            assert!(available(INIT_KIT[i]).is_some(), "slot {}", i + 1);
             for c in slot.controls.all() {
                 assert_eq!(c.default_plain_value(), 0.0);
             }
@@ -815,7 +911,7 @@ mod tests {
                 assert_eq!(route.amount.default_plain_value(), 0.0);
             }
             assert!(!slot.mute.value() && !slot.solo.value());
-            assert_eq!(slot.choke_group.value(), 0);
+            assert_eq!(slot.choke_group.value(), i32::from(INIT_CHOKE[i]));
             assert_eq!(slot.output.value(), 0);
             assert_eq!(slot.midi_channel.value(), 0);
         }

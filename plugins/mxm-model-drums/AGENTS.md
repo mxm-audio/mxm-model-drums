@@ -6,12 +6,13 @@ Parent: [`../AGENTS.md`](../AGENTS.md)
 
 The nice-plug CLAP shell for `mxm-model-drums`: sixteen MIDI-addressed slots of realistic drums that
 reach far past the real ones, each choosing a model from an append-only catalogue: the Ringing kick
-(model 1), the TWF snare (model 4, "Snare" on the panel) and the Damped kick (model 5). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
+(model 1), the TWF snare (model 4, "Snare" on the panel), the Damped kick (model 5) and Big Rusty's
+kit (models 6–21: an open kick, two snares, four toms and nine cymbals, one control set). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
 (signed by the owner on 2026-09-30); the version's plan is
 `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
 
 **Status: built and bundled** (the plan's §4 steps 3–5). Release and debug bundles pass
-`clap-validator` (35 passed, 0 failed, 9 skipped each); MXM Player discovers and plays it. A real
+`clap-validator` (35 passed, 0 failed, 9 skipped each; again with the kit, 2026-10-16); MXM Player discovers and plays it. A real
 DAW and the owner's ear on a kit remain. The panel is each model's own: its control names, hover
 text, readings and sound display (`editor.rs`'s `Panel`), in the same cards, rows of at most three
 knobs so the smallest window holds whichever model a slot plays (a test holds it).
@@ -49,8 +50,10 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
 - **The model domain is 0…255** over the fixed range, so a newly available model never remaps a stored
   one. Text accepts the labels, `Off` and decimal IDs; an unavailable ID reads `Unavailable <id>` and
   plays silence.
-- **Init**: every slot the Ringing kick at zero, routes Off, nothing grouped, muted or reassigned
-  (a test holds it). `output_*` and `midi_channel_*` are instance settings presets never carry.
+- **Init**: Big Rusty's kit, a model a slot on General MIDI's drum notes (`params::INIT_KIT`, the
+  brief's Init assignments; the owner, 2026-10-16), every control at zero, routes Off, the hi-hats
+  in choke group 1, nothing muted or reassigned (a test holds it). Activation builds its sixteen
+  models side by side (`ModelLibrary::build`). `output_*` and `midi_channel_*` are instance settings presets never carry.
 
 ## Reading the parameters
 
@@ -89,7 +92,7 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
 - **Model notes are the Model selector's hover text**, as the drum machine's (the owner's rule of
   2026-09-27: no help text on the panel), not the brief's §5 disclosure; and the brief's Noise card
   names a Character the kick does not have, so it is not drawn. Both recorded in the plan.
-- The opening size (1881 × 1040) is measured by the hug check; the minimum (444 × 320) is the drum
+- The opening size (1903 × 783, Init's kit panel) is measured by the hug check; the minimum (444 × 320) is the drum
   machine's, which the widest-card and bar checks hold.
 
 ## Events
@@ -104,8 +107,14 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 - No allocation, locks, formatting, logging, I/O or blocking in `process()`; the debug bundle's
   allocation guard holds it under `clap-validator`.
 - `activate` accepts 1 kHz and up, the drum machine's floor and the engine's: the kick's filters
-  clamp below Nyquist, and the validator's rate sweep starts at 1 kHz. The engine's voices are
-  built in `activate` (`Engine::set_sample_rate`), never in `process`.
+  clamp below Nyquist, and the validator's rate sweep starts at 1 kHz. `activate` installs every
+  slot's model at once (`Engine::prepare`), never `process`.
+- **Models are built on the plugin's own builder thread** (`BuilderThread`, a 16 MB stack, polling
+  every 5 ms): `process` asks for a slot's new model, installs what arrives and gives back what it
+  displaced through three `rtrb` queues, allocating nothing; until a model arrives its slot plays
+  the one it has. Never on the host's background thread: a kit change builds for seconds, and a host
+  that unloads the plugin after destroying it crashed in the build (`clap-validator`'s parameter
+  fuzz, 0xc0000005, 2026-10-16); the plugin's drop stops and joins its thread.
 - Event groups use fixed arrays and are built only at samples with events; buffers are processed in
   internal blocks of 64 samples.
 - `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`.

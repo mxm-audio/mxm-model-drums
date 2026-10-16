@@ -9,6 +9,7 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum D --rung N --from DIR --site SITE
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export --drum D --from-fit DIR > body.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export-spec --drum D --from-fit DIR --model "What it is" > module.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum D [--lines FILE] [--remainder lines|tables] [--course fixed|measured] [--passes 2] [--step 0.05] [--ahead N] --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> judge --drum D --from-fit DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> soft --drum D --from-fit DIR --out DIR
@@ -24,7 +25,9 @@
 //! `ringing_kick::reference()`, rounded to six figures, and `reference` renders that function beside
 //! the patch it came from and prints how far apart they are — the only way a patch reaches the
 //! plugin, and the owner's approval is needed before one does (root `AGENTS.md`, *Research
-//! citations*; in full, mxm-kit's `docs/collection-rules.md`, *Research boundary*).
+//! citations*; in full, mxm-kit's `docs/collection-rules.md`, *Research boundary*). `export-spec`
+//! writes a whole patch as a model's module, every field at full precision, metal and partials too,
+//! and its measured output trim: the route a cymbal-route or hand-tuned patch takes.
 //!
 //! **The rungs.** Every axis belongs to the rung that brings its element in; a rung searches its own
 //! and every earlier rung's axes, and holds every later one at its start, where each element is off
@@ -1942,6 +1945,49 @@ fn export(problem: &SynthProblem, x: &[f64]) -> Result<String, String> {
     Ok(o)
 }
 
+/// A whole patch as a model's module (`export-spec`): its spec as built, every field at full
+/// precision, so the reference is the patch exactly — a cymbal route's metal and its softer readings'
+/// tones, a hand-tuned patch's partials — and the output trim that puts its hardest strike alone, every
+/// control at zero, at −1 dBFS, measured. The spec is written as Rust's `Debug` prints it, which is a
+/// struct literal but for the references a patch holds (a softer reading's tone, the exact lines'
+/// trims); `rustfmt` lays it out.
+fn export_spec(problem: &SynthProblem, x: &[f64], what: &str) -> Result<String, String> {
+    let rate = 48_000.0;
+    let spec = SynthKickSpec {
+        output_gain: 1.0,
+        ..problem.spec(x)
+    };
+    let mut kick = SynthKick::new(spec, rate);
+    let mut out = vec![0.0f32; (4.0 * rate) as usize];
+    kick.strike(1.0);
+    kick.render(&mut out);
+    let peak = f64::from(out.iter().fold(0.0f32, |m, s| m.max(s.abs())));
+    if peak <= 0.0 {
+        return Err("the hardest strike is silent".into());
+    }
+    let trim = 10f64.powf(-1.0 / 20.0) / peak;
+    let literal = format!("{spec:?}");
+    if literal.contains("inf") || literal.contains("NaN") {
+        return Err("the spec holds a value Rust cannot write as a literal".into());
+    }
+    let literal = literal
+        .replace("Some(MetalTone {", "Some(&MetalTone {")
+        .replace("exact_trim_db: Some([", "exact_trim_db: Some(&[")
+        .replace("output_gain: 1.0", "output_gain: OUTPUT_TRIM");
+    Ok(format!(
+        "//! {what}: its reference, the approved patch exactly, written by the fit tool's `export-spec`.\n\
+         //! Only these numbers ship; nothing of the recording does.\n\n\
+         use crate::synth_kick::*;\n\n\
+         /// Its output trim: its hardest strike, alone at 48 kHz with every control at zero, peaks at\n\
+         /// −1 dBFS. **Measured** by `export-spec`.\n\
+         pub const OUTPUT_TRIM: f64 = {trim:?};\n\n\
+         /// The approved patch.\n\
+         #[must_use]\n\
+         #[allow(clippy::all, clippy::pedantic, clippy::unreadable_literal, clippy::excessive_precision)]\n\
+         pub fn reference() -> SynthKickSpec {{\n    {literal}\n}}\n"
+    ))
+}
+
 /// The significant figures `export` writes (`--figures N`, six by default): a patch mostly noise
 /// rounds further from itself than the kick, and its reference must stay within −100 dB of its patch
 /// (the wired snare at six figures read −92 to −96 dB).
@@ -1958,7 +2004,8 @@ pub static METAL: std::sync::OnceLock<mxm_model_drums_dsp::Metal> = std::sync::O
 /// `build` takes the cymbal route (`--metal yes`, `twf_build::build_metal`).
 static METAL_ROUTE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
-/// The model whose `reference()` the `reference` mode checks (`--model kick|snare|damped`).
+/// The model whose `reference()` the `reference` mode checks (`--model kick|snare|damped`); what
+/// `export-spec` names in the module it writes.
 static MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// `ringing_kick::reference()` beside the patch it was exported from (`reference`): each velocity's
@@ -3143,7 +3190,7 @@ fn main() -> Result<(), String> {
         println!("-> {}", path.display());
         return Ok(());
     }
-    if mode == "export" || mode == "reference" {
+    if mode == "export" || mode == "export-spec" || mode == "reference" {
         let problem = SynthProblem {
             drum: drum.clone(),
             targets: Vec::new(),
@@ -3153,6 +3200,9 @@ fn main() -> Result<(), String> {
         let x = saved(dir, &drum, &start).ok_or("no fit-named.tsv there")?;
         if mode == "export" {
             print!("{}", export(&problem, &x)?);
+        } else if mode == "export-spec" {
+            let what = MODEL.get().map_or(drum.as_str(), String::as_str);
+            print!("{}", export_spec(&problem, &x, what)?);
         } else {
             check_reference(&problem, &x);
         }
@@ -3310,9 +3360,9 @@ fn main() -> Result<(), String> {
             let mut rows = Vec::new();
             let v = problem.velocities(&start);
             for (t, sign) in problem.targets.iter().zip(&signs) {
-                // A cymbal's whole ring; a drum's first seconds.
-                let top = if METAL.get().is_some() { 10.0 } else { 3.5 };
-                let seconds = t.first.duration_s().clamp(1.0, top);
+                // The take's whole ring, to 10 s: cut at 3.5 s, an undamped kick stopped where its
+                // take rang on.
+                let seconds = t.first.duration_s().clamp(1.0, 10.0);
                 let Some(model) = render_target(&problem, &start, t, *sign, seconds) else {
                     continue;
                 };

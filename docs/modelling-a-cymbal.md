@@ -5,7 +5,10 @@ The route from a recorded cymbal to a TWF patch, as Big Rusty's nine cymbals and
 should take. A howto, not a contract: the contracts are the DSP crate's
 [`AGENTS.md`](../crates/mxm-model-drums-dsp/AGENTS.md), the measurements behind each rule are in its
 [`NOTES.md`](../crates/mxm-model-drums-dsp/NOTES.md#fine-tuning-a-drum-in-full), and the drum route
-this one branches from at its §3 is [`adding-a-drum-model.md`](adding-a-drum-model.md).
+this one branches from at its §3 is [`adding-a-drum-model.md`](adding-a-drum-model.md). Big
+Rusty's drums took this route too (2026-10-12): it reads every layer and rings many lines, where
+the drum route's four tables and controls left 15 of their 18 hits at another pitch than their
+takes. What a drum added is in the last rows of the table below.
 
 ## Why it took four pages
 
@@ -56,25 +59,54 @@ cargo run --release --example model_drums_kick_synth_fit -- <manifest.tsv> build
 cargo run --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum <cymbal> --rung 14 --from <dir> --site <site>
 ```
 
+For a kit, `tools/drum_kit.py <manifest.tsv> <kit.tsv> --out <dir> --site <site>` builds each drum
+as read, gates it (next section) and puts it on the page when it passes, one drum at a time at low
+priority; a drum that fails stays off with what fails and the part of it that makes the fault.
+
 `--lines <lines.tsv>` reuses the lines an earlier build read. The build judges with the
 mxm-listening its `Cargo.lock` pins: a change to the listener reaches it only once mxm-tools is
 pushed and the lock moved (`python ws.py update`).
 
 ## Before a page reaches the owner
 
+**Run `crates/mxm-model-drums-dsp/tools/drum_gate.py` for each drum** (the owner, 2026-10-12: "Cant
+you make a script to go through for each drum that guides you through it?"). It renders the drum's
+soft, middle and hard hits, decodes a second take of each as the yardstick, runs the checks below,
+gives each hit a verdict against the takes' own spread, keeps a failing drum off the page unless
+`--override` says why, lists the listener's top findings to read and the pictures to look at, and
+puts a passing drum on the page with its measures under each hit. Big Rusty's kick went up with
+neither of its two faults checked, an extra tone 30–41 dB over the take and a click, and the
+owner heard both ("Why do you only find out when I tell you?"); the gate fails both. A check the
+gate lacks, found by the owner or a picture, goes into the gate.
+
+Where a hit rings a line louder than the take, or strikes too bright or dull, the gate renders the
+drum's parts alone (the bands, each table, the tick) and names the part and its line that make it,
+each against the whole model at that pitch: the fix goes there. On the kick it showed the click to
+be the tick alone, 13 dB over the take's highs that the bands and the strike's table already
+played, and its 86 Hz one table's line.
+
 On every hit, soft, middle and hard, each against its own layer's takes:
 
 - **The spectrograms**, the model's beside the take's, and the map of where the model is louder or
   quieter. Read every drawing the owner left on the last page.
-- **The lines.** `listen compare` names the take's lines the model lacks, each read at the model's
-  floor there (`tone.line_level`). On the soft crash it found 13 on the third page and 5 on the
-  approved one; on the soft open hi-hat, 16 and 1.
+- **The lines, both ways.** `listen compare` names the take's lines the model lacks, each read at
+  the model's floor there (`tone.line_level`). On the soft crash it found 13 on the third page and 5
+  on the approved one; on the soft open hi-hat, 16 and 1. It does not see a line the model rings
+  louder than the take, at a pitch the take barely holds: the gate reads the strongest lines of
+  either, 40–400 Hz at a second's resolution, where the spectrogram's windows and the octaves cannot
+  part 66 Hz from 71.
+- **The strike's highs**, above 2 kHz over the first 3 ms: a click the octaves, read from 50 ms,
+  miss.
 - **The bands over time**: each band's level against the take's at the strike (the first 60 ms),
   at 0.3–1.5 s and at 1.5–3 s (`tone.ring_octave` past the octaves' 0.7 s).
 - **The late ring**, which the listener's 1.6 s does not reach: the tables' lines against the take's
   from 2 s on, and the beat rate of each close pair.
 - **Each of the owner's last notes, with the measure that shows it**, for this version and the last,
   under its hit on the page, so the owner checks a fix rather than hunting for it.
+- **The yardstick**: each measure also read between two takes of the same hit, matched in body
+  loudness, which is how far the drum differs from itself. Big Rusty's drums' takes differ by
+  1–12 dB in their largest octave miss and 0–13 ringing lines; the kick's and snare's takes do not
+  agree on a rest pitch at all, so that reading is no test of their models.
 - **The listener's count** last. When it disagrees with the lines and bands, the page says so: on
   these cymbals it rose on soft hits whose lines and bands came closer, and the owner's ear sided
   with the lines.
@@ -100,6 +132,12 @@ a page went to the owner without it, or nearly did:
 | A table's slow tail is read from the take's late seconds, and never stepped | Stepped by the first 1.6 s, the crash's 472 Hz held 21 dB high after 2 s, beating with 481 Hz | "the brr sound… starts after about 2 seconds" |
 | Every layer is read: its bands over time, each table's level and decay, and its own tone (partials, floor and exact lines, the last places going to the lines standing furthest over the floor). The voice blends the two readings either side of a strike's velocity | The softer hits were the hard one turned down, and above 2 kHz their partials fell at random pitches; on the soft open hi-hat two lines rang as long as its 645 Hz, one beating with it 9 times a second | "lower in pitch/resonance", "more muddy", "the original is ringing better", "the model looks more on and off", on the soft and middle hits |
 | The tables' levels, their lines' levels, T60 and lowpass stay as read in the step method | Stepped by octaves to 0.7 s, the crash's 546 Hz table rose 4.6 dB, and its soft hit's 500–1000 Hz rang 5 dB over the take | "the model is lower" |
+| Bands cut with smooth edges (`EDGE_SHARE`) | Brick walls spread the strike over the whole take: a drum's ring read 25–40 dB loud from half a second | measuring the bands against the take |
+| Each table's lines read at each layer (`MetalTone::tables_db`) | A table followed its loudest line: the soft 14-inch tom's 405 Hz rang 24 dB over the take | the spectrogram |
+| Strong lines under the bands go to tables; bands start at 25 Hz where a take rings there (`UNDER_SHARE`, `LOW_EDGE_HZ`) | The undamped kick's 31 and 48 Hz were played by nothing | measuring under 50 Hz |
+| A table rings no longer than its lines do late (`LATE_SHORTER`) | The kick's 72 Hz rang past 3 s at an 8 s T60 | the spectrogram |
+| The strike's lines in a table of their own while one is left (`STRIKE_SHARE`) | The snare's first swing came apart into noise | the strike up close |
+| Each layer met against its take in a render of the patch, matched over the ring: its tabled lines, its bands' exact lines by their own trims, which move each line alone (one still ringing over the take taken out), its rest pitch by the listener's rule (the lines at a wrong one down, at the take's up), then the strike's table to the take's lows over the strike and the tick to what is left of its highs; where the rest plays more highs than the take with the tick off, that strike softened: its tables' rise slowed and its bands' strike lowered, as the strike's hardness does (`MEET_*`, `LOWS_S`, `HIGHS_S`, `SOFTEN_*`) | Set from readings, each part right alone: the kick's 85.9 Hz, read with its 87.0 Hz neighbour, rang 7–13 dB over; its strike's table left the thump 6 dB weak, so matched in loudness the whole hit rang 7 dB loud; its tick, a peak reading, clicked 13 dB over; a lone exact line rang its band's power at 92.6 Hz, 30 dB over; by its read level, a line moved its band's others the other way; risen over 1 ms, the 18-inch tom's thump tables clicked its soft and middle hits 7–9 dB over, and risen slower, its bands' strike 4–6 dB | the gate's parts step |
 
 What the owner's words meant, with the measure for each: mxm-drum-machine's
 [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md)

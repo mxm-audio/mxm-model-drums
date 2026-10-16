@@ -2486,6 +2486,7 @@ dependencies = [
  "mxm-tempo",
  "mxm-ui",
  "nice-plug",
+ "rtrb",
 ]
 
 [[package]]

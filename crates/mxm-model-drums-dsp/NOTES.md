@@ -394,6 +394,56 @@ each.
   Pan, or a hit, reads them; their phases move every sample. The slots live on the heap (two voices a slot, about half a megabyte in
   all, overflowed a test thread's stack).
 
+- **Big Rusty's kit in the plugin, and models built on demand** (2026-10-16; the owner: "add them
+  to the model-drums so I can play them"). Every approved hit's build was found by rendering the
+  candidate builds and matching them, gain fitted, against the audio the owner approved (−89 to −123
+  dB apart: the same sound) and copied to `target/approved/`; the fit's `export-spec` wrote each as a
+  model module, every field at full precision (Rust's `Debug` of the spec is a struct literal but for
+  the references a patch holds), its output trim measured. Nineteen models, a cymbal's tables
+  about 27 MB, made the plan's §5 due: the engine's `ModelLibrary` builds a model where a slot first
+  asks (a quarter of a second each, all sixteen in four), its tables shared, and lets go of one no
+  slot plays.
+- **The kit's hits ring on** (2026-10-16). The owner, playing the crash loud and then almost at zero
+  velocity: "the sound of the loud running loud crash goes completely away. That is not how a real
+  cymbal would react. The quiet hit would come on top of the loud one." A slot's two voices had
+  cut each ring a hit found. A cymbal or a head is near enough linear that two strikes ring as their
+  sum, so a kit hit quieter than the ring takes a voice of its own and is added. The owner then set
+  the rest: "a tails runs to 0 and at some point in the tail, a new sound will be louder. When that
+  happens all sounds should just change to the new sound", so once a newer ring is louder than all
+  the older ones together they fade over the 5 ms de-click; a ride in even eighths hands over hit to
+  hit rather than piling up. He offered a loudness table over the drums, or "a quick and dirty way
+  to calculate the current loudness of all combined hits": the second it is. Each voice reads its
+  own output's mean square over 50 ms, the real level under the slot's controls, and the older
+  rings together are the sum of theirs (rings that do not line up in phase). **Peak first, and it
+  failed:** the owner, "If I press 8+ loud notes
+  and the a few soft ones, the loud stops ringing out". Reproduced in the player (a host-test probe:
+  loud crash hits, then three at 0.15 to 0.45, cut the ring 2–10 dB where they should only add): a
+  soft hit's stick spikes above a loud ring's peaks while it sounds far quieter. Read as power, the
+  spike counts for its few milliseconds: 19 of the probe's 24 cases then only added, but a hit at
+  0.3–0.45 on a tail 0.16 s old still cut it 1–5 dB, its first 50 ms louder than the tail and its
+  ring then below it. So a new ring may take over only past its first 0.1 s, and only 3 dB louder
+  than the older ones together: summing is never wrong, cutting is heard, a close call keeps them.
+  Then the probe's fast cases (eight loud hits 40–90 ms apart, too close for one to take over) filled
+  eight voices, and the soft hits pushed loud rings out (0.3–1.6 dB); at twelve voices every case
+  is within 0.3 dB of only adding, the measurement's noise; a louder hit takes over within 0.2 s.
+  When all twelve ring the quietest goes. A kit voice ringing costs 0.5–2.9 % of a core
+  (`examples/model_drums_engine_cost.rs`: a closed hi-hat or a snare about 0.5–0.7 %, the cymbals
+  about 2 %, the floor toms up to 2.9 %), a silent one nothing; a voice is 55 kB, its tables shared.
+  The stick's damping of the ring it lands on is left out (the owner: "there would be interactions,
+  but not sure it is worth it"). The Ringing kick, the Snare and the Damped kick still restart
+  (2026-09-30).
+- **What `clap-validator` found** (2026-10-16), each with a probe beside the kit's tests:
+  - *A host's audio thread can be small.* A strike built the patch's copies on the stack: under
+    controls, read at its velocity, under the controls again, each 11 kB with a cymbal's metal, and a
+    kit model's strike needed 128–256 kB (`tests/kit_stack.rs`). `Controls::apply_to` and the
+    voice's own working copies (`at`, `work`) took it under 16 kB, every render bit-identical (the
+    kick, the snare B and the crash rendered before and after, byte for byte).
+  - *Long work does not go on the host's background thread.* Built there, the kit crashed the
+    validator's parameter fuzz with an access violation and no message: a host unloads the plugin
+    after destroying it, and a build still running in it then runs on unmapped code. The builds
+    went on the plugin's own thread, joined when the plugin is dropped, and the fuzz passed (35 of 35,
+    release and debug).
+
 ### Speed work
 
 - **Speed work leaves every render bit-identical** (the plan's revision 21). A layout change keeps
@@ -473,6 +523,162 @@ each.
     lowpass an octave, and its soft hit's 500–1000 Hz rang 5 dB over its take's from 0.3 s on.
   - The listener now reads each span's lines (mxm-tools' `tone.line_level`, `tone.ring_octave`):
     a ring with as much in each octave at other pitches is no longer heard as the same ring.
+- **The build drafts and the gate checks; the sound is tuned by hand** (2026-10-13). The owner,
+  after the second page of the kick, snare and 18- and 22-inch toms: "Perhaps the automated way is
+  the wrong way to go?", and agreed to the change. Every hit on that page had passed the gate, and
+  the owner heard faults in each; no single reading of the listener's separated the hits approved
+  from the hits noted (below); and each automatic tuning step moved its own measure and broke
+  another: fitted with the bands silent across its 71–1164 Hz span, the snare's strike table boomed
+  10–20 dB over its take at 50–76 Hz through 320 ms ("This doesnt sound like a snare anymore"), and
+  a floor read from its slowly falling ring cut that ring 16–35 dB from 640 ms ("no real
+  ressonant body"). The hits approved, the 14- and 15-inch toms and the Ringing kick, were tuned
+  closely, not by the whole loop.
+- **Hand-tuning reads the strike in the time domain, and its findings are written down as found**
+  (2026-10-14; the owner: "remember to write all these methods and findings down"). The loop, the
+  readings (`tools/drum_hand.py`) and Big Rusty's kick and snare as worked examples are in
+  [`docs/hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md). Why the time domain: the owner's
+  notes on both drums' attacks ("lacks punch", "something in the low end", "the attack is still
+  somewhat softer... a low frequency thing") were about the first 10–40 ms below 200 Hz, which no
+  band window resolves; overlaid, the kick's thump came 3.5 ms early and died in one cycle where its
+  take glides from 120 to 31 Hz over 35 ms, and the snare's first swing was half its take's. Why the
+  gate's click is high-passed (`drum_gate.py`'s `STRIKE_HZ`, `STRIKE_S`): read from the bare first
+  3 ms, the kick's tick, 13–14 dB over its take's click on the middle and hard hits, read within
+  2 dB, and the snare's, 3.5–7 dB over, read 1–4 dB dull. The build's strike steps
+  (`twf_build::metal`'s `HIGHS_S`) still read the old way. Why late texture as well as level (the
+  owner, 2026-10-16, on the soft snare: "a very long tail that is not in the original... You ar not
+  mistaking the noiise for a very long decayl?"): its bands' late points were read from the take's
+  late power, a wash of wires, room and noise (peak over median 7–12 dB from 1 s), and played it
+  as their lines (14–19 dB), as loud and heard as a ring. Tuned so, every hit of Big Rusty's kit was
+  approved on 2026-10-16 ("im happy"), its kick and snare by hand, after the automatic build's two
+  pages without one approval.
+- **Big Rusty's drums take the cymbal route** (2026-10-12; the owner: "now the rest of the rusty
+  kit"). Their first builds (2026-10-10, the drum route, never reviewed) read 15 of 18 hits at
+  another pitch than their takes and lacked up to 24 of each take's ringing lines: up to 32 lines
+  in four tables, each softer hit the hardest under the velocity's controls, and a fundamental
+  grouped by its first fall (the 14-inch tom's 96 Hz in a table dying in 0.32 s, where its take's
+  rang 1.9 s after a fast first 100 ms). The cymbal route reads every layer and rings many lines;
+  as read, the six drums lacked 0–3 lines a hit, as two takes of a hit differ by 0–13. What a drum
+  asked of it, each now in `twf_build::metal`:
+  - **Bands cut with smooth edges.** Cut as brick walls, a band's response spread the strike over
+    the whole take, 30–60 dB over a drum's ring half a second on: the snare's middle take read its
+    76–117 Hz 40 dB down at 1.5 s where it falls 81, and rang on 24–44 dB over it (`EDGE_SHARE`).
+  - **Each table's lines at each layer** (`MetalTone::tables_db`): a table read whole followed its
+    loudest line, the 14-inch tom's soft table rising 15.8 dB with its 96 Hz and its 405 Hz 24 dB
+    over the take; read line by line, every octave stood within 4 dB through 0.6 s.
+  - **Lines under the bands, and bands from 25 Hz.** The undamped kick's strongest line rings at
+    48 Hz for 0.09 s, and its take's loudest content is a 31 Hz line with a T60 near 3 s, which the
+    line reading's short windows did not resolve; from 50 Hz nothing played either, and matched in
+    loudness the rest rang 10–15 dB over (`UNDER_SHARE`, `LOW_EDGE_HZ`; the kick and the 22-inch
+    tom hold 29–70 % of their power under 50 Hz, every cymbal under 0.2 %).
+  - **A table rings no longer than its lines do late** (`late_tail`, `LATE_SHORTER`): the kick's
+    72 Hz table held its read T60's 8 s cap past 3 s, where its take's had gone.
+  - **The strike's lines in a table of their own** while one is left (`STRIKE_SHARE`), with their
+    phases: scattered over the bands, the snare's first swing, its head's push and return peaking
+    at 3 ms, came apart into noise peaking at 10 ms. The listener's counts over the six drums, as
+    read: 1501 without, 1469 with; the hard layers, whose long lines then share three tables, a
+    little worse.
+  - **The lead line's table glides** as the drum route's did (the 22-inch tom's).
+    **The glide is held to the lead's own mode track** (2026-10-13): where it misses a window's
+    reading by more than the listener's same-mode span (3 %), it is fitted to the track. Fitted to
+    the waveform with the lines about it, the 22-inch tom's 45.1 Hz glided 30 % over 326 ms, the
+    fit's limit, where its track reads 45.9, 44.9 and 45.1 Hz from 60 ms; the table glided whole,
+    and its 78–156 Hz lines, steady in the take, swept over 85–170 Hz, 18–28 dB over it, and the
+    hits rested at 88–95 Hz for the take's 45. Fitted to the track, the glide is never more than
+    the one read: read from 60 ms on, a fast glide's weight all but vanishes, and its slope alone
+    ran to 3·10⁸ over 3 ms.
+  - **Each layer is met against its take in a render of the patch** (2026-10-13, after the owner's
+    "Why do you only find out when I tell you?"). Each part was read right alone and the sum was
+    not: the kick's 85.9 Hz, read with its 87.0 Hz neighbour through a 0.4 s window, rang 7–13 dB
+    over its take on every strike; its strike's table, its lines read at the strike through its
+    broadband first windows, left the hard thump 6 dB weak, and matched in body loudness the whole
+    hit then rang 7 dB loud, in every octave; its tick, a peak reading, clicked 13 dB over the
+    take's highs above 2 kHz that the bands and the strike's table already played; and a lone exact
+    line rang its band's whole power at 92.6 Hz, 30 dB over. The render is matched to the take
+    once, over the ring, before anything moves: matched again on every pass, a part carrying most
+    of the ring never reads louder for being raised. A table gone by the window's start is not met
+    there (the snare's 41 Hz, ringing 0.125 s, rose 90 dB and drowned the hit). Read the same way in
+    the render and the take, a pair the window cannot part is met as the pair. An exact line is
+    met alike, by its own trim (`MetalTone::exact_trim_db`), which moves it after its band is scaled
+    to its curve; one still ringing 10 dB over the take on the last pass is taken out. Met by its
+    read level, a line moved its band's others the other way, the band being scaled to its curve
+    whatever its lines: a line turned down alone kept its band's power (the kick's lone 92.6 Hz rang
+    it all, 30 dB over), and the snare's soft 61, 63 and 75 Hz, dropped, left theirs to its 52 and
+    66 Hz, 16–20 dB over. Dropped on every pass, the kick lost 16–26 exact lines a layer,
+    its 31 Hz among them; given to the band's floor, a line's power rose between the lines left, and
+    the kick's soft and middle hits lost six to nine of their 239–709 Hz lines into it; so did
+    reading how far a line stands over its neighbours, where the take's lines crowd and are each
+    other's neighbours. A band's level is
+    not met so: its power holds lines and noise, and matched as a power, the kick's middle 429–689
+    Hz band, mostly noise where its take's is lines, came down 12 dB and lost its 447–476 Hz lines,
+    and the snare's softer bands rose to ring their scattered partials 16–20 dB over.
+  - **The strike: its table's tones first, then the bands' strike met, then the tick, then the
+    tables' and bands' rise** (2026-10-13, after the owner's notes on the second page of the kick,
+    snare and 18- and 22-inch toms: "like a carboard box in the beginnig", "mainly noise", "the
+    attack is too noisy", "far too much click and too little body", "a biuv sound in the attack").
+    - *The strike table is fitted with the bands' strike silent in its range*, so its tones fill
+      the take's lows themselves: fitted against the bands as read, their noise filled them first,
+      and the 18-inch tom's hard strike table went to its limit, 20 dB down.
+    - *The bands' strike is met in a render*, their curves' first points (0, 2, 7, 20 ms), each band
+      read alike in the render and the take and only ever lowered. A band cut from a whole take
+      spreads a narrow band's energy tens of milliseconds either way, and read so from the take
+      alone, its first points took in the louder ring after the strike, which the model then played
+      from its first sample: the 18-inch tom's soft and middle strikes stood 3–10 dB over their
+      takes in every octave from 250 Hz through the first 3 ms. Met both ways, its middle bands rose
+      up to 36 dB where the render read under the take, and the strike clicked 17 dB over.
+    - *Where the highs are still over with the tick off, the strike softens*: each octave doubles
+      its tables' rise, as the strike's hardness does (`Controls::attack`: `vm_attack` at the
+      middle's velocity, `vs_attack`, the hardest's tables' own attacks; the hardness reaches a
+      metal patch's tables alone), and lowers the bands' first point 10 dB, the 2 ms point left, so
+      they rise into the strike; three octaves at the most. Risen over 1 ms, the 18-inch tom's 41 Hz
+      table and its strike's 152 Hz each played as much of the soft and middle strikes' highs as the
+      takes', and the hits clicked 7–9 dB over. Lowering the bands' first two points 6 dB an octave
+      instead, as the hardness lowers the contact, dulled the middle strike, its first 20 ms'
+      centroid 90 Hz where its take's is 131 (the owner heard "a biuv sound in the attack. Very
+      short pitch decay"); started at their strike's level, the bands stepped on, and the soft
+      strike, its tables risen 8 times slower and its bands met, still clicked 8 dB over.
+  - **The recording's hiss is taken out of the bands** (2026-10-13, the owner on the soft kick,
+    snare and 18-inch tom: "this sounds like you have recreated som recording hiss on the model").
+    Each band's floor is the quietest quarter-second of the take's last second; a point is read
+    less four times it, and one within that is silent. Every take's 4–16 kHz falls under 1.3 dB
+    over its last second, a floor of hiss, and every model sat within 6 dB of it, the approved
+    toms too, the kick's and the snare's to their ends; the hiss swings 2–5 dB over a second, and
+    read as the last half-second where it stood flat, the 18-inch tom's 3.5–8 kHz bands still rang
+    5–10 dB under it through the first 1.5 s. The gate holds the model's highs 10 dB under the
+    floor from half a second after the take comes down to it (`drum_gate.py`, `FLOOR_UNDER_DB`): on
+    its own, since a second take carries the same hiss.
+  - **No single reading of the listener's separates the owner's verdicts** (2026-10-13). Over the
+    17 hits judged (6 approved on the 12th, 11 noted on the 13th), each reading's size beyond the
+    takes' own was ranked by how far the noted hits stood over the approved: the best, the
+    attack's spectral median, put the approved's largest at 8.9 thresholds and half the noted hits
+    under it; balances read directly (buzz against body, the middle against the low end, the
+    thump's peak and time, 10 ms octave levels through the attack) stood as far off on the
+    approved toms. So a note gets a check for what it names, not a threshold fitted to the
+    verdicts.
+  - **The strike's highs are matched by the body's loudness**, as the gate matches them: matched
+    over the ring, the 18-inch tom's soft hit read its highs 3.9 dB under the gate's reading.
+  - **Each layer's rest pitch is met by the listener's own rule** (2026-10-13), on the render as
+    the gate reads it: the lowest believed mode within 12 dB of the strongest over 160–400 ms. Met
+    at 0.6 s, the undamped kick's middle 56 Hz was its ring's strongest mode by the listener's mode
+    reading, 4.9 dB over its 71 Hz, where the take has none and a spectrum of the window put it 15
+    dB under; the hit rested at 56 Hz for the take's 71, and the snare's middle at 129 for its
+    take's 217. Where the render's rest pitch sits more than 3 % under the take's, its lines within
+    3 % of it come down 3 dB a render; where it sits over, its lines at the take's come up; six
+    renders at most. Only where the layer's first two takes agree on it, as the gate holds a hit to
+    a pitch: the kick's hard takes rest at 56.1 and 71.7 Hz, its soft at 51.3 and 71.5, and held to
+    the first, its hard 56 Hz rose 9 dB. It is met last in the layer, after the strike's steps:
+    met before them, the kick's middle rested at 71.5 Hz, and at 56 once its strike's table (−7.3
+    dB) and tick (+14.1 dB) were set.
+  - **The render is matched to the take again once its tabled lines are met**, before its exact
+    lines: matched as it was before them, the undamped kick's hard 86 Hz having come down 7 dB, its
+    exact lines read low, rose, and its 173.0 and 173.6 Hz rang together 10 dB over the take's
+    174.9.
+  - What the build still drafts apart from its takes, each tuned by hand for Big Rusty's kick and
+    snare ([`docs/hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md)): a strike's low end
+    through its first 40 ms (its bands read through the strike's smear, its strike table without
+    the take's glide); a tick at 0 ms where a drumhead's contact peaks milliseconds later; a lowest
+    mode split between a table and an exact line at random phase; and the late bands read from a
+    wash. The 15-inch tom's 91 Hz, which leads its take's first 0.3 s, is weaker than its 96 Hz in
+    the soft hit, and the tom was approved so.
 - **Fit calibrations across the corpus, not one drum** (the owner, 2026-09-25, on overfitting; the
   plan's §4.9).
   - A drum type's shared physics constants take one value for every recording of that type.

@@ -23,6 +23,7 @@ mxm-model-drums-dsp.workspace = true
 mxm-ui.workspace = true
 mxm-modulation-params.workspace = true
 egui.workspace = true
+rtrb.workspace = true
 
 [dev-dependencies]
 # The collection's shared headless checks (`crates/mxm-plugin-test`).

@@ -135,7 +135,7 @@ on the audio thread.
 | Compressor, EQ, distortion, reverb, the room | Not the drum's; the room is the kit-level `mxm-drum-room` product, later. |
 | Internal sequencer, patterns, tempo | The host and the player own sequencing. |
 | Maker, library and model names in labels and presets | Collection naming contract; the research mapping lives in the plans. |
-| Factory kits in this version | The owner, 2026-09-30: "Lets wait with the presets. Just make an init patch" — Init alone until more models exist, a recorded deviation from the fifty-kit floor. |
+| Factory kits in this version | The owner, 2026-09-30: "Lets wait with the presets. Just make an init patch" — Init alone (Big Rusty's kit since 2026-10-16) until more models exist, a recorded deviation from the fifty-kit floor. |
 
 ## 10. Quarter-4K fit, minimum size and 200% zoom
 
@@ -169,7 +169,7 @@ is its reference; a control a model does not use is an exact no-op and is not on
 
 | Suffix | Host name inside slot N | Kind |
 |---|---|---|
-| `model` | `Slot N model` | Fixed-domain stepped integer; Init chooses the Ringing kick. |
+| `model` | `Slot N model` | Fixed-domain stepped integer; Init chooses the kit (§ Init assignments). |
 | `c01` … `c20` | `Slot N Control 1` … `Slot N Control 20` | The model's controls, bipolar, zero its reference; what each moves, its name on the panel and its reading are the model's (Appendix A). |
 | `level` | `Slot N level` | Linear gain formatted dB; Init balances the kit. |
 | `pan` | `Slot N pan` | Bipolar stereo placement; centre is reference. |
@@ -219,8 +219,23 @@ rows stay derived from parameters, so a preset alone decides the panel, as the s
 ## Init assignments
 
 Every control and route amount zero, every route's source and target Off; LFOs at their defaults,
-Sync off; Level at the kit's balance, Pan centred, Master open. **All sixteen slots play the Ringing kick** at its
-reference — the one model, a kit of kicks to shape (the owner: "Just make an init patch").
+Sync off; Level at the kit's balance, Pan centred, Master open. **Init plays Big Rusty's kit** (the
+owner, 2026-10-16: "please add the drums to the init", "so I dont have to do it manually"), each
+model where General MIDI's drum map puts its kind, and the cymbals that map has no note for on the
+notes of drums the kit lacks; the hi-hats choke each other (group 1). `params::INIT_KIT` holds it.
+
+| Note | Slot | Model | Note | Slot | Model |
+|---|---|---|---|---|---|
+| 36 | 1 | Kick 24 open | 44 | 9 | Stack |
+| 37 | 2 | Ride 22 bell | 45 | 10 | Tom 15 |
+| 38 | 3 | Snare 14 A | 46 | 11 | Hi-hat open (choke 1) |
+| 39 | 4 | China 18 | 47 | 12 | Crash 17 sizzle |
+| 40 | 5 | Snare 14 B | 48 | 13 | Tom 14 |
+| 41 | 6 | Tom 22 | 49 | 14 | Crash 17 |
+| 42 | 7 | Hi-hat closed (choke 1) | 50 | 15 | Ride 19 sizzle |
+| 43 | 8 | Tom 18 | 51 | 16 | Ride 22 |
+
+Its sixteen models are built together at activation, on as many threads as the machine has.
 
 ---
 
@@ -236,8 +251,24 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 3 | Membrane snare | Snare | Live | to be mapped | M | Its heads, shell and wires | The finished Frankensnare-derived snare (plan-mxm-model-drums revision 21) | Owner: "good enough" (2026-09-27) | Reserved; available when its controls are mapped |
 | 4 | Snare | Snare | Live | 1–20 | W | None (one per slot) | Built from one wired snare's recordings by the TWF build, no hand step (Virtuosity's layers 5, 19, 33: 49, 75, 50 established differences; its neighbouring layers against each other 37–46, 65–68, 21–34) | Owner: "good enough" (2026-10-09) | **Available** |
 | 5 | Damped kick | Kick | Live | 1–17 | W | None (one per slot) | Built from one pillowed kick's recordings by the TWF build (Big Rusty's damped kick, layers 2, 8, 13: 46, 49, 26 established differences), its soft and middle strikes then set by ear (39, 46, 26) | Owner: "very good" (the hard hit), "good enough" (2026-10-09) | **Available** |
+| 6 | Kick 24 open | Kick | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from an undamped 24-inch kick (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand (`docs/hand-tuning-a-drum.md`) | Owner: every hit approved (2026-10-16) | **Available** |
+| 7 | Snare 14 A | Snare | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 14-inch snare, its low first swing (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand (`docs/hand-tuning-a-drum.md`) | Owner: every hit approved (2026-10-16) | **Available** |
+| 8 | Snare 14 B | Snare | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the same snare, the attack's peak at 3 ms (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand (`docs/hand-tuning-a-drum.md`) | Owner: every hit approved (2026-10-16) | **Available** |
+| 9 | Tom 14 | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 14-inch tom (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 10 | Tom 15 | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 15-inch tom (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 11 | Tom 18 | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from an 18-inch floor tom (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-16) | **Available** |
+| 12 | Tom 22 | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 22-inch floor tom (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-16) | **Available** |
+| 13 | Hi-hat closed | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 14-inch hi-hat, closed (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 14 | Hi-hat open | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 14-inch hi-hat, open (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 15 | Crash 17 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 17-inch crash (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 16 | Crash 17 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 17-inch crash with sizzles (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 17 | Ride 22 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 22-inch ride on its bow (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 18 | Ride 22 bell | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 22-inch ride on its bell (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 19 | Ride 19 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 19-inch ride with sizzles (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 20 | China 18 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from an 18-inch china (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 21 | Stack | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a stack of three cymbals (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 
-Later models take IDs 6 onward in the order they render.
+Later models take IDs 22 onward in the order they render.
 
 ## The Ringing kick's controls
 
@@ -313,6 +344,28 @@ Later models take IDs 6 onward in the order they render.
 
 # Event and capability contracts
 
+## The kit's controls (models 6–21)
+
+| Control | Panel name | Moves (`Controls`) |
+|---|---|---|
+| 1 | Tune | every table's pitch and the metal's rate |
+| 2 | Decay | every table's decays and every band's curve, stretched |
+| 3 | Tone | the tables' low-pass corners, the metal's tilt |
+| 4 | Attack | the tables' rise, the metal's strike |
+| 5 | Velocity | how far the softest strike's controls reach (the velocity morph) |
+| 6 | Pitch drop | the glide's depth, both stages |
+| 7 | Pitch decay | the glide's time, both stages |
+| 8 | Lows | table 1 and the metal's lowest bands, their level |
+| 9 | Lows decay | their decays |
+| 10 | Low mids | table 2 and the next bands |
+| 11 | Low mids decay | their decays |
+| 12 | High mids | table 3 and the next bands |
+| 13 | High mids decay | their decays |
+| 14 | Highs | table 4 and the highest bands |
+| 15 | Highs decay | their decays |
+| 16 | Noise | the metal's noise against its lines |
+| 17–20 | — | unused: exact no-ops, not on the panel |
+
 ## Same-offset event order
 
 As `mxm-drum-machine`'s brief: at each sample offset the shell hands the DSP one complete event group,
@@ -323,8 +376,23 @@ the new outputs (slots struck on the same sample exempt); new note IDs own their
 
 ## Retrigger
 
-A new strike on a sounding slot restarts its drum; the ring it replaces fades over the choke's
-bounded de-click while the new strike begins (the owner, 2026-09-30).
+The Ringing kick, the Snare and the Damped kick restart: a new strike on a sounding slot restarts
+its drum, and the ring it replaces fades over the choke's bounded de-click while the new strike
+begins (the owner, 2026-09-30).
+
+**The kit's models ring on** (models 6–21; the owner, 2026-10-16: "If a cymbals is hit it should
+sound out until it is done. If weak hit is hit it should just be added. Until the loud initial
+cymbal is lower than a new hit. Then it is that which should run out"; "at some point in the tail,
+a new sound will be louder. When that happens all sounds should just change to the new sound"). A
+hit quieter than the ring is added to it, each in a voice of its own; once a newer ring, past its
+first 0.1 s, is 3 dB louder than all the older ones together, they fade over the same de-click, so
+a loud ring outlives the quiet hits on it and a louder hit takes over. Summing is never wrong and
+cutting is heard, so a close call keeps the rings. Loudness is each voice's own reading of what it
+plays, its mean square over 50 ms, and theirs together the sum, quick and dirty (the owner: "a quick
+and dirty way to calculate the current loudness of all combined hits"); no table is needed. Power,
+not peak: a soft hit's stick spikes above a loud ring's peaks while it sounds far quieter. Twelve
+voices a slot; a slot whose voices all ring lets its quietest go. The hits do not interact: a real
+stick on a ringing cymbal or head damps and mixes with it, left out as not worth its cost (the owner: "not sure it is worth it").
 
 ## Capability
 
