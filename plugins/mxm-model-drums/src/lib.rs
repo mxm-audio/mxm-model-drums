@@ -814,7 +814,22 @@ impl ClapPlugin for MxmModelDrums {
     ];
 }
 
+impl Vst3Plugin for MxmModelDrums {
+    /// Permanent, as `CLAP_ID` is: the CLAP id's hash written out, held to it by
+    /// `identity::the_vst3_class_id_is_the_clap_ids_hash`.
+    const VST3_CLASS_ID: [u8; 16] = [
+        0x8e, 0xc2, 0x03, 0xa1, 0xb6, 0xee, 0x2e, 0xdb, 0x6b, 0x27, 0xd1, 0xe5, 0x2d, 0xa2, 0xde,
+        0x54,
+    ];
+    const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] = &[
+        Vst3SubCategory::Instrument,
+        Vst3SubCategory::Drum,
+        Vst3SubCategory::Stereo,
+    ];
+}
+
 nice_export_clap!(MxmModelDrums);
+nice_export_vst3!(MxmModelDrums);
 
 #[cfg(test)]
 mod tests {
@@ -1069,6 +1084,17 @@ mod tests {
 #[cfg(test)]
 mod identity {
     use super::{CLAP_ID, NAME};
+    use mxm_plugin_test::formats;
+
+    #[test]
+    fn the_vst3_class_id_is_the_clap_ids_hash() {
+        formats::the_vst3_class_id_is_the_clap_ids_hash::<super::MxmModelDrums>();
+    }
+
+    #[test]
+    fn the_vst3_categories_follow_the_clap_features() {
+        formats::the_vst3_categories_follow_the_clap_features::<super::MxmModelDrums>();
+    }
 
     #[test]
     fn clap_id_and_bundle_name_follow_the_single_plugin_literal() {
