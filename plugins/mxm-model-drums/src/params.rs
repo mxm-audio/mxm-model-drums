@@ -99,6 +99,34 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
         id: ModelId::STACK,
         label: "Stack",
     },
+    ModelSpec {
+        id: ModelId::CRASH_17_CHOKE,
+        label: "Crash 17 choke",
+    },
+    ModelSpec {
+        id: ModelId::CRASH_17_SIZZLE_CHOKE,
+        label: "Crash 17 sizzle choke",
+    },
+    ModelSpec {
+        id: ModelId::CHINA_18_CHOKE,
+        label: "China 18 choke",
+    },
+    ModelSpec {
+        id: ModelId::SNARE_14_SIDESTICK,
+        label: "Snare 14 sidestick",
+    },
+    ModelSpec {
+        id: ModelId::TOM_14_MALLET,
+        label: "Tom 14 mallet",
+    },
+    ModelSpec {
+        id: ModelId::TOM_14_RIM_CLICK,
+        label: "Tom 14 rim click",
+    },
+    ModelSpec {
+        id: ModelId::TOM_14_BRUSH,
+        label: "Tom 14 brush",
+    },
 ];
 
 /// Init's kit (the owner, 2026-10-16: "please add the drums to the init", "so I dont have to do it

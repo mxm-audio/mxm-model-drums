@@ -40,7 +40,7 @@ pub use mxm_preset::PresetUi;
 
 /// The opening size: the quarter-4K budget, hugged. **Measured** by
 /// `the_opening_size_is_the_budget_hugged`, which fails with the size it should be.
-const REFERENCE: (u32, u32) = (1903, 783);
+const REFERENCE: (u32, u32) = (1682, 1004);
 /// The smallest window this editor advertises: the widest card with the workspace's gutters, or
 /// the app bar at its last compact step. **Measured** by the paging and bar checks.
 const MINIMUM: (u32, u32) = (444, 320);
@@ -1691,6 +1691,20 @@ fn explanation(model: ModelId) -> &'static str {
         "An 18-inch china: a trashy, explosive crash; the real cymbal at zero, and far past it."
     } else if model == ModelId::STACK {
         "A stack of three cymbals: a short, trashy, cutting hit; the real stack at zero, and far past it."
+    } else if model == ModelId::CRASH_17_CHOKE {
+        "The 17-inch crash struck and grabbed: a splash cut off by the hand; the real choke at zero."
+    } else if model == ModelId::CRASH_17_SIZZLE_CHOKE {
+        "The 17-inch sizzle crash struck and grabbed: its rattle cut off by the hand; the real choke at zero."
+    } else if model == ModelId::CHINA_18_CHOKE {
+        "The 18-inch china struck and grabbed: a trashy bark cut off by the hand; the real choke at zero."
+    } else if model == ModelId::SNARE_14_SIDESTICK {
+        "The 14-inch snare's sidestick, the stick laid on the head and struck on the rim: a woody click; the real sidestick at zero."
+    } else if model == ModelId::TOM_14_MALLET {
+        "The 14-inch tom struck with a felt mallet: a round, soft thump of its lowest note; the real mallet at zero."
+    } else if model == ModelId::TOM_14_RIM_CLICK {
+        "The 14-inch tom's rim click, the stick laid on the head and struck on the rim: a hollow knock; the real rim click at zero."
+    } else if model == ModelId::TOM_14_BRUSH {
+        "The 14-inch tom struck with a wire brush: a soft, papery tap over its note; the real brush at zero."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {

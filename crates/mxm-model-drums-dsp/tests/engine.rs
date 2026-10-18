@@ -2,7 +2,7 @@
 //! the kit's rings that ring on, routes, and the controls a model does not use.
 
 use mxm_model_drums_dsp::engine::{
-    Engine, MODELS, ModelId, ModelLibrary, ModulationPatch, OutputFrame, Route, RouteSource,
+    Engine, Fall, MODELS, ModelId, ModelLibrary, ModulationPatch, OutputFrame, Route, RouteSource,
     RouteTarget, SlotPatch, TriggerGroup,
 };
 use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
@@ -215,6 +215,85 @@ fn a_louder_hit_takes_over_the_ring() {
     assert!(energy(&loud[after..len]) > 0.0);
 }
 
+/// A choke is its cymbal under a hand: the free cymbal's output split at 500 Hz, each half times its
+/// fall from the grab on, the fast fall to the knee and the slow one after it, until the voice stops.
+#[test]
+fn a_choke_is_its_cymbal_under_the_grab() {
+    let len = 2 * RATE as usize;
+    let render = |model| {
+        struck(
+            &[SlotPatch {
+                model,
+                ..SlotPatch::default()
+            }; SLOT_COUNT],
+            &[(0, 0.7)],
+            len,
+        )
+    };
+    let (free, choke) = (render(ModelId::CRASH_17), render(ModelId::CRASH_17_CHOKE));
+    let grab = MODELS[ModelId::CRASH_17_CHOKE.index().unwrap()]
+        .grab
+        .unwrap();
+    let step = |fall: Fall, held: f32| {
+        let per = |db_per_s: f32| 10f32.powf(-db_per_s / (20.0 * RATE));
+        held * if held > 10f32.powf(-fall.knee_db / 20.0) {
+            per(fall.db_per_s)
+        } else {
+            per(fall.then_db_per_s)
+        }
+    };
+    let cross = 1.0 - (-std::f32::consts::TAU * 500.0 / RATE).exp();
+    let after = (grab.after_s * RATE).round() as usize;
+    let peak = free.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+    let (mut split, mut lows, mut highs) = (0.0f32, 1.0f32, 1.0f32);
+    for k in 0..len {
+        split += cross * (free[k] - split);
+        let mut want = free[k];
+        if k + 1 > after {
+            lows = step(grab.lows, lows);
+            highs = step(grab.highs, highs);
+            want = if lows.max(highs) < 1e-5 {
+                0.0
+            } else {
+                split * lows + (free[k] - split) * highs
+            };
+        }
+        assert!(
+            (choke[k] - want).abs() <= 1e-6 * peak,
+            "sample {k}: {} not {want}",
+            choke[k]
+        );
+    }
+    assert!(choke[after / 2] != 0.0 && choke[len - 1].abs() < 1e-3 * peak);
+}
+
+/// A sound recorded at one strength plays that strength's tone at every velocity, its velocity
+/// setting only its level: the China choke struck at half its recorded strength is the same hit,
+/// 8 dB down.
+#[test]
+fn a_sound_struck_at_one_strength_changes_only_its_level() {
+    let patches = [SlotPatch {
+        model: ModelId::CHINA_18_CHOKE,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    let at = MODELS[ModelId::CHINA_18_CHOKE.index().unwrap()]
+        .struck_at
+        .unwrap();
+    let len = RATE as usize;
+    let full = struck(&patches, &[(0, at)], len);
+    let half = struck(&patches, &[(0, at / 2.0)], len);
+    let gain = 10f32.powf(-8.0 / 20.0);
+    let peak = full.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+    assert!(peak > 0.0);
+    for (k, (h, f)) in half.iter().zip(&full).enumerate() {
+        assert!(
+            (h - f * gain).abs() <= 1e-6 * peak,
+            "sample {k}: {h} not {}",
+            f * gain
+        );
+    }
+}
+
 /// A struck slot ends the ring of another in its choke group within 5 ms; a slot outside it rings on.
 #[test]
 fn a_choke_group_ends_the_others_ring_within_its_fade() {
@@ -235,6 +314,60 @@ fn a_choke_group_ends_the_others_ring_within_its_fade() {
     assert!(slot_out(&frames, 0)[fade..].iter().all(|&s| s == 0.0));
     assert!(slot_out(&frames, 2)[fade..].iter().any(|&s| s != 0.0));
     assert!(slot_out(&frames, 1)[fade..].iter().any(|&s| s != 0.0));
+}
+
+/// The closed hi-hat closes the open one in its choke group: from the cut, the free open hat split
+/// at 500 Hz, each half times its fall (`Model::close`), the ring still sounding after the de-click.
+#[test]
+fn a_choke_group_closes_the_open_hi_hat() {
+    let d = own_outputs();
+    let m = ModulationPatch::default();
+    let mut patches = [SlotPatch {
+        model: ModelId::HIHAT_OPEN,
+        choke_group: 1,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    patches[1].model = ModelId::HIHAT_CLOSED;
+    let (cut, len) = (2_400, RATE as usize);
+    let render = |closed: bool| {
+        let mut e = engine(&d);
+        hit(&mut e, &patches, &m, 0, 0.7);
+        let mut out = slot_out(&run(&mut e, &patches, &m, &d, cut), 0);
+        if closed {
+            hit(&mut e, &patches, &m, 1, 0.7);
+        }
+        out.extend(slot_out(&run(&mut e, &patches, &m, &d, len), 0));
+        out
+    };
+    let (free, closed) = (render(false), render(true));
+    let close = MODELS[ModelId::HIHAT_OPEN.index().unwrap()].close.unwrap();
+    let step = |fall: Fall, held: f32| {
+        let per = |db_per_s: f32| 10f32.powf(-db_per_s / (20.0 * RATE));
+        held * if held > 10f32.powf(-fall.knee_db / 20.0) {
+            per(fall.db_per_s)
+        } else {
+            per(fall.then_db_per_s)
+        }
+    };
+    let cross = 1.0 - (-std::f32::consts::TAU * 500.0 / RATE).exp();
+    let peak = free.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+    let (mut split, mut lows, mut highs) = (0.0f32, 1.0f32, 1.0f32);
+    for k in 0..free.len() {
+        split += cross * (free[k] - split);
+        let mut want = free[k];
+        if k >= cut {
+            lows = step(close.lows, lows);
+            highs = step(close.highs, highs);
+            want = split * lows + (free[k] - split) * highs;
+        }
+        assert!(
+            (closed[k] - want).abs() <= 1e-6 * peak,
+            "sample {k}: {} not {want}",
+            closed[k]
+        );
+    }
+    let fade = (RATE * 0.005) as usize + 1;
+    assert!(closed[cut + fade..cut + 2 * fade].iter().any(|&s| s != 0.0));
 }
 
 /// Controls 17–20 are the kick's exact no-ops, set directly or through routes.

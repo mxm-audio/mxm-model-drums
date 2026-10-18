@@ -566,6 +566,13 @@ fn an_unavailable_current_id_is_shown_but_never_offered() {
             "Ride 19 sizzle",
             "China 18",
             "Stack",
+            "Crash 17 choke",
+            "Crash 17 sizzle choke",
+            "China 18 choke",
+            "Snare 14 sidestick",
+            "Tom 14 mallet",
+            "Tom 14 rim click",
+            "Tom 14 brush",
         ]
     );
 }

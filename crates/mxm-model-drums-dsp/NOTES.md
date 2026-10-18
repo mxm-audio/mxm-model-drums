@@ -85,7 +85,7 @@ implementations*).
 - `tests/physics.rs`: the plan's §8 physics-sanity row for membranes.
 - `tests/engine.rs`: exact idle silence; a slot at zero playing the reference bit for bit and parking;
   every control at its ends finite and under 16; the retrigger's fade and the new hit as if alone;
-  the choke group's fade; controls 17–20 exact no-ops; routes as source times amount, and Level's
+  the choke group's fade, and the open hi-hat closed under its `Close`; controls 17–20 exact no-ops; routes as source times amount, and Level's
   amplitude law; unavailable models silent; reset at once; the general controls' stated reaches.
 - `tests/synth_kick.rs`: the synthesized kick's laws on synthetic signals, its sections'
   separateness, the animated filter playing its law as the analysis reads it, a table playing its
@@ -432,6 +432,37 @@ each.
   The stick's damping of the ring it lands on is left out (the owner: "there would be interactions,
   but not sure it is worth it"). The Ringing kick, the Snare and the Damped kick still restart
   (2026-09-30).
+- **The chokes are grabs, not builds** (2026-10-16). Big Rusty's chokes are one velocity layer of
+  four takes, where the build needs a soft, a middle and a hard one. Read against the same cymbals
+  left to ring, each is the cymbal's own hit near its middle velocity, then the hand: the crash's
+  at 220 ms, the sizzle crash's 140–170, the china's 200–240, the rides' 180–330 (their chokes are
+  edge hits, waiting for the ride edges). So a choke model is its approved cymbal's patch with a
+  `Grab`: the voice falls fast to a knee, then slowly, the faint ring left under the hand, 10 dB
+  and more over the recordings' floor (−91 dBFS) until 1.2 s, ring and not hiss. The grab's four
+  numbers were fitted by rendering the free cymbal through the engine (`model_drums_engine_render`)
+  and applying the grab's gain in a grid search: the crash 200 ms, 60 dB/s to −20 dB, then
+  10 dB/s (3.0 dB rms from the takes' level over 1.2 s, the miss mostly the free crash's own first
+  150 ms); the sizzle crash 120 ms, 120 dB/s to −15, then 55 (2.1 dB); the china 150 ms, 110 dB/s
+  to −35, then 40 (1.2 dB). A single fall had matched to 0.4 s and then fallen 40 dB too far.
+- **A choke group closes the open hi-hat, not cuts it** (2026-10-17). The owner, playing the kit:
+  "the choke on the open hihat is very sudden. It does not sound natural. I think there needs to be
+  a tail that goes into the closed hihat." The group's de-click ended the ring in 5 ms, about
+  7,000 dB/s. Big Rusty's kit has no take of a ringing hat closed by the pedal (its "return" takes
+  are the pedal's own noise), so the close is the closed hat's own damping: the cymbals clamped
+  as the closed hit's are. Its takes' lows and highs (the grab's one-pole split at 500 Hz), 5 ms
+  frames, fall 6 dB in 10–40 ms (the stick's attack), then from 12 dB under the peak the ring
+  alone: the lows 120 dB/s to −28 dB, then 25; the highs 125 dB/s to −22, then 45, each fitted to
+  the median times to fall 6…36 dB further (5–14 ms rms). Against the open takes' 2–9 dB/s, the
+  loosely closed 53–80 and the tightly closed and foot chick 150–200, over their first 36 dB.
+  `Model::close` holds it, a grab from the cut on (`SlotVoices::close`); a ring without one, or a
+  host's NoteChoke, still ends through the de-click. The owner, playing it: "sounds good now".
+- **A choke plays its one recorded strength** (2026-10-16). The owner approved the China 18 choke
+  struck at 0.9 and heard it at 0.6 "ringing at a lower pitch": the cymbal's softer readings ring
+  lower, and a choke's takes are one strength. `Model::struck_at` strikes the voice at that
+  strength every time and lets velocity set only the level, 16 dB down at the softest (the built
+  chokes' softest layer, their takes 16 dB down). The crash and sizzle crash chokes' grabs kept their
+  free cymbals' wash ("soft and generic washy", against "much more metallic" takes) and were built
+  from their own takes instead, their soft and middle layers those takes 16 and 8 dB down.
 - **What `clap-validator` found** (2026-10-16), each with a probe beside the kit's tests:
   - *A host's audio thread can be small.* A strike built the patch's copies on the stack: under
     controls, read at its velocity, under the controls again, each 11 kB with a cymbal's metal, and a

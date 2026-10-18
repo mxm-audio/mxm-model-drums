@@ -7,7 +7,9 @@ Parent: [`../AGENTS.md`](../AGENTS.md)
 The nice-plug CLAP shell for `mxm-model-drums`: sixteen MIDI-addressed slots of realistic drums that
 reach far past the real ones, each choosing a model from an append-only catalogue: the Ringing kick
 (model 1), the TWF snare (model 4, "Snare" on the panel), the Damped kick (model 5) and Big Rusty's
-kit (models 6–21: an open kick, two snares, four toms and nine cymbals, one control set). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
+kit (models 6–21: an open kick, two snares, four toms and nine cymbals, one control set; 22–24 three
+of its cymbals choked, 25 its snare's sidestick, 26–28 its 14-inch tom's mallet, rim click and
+brush). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
 (signed by the owner on 2026-09-30); the version's plan is
 `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
 
@@ -92,7 +94,7 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
 - **Model notes are the Model selector's hover text**, as the drum machine's (the owner's rule of
   2026-09-27: no help text on the panel), not the brief's §5 disclosure; and the brief's Noise card
   names a Character the kick does not have, so it is not drawn. Both recorded in the plan.
-- The opening size (1903 × 783, Init's kit panel) is measured by the hug check; the minimum (444 × 320) is the drum
+- The opening size (`editor::REFERENCE`, Init's kit panel) is measured by the hug check; the minimum (444 × 320) is the drum
   machine's, which the widest-card and bar checks hold.
 
 ## Events

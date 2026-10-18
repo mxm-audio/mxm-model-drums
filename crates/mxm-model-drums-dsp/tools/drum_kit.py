@@ -12,9 +12,8 @@ shows. `--lines PATH` reuses the lines an earlier build read, `{drum}` in the pa
 each drum. Each drum's build goes to `<builds dir>/<drum>`, its log beside it; its gate's work to
 `<site>/gate/<drum>`.
 
-The page's opening line says what is on it and what is waiting, with what each waiting drum still
-fails (`<site>/waiting.json`, kept across runs): the owner, 2026-10-13, finding a page of earlier
-builds while the new ones were held back: "I am not sure what I am supposed to do here".
+What waits, with what each waiting drum still fails, is kept in `<site>/waiting.json` across runs;
+the page itself shows only the drums (the owner, 2026-10-16: "I dont need all the text in the start")
 
 The build meets each layer against its take in its own renders (`twf_build::metal`), so what the
 gate still fails is either a check the build does not meet, or what the voice cannot play: read the
@@ -51,8 +50,8 @@ def build(fit, manifest, drum, out, lines):
 
 def say_waiting(site, page_tools, waiting):
     """`waiting` ({drum: (label, what it fails)}) kept in `<site>/waiting.json` with the earlier
-    runs' (a drum on the page now leaves it), and the page's opening line rewritten to say what is
-    on the page and what is waiting."""
+    runs' (a drum on the page now leaves it), a summary in `<site>/notes.html`, and the page
+    rewritten."""
     path = site / "waiting.json"
     kept = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     state_path = site / "gate.json"

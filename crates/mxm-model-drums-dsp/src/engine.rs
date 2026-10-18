@@ -14,12 +14,17 @@
 //! fades over `RETIRE_SECONDS` in the other voice, the choke's de-click (the owner, revision 2: "ok");
 //! a third hit inside that fade takes the fading voice at once. The kit's drums and cymbals ring on
 //! (the owner, 2026-10-16: "The quiet hit would come on top of the loud one"): a hit quieter than
-//! the ring is added to it, each in a voice of its own; **once a newer ring, past its first 0.1 s, is
-//! 3 dB louder than all the older ones together, they fade** over the same 5 ms ("at some point in the tail, a new sound will
-//! be louder. When that happens all sounds should just change to the new sound"; "a quick and dirty
-//! way to calculate the current loudness of all combined hits"): each voice's loudness the mean
-//! square of what it plays over 50 ms, theirs together the sum. Twelve voices a slot; a slot whose
-//! voices all ring lets its quietest go. The hits do not interact.
+//! the ring is added to it, each in a voice of its own; **once a newer ring, past its first 0.1 s,
+//! is 3 dB louder than all the older ones together, they fade** over the same 5 ms ("at some point
+//! in the tail, a new sound will be louder. When that happens all sounds should just change to the
+//! new sound"; "a quick and dirty way to calculate the current loudness of all combined hits"):
+//! each voice's loudness the mean square of what it plays over 50 ms, theirs together the sum.
+//! Twelve voices a slot; a slot whose voices all ring lets its quietest go. The hits do not
+//! interact. **A choke is a grab** ([`Grab`]): the cymbal's own patch, each voice falling from the
+//! moment the hand lands, measured from the kit's chokes. **A choke group closes a hi-hat**
+//! ([`Close`]): the open hat's ring falls from the cut as the closed hat damps its own (the owner,
+//! 2026-10-17: "the choke on the open hihat is very sudden"); any other ring a group cuts ends
+//! through the de-click.
 //!
 //! **A silent slot costs nothing but a check.** It is not rendered, routed or metered, and the
 //! kit LFOs' values are worked out only when a sounding slot's Level or Pan, or a hit, reads them;
@@ -73,6 +78,83 @@ const TAKEOVER_HOLD_SECONDS: f32 = 0.1;
 /// Summing rings is never wrong, cutting one is heard, so a close call keeps them.
 const TAKEOVER_MARGIN: f32 = 2.0;
 
+/// How far under its recorded strength a sound recorded at one (`Model::struck_at`) plays at the
+/// softest hit, dB: the built chokes' softest layer, their takes 16 dB down (2026-10-16).
+const STRUCK_RANGE_DB: f32 = 16.0;
+
+/// A grabbed ring's gain where its voice stops: −100 dB.
+const GRAB_SILENT: f32 = 1e-5;
+
+/// Where a grab parts the lows from the highs, Hz: the fits' one-pole split (2026-10-16).
+const GRAB_CROSS_HZ: f32 = 500.0;
+
+/// A [`Grab`] at a sample rate: after how many samples, the split's coefficient, and each band's
+/// fall a sample.
+#[derive(Debug, Clone, Copy)]
+struct GrabPace {
+    after: u32,
+    cross: f32,
+    lows: FallPace,
+    highs: FallPace,
+}
+
+/// A [`Fall`] a sample: the gain's fall to the knee's gain, and after it.
+#[derive(Debug, Clone, Copy)]
+struct FallPace {
+    fast: f32,
+    knee: f32,
+    slow: f32,
+}
+
+impl FallPace {
+    fn new(fall: Fall, rate: f32) -> Self {
+        let per = |db_per_s: f32| 10f32.powf(-db_per_s / (20.0 * rate));
+        Self {
+            fast: per(fall.db_per_s),
+            knee: 10f32.powf(-fall.knee_db / 20.0),
+            slow: per(fall.then_db_per_s),
+        }
+    }
+
+    /// `held` a sample on.
+    fn step(self, held: f32) -> f32 {
+        held * if held > self.knee {
+            self.fast
+        } else {
+            self.slow
+        }
+    }
+}
+
+/// `model`'s grab at `rate`.
+fn grab_at(model: ModelId, rate: f64) -> Option<GrabPace> {
+    let grab = MODELS[model.index()?].grab?;
+    let rate = rate as f32;
+    Some(GrabPace {
+        after: (grab.after_s * rate).round() as u32,
+        cross: cross_at(rate),
+        lows: FallPace::new(grab.lows, rate),
+        highs: FallPace::new(grab.highs, rate),
+    })
+}
+
+/// `model`'s close at `rate`: a grab from the cut on.
+fn close_at(model: ModelId, rate: f64) -> Option<GrabPace> {
+    let close = MODELS[model.index()?].close?;
+    let rate = rate as f32;
+    Some(GrabPace {
+        after: 0,
+        cross: cross_at(rate),
+        lows: FallPace::new(close.lows, rate),
+        highs: FallPace::new(close.highs, rate),
+    })
+}
+
+/// The split's one-pole coefficient at `rate`.
+fn cross_at(rate: f32) -> f32 {
+    1.0 - (-std::f32::consts::TAU * GRAB_CROSS_HZ / rate).exp()
+}
+
 /// A slot's voices' pace a sample: the retire fade's step, the loudness average's step, and how
 /// many samples a new ring sounds before it may take over.
 #[derive(Debug, Clone, Copy)]
@@ -112,6 +194,15 @@ impl ModelId {
     pub const RIDE_19_SIZZLE: Self = Self(19);
     pub const CHINA_18: Self = Self(20);
     pub const STACK: Self = Self(21);
+    /// The kit's cymbals struck and grabbed: each its cymbal's patch under a hand ([`Grab`]).
+    pub const CRASH_17_CHOKE: Self = Self(22);
+    pub const CRASH_17_SIZZLE_CHOKE: Self = Self(23);
+    pub const CHINA_18_CHOKE: Self = Self(24);
+    /// The kit's articulations, each its own approved patch.
+    pub const SNARE_14_SIDESTICK: Self = Self(25);
+    pub const TOM_14_MALLET: Self = Self(26);
+    pub const TOM_14_RIM_CLICK: Self = Self(27);
+    pub const TOM_14_BRUSH: Self = Self(28);
 
     /// Whether this build plays the model.
     #[must_use]
@@ -142,123 +233,331 @@ pub struct Model {
     pub controls: fn(&[f32; CONTROLS]) -> (Controls, f64),
     /// A new hit rings on top of the ring (`RING_VOICES` a slot) rather than restarting the drum.
     pub rings_on: bool,
+    /// A hand that grabs the ring, a choke; `None` lets it ring out.
+    pub grab: Option<Grab>,
+    /// A sound recorded at one strength: every hit plays the voice struck at this velocity, its own
+    /// velocity setting only its level, `STRUCK_RANGE_DB` down at the softest. `None` plays each hit
+    /// at its velocity.
+    pub struck_at: Option<f32>,
+    /// How its ring falls when its choke group cuts it ([`Close`]); `None` ends it through the
+    /// de-click, over `RETIRE_SECONDS`.
+    pub close: Option<Close>,
+}
+
+/// A hand on a struck cymbal: `after_s` past the hit the ring under `GRAB_CROSS_HZ` and the ring over
+/// it each fall ([`Fall`]), the hand taking the lows harder, until the voice is silent. Fitted to
+/// Big Rusty's chokes (2026-10-16): each choke is the cymbal's own hit near its middle velocity,
+/// then the grab; the free cymbal through the engine under the grab misses the takes' level by
+/// 1–3 dB in each band over their first 1.2 s, and the slow falls are ring, 10 dB and more over the
+/// recordings' floor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grab {
+    pub after_s: f32,
+    pub lows: Fall,
+    pub highs: Fall,
+}
+
+/// A ring its choke group cuts as a hi-hat's pedal closes it: from the cut, the ring under
+/// `GRAB_CROSS_HZ` and the ring over it each fall ([`Fall`]) until the voice is silent. The open
+/// hi-hat's is the closed hat's own damping, fitted to Big Rusty's closed takes from 12 dB under
+/// their peak, past the stick's attack (2026-10-17): 5–14 ms rms in time to 36 dB further down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Close {
+    pub lows: Fall,
+    pub highs: Fall,
+}
+
+/// One band's fall under a hand: `db_per_s` to `knee_db` below itself, then `then_db_per_s`, the
+/// faint ring left under the hand.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fall {
+    pub db_per_s: f32,
+    pub knee_db: f32,
+    pub then_db_per_s: f32,
 }
 
 /// The models this build plays, in ID order (the brief, Appendix A).
-pub const MODELS: [Model; 19] = [
+pub const MODELS: [Model; 26] = [
     Model {
         id: ModelId::RINGING_KICK,
         reference: ringing_kick::reference,
         controls: ringing_kick::controls,
         rings_on: false,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::TWF_SNARE,
         reference: twf_snare::reference,
         controls: twf_snare::controls,
         rings_on: false,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::DAMPED_KICK,
         reference: damped_kick::reference,
         controls: damped_kick::controls,
         rings_on: false,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::KICK_24_OPEN,
         reference: kit::kick_24_open::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::SNARE_14_A,
         reference: kit::snare_14_a::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::SNARE_14_B,
         reference: kit::snare_14_b::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::TOM_14,
         reference: kit::tom_14::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::TOM_15,
         reference: kit::tom_15::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::TOM_18,
         reference: kit::tom_18::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::TOM_22,
         reference: kit::tom_22::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::HIHAT_CLOSED,
         reference: kit::hihat_closed::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::HIHAT_OPEN,
         reference: kit::hihat_open::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: Some(Close {
+            lows: Fall {
+                db_per_s: 120.0,
+                knee_db: 28.0,
+                then_db_per_s: 25.0,
+            },
+            highs: Fall {
+                db_per_s: 125.0,
+                knee_db: 22.0,
+                then_db_per_s: 45.0,
+            },
+        }),
     },
     Model {
         id: ModelId::CRASH_17,
         reference: kit::crash_17::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::CRASH_17_SIZZLE,
         reference: kit::crash_17_sizzle::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::RIDE_22,
         reference: kit::ride_22::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::RIDE_22_BELL,
         reference: kit::ride_22_bell::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::RIDE_19_SIZZLE,
         reference: kit::ride_19_sizzle::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::CHINA_18,
         reference: kit::china_18::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
     Model {
         id: ModelId::STACK,
         reference: kit::stack::reference,
         controls: kit::controls,
         rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CRASH_17_CHOKE,
+        reference: kit::crash_17::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: Some(Grab {
+            after_s: 0.2,
+            lows: Fall {
+                db_per_s: 80.0,
+                knee_db: 15.0,
+                then_db_per_s: 10.0,
+            },
+            highs: Fall {
+                db_per_s: 60.0,
+                knee_db: 20.0,
+                then_db_per_s: 10.0,
+            },
+        }),
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CRASH_17_SIZZLE_CHOKE,
+        reference: kit::crash_17_sizzle::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: Some(Grab {
+            after_s: 0.08,
+            lows: Fall {
+                db_per_s: 100.0,
+                knee_db: 25.0,
+                then_db_per_s: 45.0,
+            },
+            highs: Fall {
+                db_per_s: 80.0,
+                knee_db: 10.0,
+                then_db_per_s: 60.0,
+            },
+        }),
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CHINA_18_CHOKE,
+        reference: kit::china_18::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: Some(Grab {
+            after_s: 0.15,
+            lows: Fall {
+                db_per_s: 120.0,
+                knee_db: 30.0,
+                then_db_per_s: 70.0,
+            },
+            highs: Fall {
+                db_per_s: 120.0,
+                knee_db: 30.0,
+                then_db_per_s: 45.0,
+            },
+        }),
+        struck_at: Some(0.9),
+        close: None,
+    },
+    Model {
+        id: ModelId::SNARE_14_SIDESTICK,
+        reference: kit::snare_14_sidestick::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_14_MALLET,
+        reference: kit::tom_14_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_14_RIM_CLICK,
+        reference: kit::tom_14_rim_click::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_14_BRUSH,
+        reference: kit::tom_14_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
 ];
 
@@ -427,8 +726,19 @@ pub struct SlotVoices {
     level: [f32; RING_VOICES],
     /// Each voice's hit in the order struck, the latest the highest; and the next.
     struck: [u64; RING_VOICES],
-    /// Samples each voice has sounded since its hit, held at the takeover's hold.
+    /// Samples each voice has sounded since its hit.
     age: [u32; RING_VOICES],
+    /// The model's grab ([`GrabPace`]) and its close (`Model::close`, a grab from the cut); each
+    /// voice's lows as split, its lows' and highs' gains under them, and whether its choke group
+    /// has closed it.
+    grab: Option<GrabPace>,
+    close: Option<GrabPace>,
+    split: [f32; RING_VOICES],
+    held: [[f32; 2]; RING_VOICES],
+    closing: [bool; RING_VOICES],
+    /// Each voice's gain for its hit's velocity, where the model is struck at one strength
+    /// (`Model::struck_at`); 1 elsewhere.
+    gain: [f32; RING_VOICES],
     strikes: u64,
     /// The model rings on (`Model::rings_on`): rings a newer one overtakes fade.
     rings_on: bool,
@@ -454,24 +764,70 @@ impl SlotVoices {
         }
     }
 
+    /// Its choke group cuts the ring: each sounding voice falls under the model's close
+    /// (`Model::close`), or fades over the de-click where it has none.
+    fn close(&mut self) {
+        if self.close.is_none() {
+            self.retire();
+            return;
+        }
+        for ((voice, retiring), closing) in self
+            .voices
+            .iter()
+            .zip(&self.retiring)
+            .zip(&mut self.closing)
+        {
+            if voice.is_active() && retiring.is_none() {
+                *closing = true;
+            }
+        }
+    }
+
     /// The voices' next sample, each retiring one on its fade.
     fn tick(&mut self, pace: Pace) -> f32 {
         let mut out = 0.0;
-        for (((voice, retiring), level), age) in self
+        for (((((((voice, retiring), level), age), held), split), gain), closing) in self
             .voices
             .iter_mut()
             .zip(&mut self.retiring)
             .zip(&mut self.level)
             .zip(&mut self.age)
+            .zip(&mut self.held)
+            .zip(&mut self.split)
+            .zip(&self.gain)
+            .zip(&mut self.closing)
         {
             if !voice.is_active() {
                 *retiring = None;
                 *level = 0.0;
+                *closing = false;
                 continue;
             }
-            let sample = voice.tick();
+            let mut sample = voice.tick() * gain;
+            *age = age.saturating_add(1);
+            if let Some(cross) = self.grab.or(self.close).map(|pace| pace.cross) {
+                *split += cross * (sample - *split);
+            }
+            // A closed voice falls from its cut, a grabbed one once the hand lands.
+            let falls = if *closing {
+                self.close
+            } else {
+                self.grab.filter(|grab| *age > grab.after)
+            };
+            if let Some(falls) = falls {
+                let [lows, highs] = held;
+                *lows = falls.lows.step(*lows);
+                *highs = falls.highs.step(*highs);
+                if lows.max(*highs) < GRAB_SILENT {
+                    voice.reset();
+                    *retiring = None;
+                    *level = 0.0;
+                    *closing = false;
+                    continue;
+                }
+                sample = *split * *lows + (sample - *split) * *highs;
+            }
             *level += (sample * sample - *level) * pace.loudness_step;
-            *age = (*age + 1).min(pace.hold);
             match retiring {
                 None => out += sample,
                 Some(gain) => {
@@ -523,6 +879,10 @@ impl SlotVoices {
         self.level = [0.0; RING_VOICES];
         self.struck = [0; RING_VOICES];
         self.age = [0; RING_VOICES];
+        self.split = [0.0; RING_VOICES];
+        self.held = [[1.0; 2]; RING_VOICES];
+        self.closing = [false; RING_VOICES];
+        self.gain = [1.0; RING_VOICES];
         self.strikes = 0;
     }
 
@@ -535,6 +895,12 @@ impl SlotVoices {
             level: [0.0; RING_VOICES],
             struck: [0; RING_VOICES],
             age: [0; RING_VOICES],
+            grab: grab_at(self.model, rate),
+            close: close_at(self.model, rate),
+            split: [0.0; RING_VOICES],
+            held: [[1.0; 2]; RING_VOICES],
+            closing: [false; RING_VOICES],
+            gain: [1.0; RING_VOICES],
             strikes: 0,
             rings_on: self.rings_on,
         })
@@ -635,6 +1001,12 @@ impl ModelLibrary {
             level: [0.0; RING_VOICES],
             struck: [0; RING_VOICES],
             age: [0; RING_VOICES],
+            grab: grab_at(model, self.rate),
+            close: close_at(model, self.rate),
+            split: [0.0; RING_VOICES],
+            held: [[1.0; 2]; RING_VOICES],
+            closing: [false; RING_VOICES],
+            gain: [1.0; RING_VOICES],
             strikes: 0,
             rings_on: model.index().is_some_and(|m| MODELS[m].rings_on),
         })
@@ -760,6 +1132,17 @@ impl Slot {
         }
     }
 
+    /// Its choke group cuts its ring: the model's voices close (`SlotVoices::close`), a replaced
+    /// model's fade on.
+    fn close(&mut self) {
+        if let Some(v) = self.voices.as_mut() {
+            v.close();
+        }
+        if let Some(v) = self.outgoing.as_mut() {
+            v.retire();
+        }
+    }
+
     /// The model the patch selects. An engine that holds its library builds it at once
     /// (allocating, for offline renders); what installing displaced is returned.
     fn set_model(&mut self, model: ModelId, library: Option<&mut ModelLibrary>) -> Displaced {
@@ -847,6 +1230,17 @@ impl Slot {
         v.strikes += 1;
         v.struck[new] = v.strikes;
         v.age[new] = 0;
+        v.split[new] = 0.0;
+        v.held[new] = [1.0; 2];
+        v.closing[new] = false;
+        let (velocity, gain) = match MODELS[m].struck_at {
+            Some(at) => {
+                let db = STRUCK_RANGE_DB * ((velocity / at).min(1.0 / at) - 1.0);
+                (at, 10f32.powf(db / 20.0))
+            }
+            None => (velocity, 1.0),
+        };
+        v.gain[new] = gain;
         v.voices[new].strike_with(&controls, reach, f64::from(velocity));
         self.current = new;
         if rings_on {
@@ -1025,8 +1419,9 @@ impl Engine {
         }
     }
 
-    /// Resolves one same-offset trigger group. Choke groups first: a struck slot fades every other
-    /// slot in its group, slots struck together exempt, so host event order cannot reach the result.
+    /// Resolves one same-offset trigger group. Choke groups first: a struck slot cuts every other
+    /// slot in its group, its ring closing (`Model::close`) or fading, slots struck together exempt,
+    /// so host event order cannot reach the result.
     pub fn trigger_group(
         &mut self,
         patches: &[SlotPatch; SLOT_COUNT],
@@ -1048,7 +1443,7 @@ impl Engine {
                 && patch.choke_group != 0
                 && struck_groups & (1 << patch.choke_group.min(CHOKE_GROUP_MAX)) != 0
             {
-                slot.retire();
+                slot.close();
             }
         }
         for (index, (slot, patch)) in self.slots.iter_mut().zip(patches).enumerate() {

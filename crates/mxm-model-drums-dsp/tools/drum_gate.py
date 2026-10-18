@@ -66,8 +66,11 @@ MARGINS = {"missing": 2, "louder_db": 10.0, "strike_db": 3.0, "octave_db": 8.0, 
 # falls under 1.3 dB over its last second; the models sat within 6 dB of it, the approved toms too.
 FLOOR_UNDER_DB = 10.0
 # From 2 kHz: read from 4, the snare's soft hit passed while its 2.3-3.5 kHz band rang the hiss to its
-# end (2026-10-13).
-HISS_HZ = (2000, 16000)
+# end (2026-10-13). Band by band, each against the take's own floor in it (2026-10-16).
+HISS_BANDS = [(2000, 4000), (4000, 8000), (8000, 16000)]
+# A band is read only where the take has sat at its floor this long before its end: a floor, not the
+# last of a ring the file cuts (the ride edge's 2-4 kHz, still falling at 10 s, 2026-10-16).
+HISS_FLOOR_S = 1.2
 HISS_AFTER_S = 0.5
 # The strike's click: high-passed here, over this long from the onset; a kick's beater peaks 3.5-4.5 ms in.
 STRIKE_HZ = 2000
@@ -198,23 +201,33 @@ def louder_lines(m, o, rate):
 
 
 def hiss(m, o, rate):
-    """The model's highs (`HISS_HZ`) once the take has been down to its floor (its last 0.5 s, within
-    3 dB of it) for `HISS_AFTER_S`, against that floor, dB: the loudest 200 ms window; None where the
-    take never comes down to it. A model's ring passes through the floor's level on its way down."""
-    def level(x, a, b):
+    """The model's highs where the take is down to its floor, band by band (`HISS_BANDS`): in each band,
+    once the take's own level there has been within 3 dB of its last 0.5 s for `HISS_AFTER_S`, the
+    model's level there against that floor, dB, its loudest 200 ms window; the worst band. None where
+    no band of the take comes down to its floor. A take that rings to its end in a band (a ride, the
+    sizzles), or reaches its last level less than `HISS_FLOOR_S` before its end, is not read there: its
+    last level is its ring, not its hiss (2026-10-16; read as one 2-16
+    kHz band, the crash choke's takes were "down" at 1 s by their highs while their 2-3.5 kHz rang to
+    2.4 s, and a model ringing with them failed). A model's ring passes through the floor's level on
+    its way down."""
+    def level(x, a, b, lo, hi):
         seg = x[int(a * rate):int(b * rate)]
         s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
         f = np.fft.rfftfreq(len(seg), 1 / rate)
-        return 10 * np.log10(s[(f >= HISS_HZ[0]) & (f < HISS_HZ[1])].mean() + 1e-30)
+        return 10 * np.log10(s[(f >= lo) & (f < hi)].mean() + 1e-30)
     end = min(len(m), len(o)) / rate
     if end < 1.0:
         return None
-    floor = level(o, end - 0.5, end)
-    down = next((t for t in np.arange(0.3, end - 0.2, 0.1) if level(o, t, t + 0.2) - floor <= 3), None)
-    if down is None:
-        return None
-    there = [level(m, t, t + 0.2) - floor for t in np.arange(down + HISS_AFTER_S, end - 0.2, 0.1)]
-    return max(there) if there else None
+    worst = None
+    for lo, hi in HISS_BANDS:
+        floor = level(o, end - 0.5, end, lo, hi)
+        down = next((t for t in np.arange(0.3, end - 0.2, 0.1) if level(o, t, t + 0.2, lo, hi) - floor <= 3), None)
+        if down is None or down > end - HISS_FLOOR_S:
+            continue
+        there = [level(m, t, t + 0.2, lo, hi) - floor for t in np.arange(down + HISS_AFTER_S, end - 0.2, 0.1)]
+        if there:
+            worst = max(there) if worst is None else max(worst, max(there))
+    return worst
 
 
 def strike_highs(m, o, rate):
@@ -435,16 +448,11 @@ def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-LEDE = """<h1>Drums: the models against the recordings</h1>
-  <p class="lede">{{CHANGES}}One drum at a time: pick it above, or <b>Next</b> at the bottom. Each has its soft,
-  middle and hard hit. <b>Model</b> is the synth, <b>Original</b> the recording, <b>Both</b> plays
-  one then the other. Open <b>Waveforms and spectrogram</b> under a hit: <i>Onset</i> is the strike,
-  <i>Cycles</i> its first 40 ms, <i>Whole hit</i> both waveforms and their level in dB, and
-  <i>Spectrogram</i> where the sound sits in time and pitch, with a map of where the model is louder
-  (red) or quieter (blue). Draw on any picture, write a note and <b>Send to Claude</b>; or mark a hit
-  <b>Approve</b> or <b>Needs work</b>. Every drum here passed the checks under its hits, against how
-  far two of its own recordings differ, unless it says why it is here anyway. Local only: the
-  recordings are third-party.</p>"""
+# The page opens on the drums: a title, then the hits, each hit's pictures collapsed under it (the
+# owner, 2026-10-16: "I dont need all the text in the start. Just the drum hits, graphs etc.", and of
+# the pictures "these need to be collapsed when opening"). The header is sticky, and a paragraph in it
+# covered the pictures.
+LEDE = """<h1>Drums: the models against the recordings</h1>"""
 
 EXTRA_CSS = """nav a.on { color:var(--text); text-decoration:underline; text-underline-offset:4px; }
 nav .left { color:var(--muted); font-weight:500; font-size:13px; }

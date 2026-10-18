@@ -43,6 +43,12 @@ Edits (`patch`); slot 0 is the softest reading, 1 the middle, 2 the hardest:
     sline:SLOT:N:K=DB     add to a softer reading's line K of table N
     band:SLOT:B:K=DB      add to band B's curve at point K
     silence:SLOT:B:K      band B's curve at point K silent
+    late:SLOT:B=RATE      band B's ring past 500 ms: its 1.5, 4 and 8 s points fall RATE dB/s from its
+                          500 ms point (a louder point kept), where a build's curves fall silent
+    exact:SLOT:K=DB       add to exact line K's level (each reading has its own lines); a band's table
+                          is scaled to unit power, so a level moves the band's other lines the other way
+    trim:SLOT:K=DB        add to exact line K's trim: that line alone, the band's scale kept
+    exactmove:SLOT:K=HZ   move exact line K to HZ, its level and trim kept
     metalgain:DB          the whole metal (every band, reading and tick) against the tables
     nometal               the metal silent: the tables alone
 
@@ -129,6 +135,35 @@ def edit(named, metal, e):
             r = next(r for r in metal if r[0] == "softer_band" and r[1] == slot and r[2] == b)
             i = 3 + int(k)
         r[i] = str(SILENT) if kind == "silence" else str(float(r[i]) + float(db))
+    elif kind == "late":
+        key, _, rate = rest.partition("=")
+        slot, b = key.split(":")
+        if slot == "2":
+            r = next(r for r in metal if r[0] == "band" and r[1] == b)
+            i = 6
+        else:
+            r = next(r for r in metal if r[0] == "softer_band" and r[1] == slot and r[2] == b)
+            i = 3
+        at = float(r[i + 6])
+        if at > SILENT + 1:
+            for k in (7, 8, 9):
+                want = at - float(rate) * (KNOT_MS[k] - KNOT_MS[6]) / 1000.0
+                r[i + k] = str(max(float(r[i + k]), want))
+    elif kind in ("exact", "exactmove", "trim"):
+        key, _, val = rest.partition("=")
+        slot, k = key.split(":")
+        if slot == "2":
+            r = next(r for r in metal if r[0] == "exact" and r[1] == k)
+            hz = 2
+        else:
+            r = next(r for r in metal if r[0] == "softer_exact" and r[1] == slot and r[2] == k)
+            hz = 3
+        if kind == "exact":
+            r[hz + 1] = str(float(r[hz + 1]) + float(val))
+        elif kind == "trim":
+            r[hz + 2] = str(float(r[hz + 2]) + float(val))
+        else:
+            r[hz] = val
     elif kind == "metalgain":
         db = float(rest)
         for r in metal:

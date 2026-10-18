@@ -75,7 +75,8 @@ Relationships to understand without a manual:
 - **A hit is its own velocity.** No accent. Velocity moves the sound as a softer stroke does —
   lower, darker, less beater, more ring (the model's reference) — and the Velocity control scales that.
 - **Choke is an assignment.** Slots sharing a Choke Group cut each other through the de-click;
-  nothing chokes unless assigned.
+  nothing chokes unless assigned. An open hi-hat cut is closed instead: its ring falls as the
+  closed hat damps its own (`Model::close`, 2026-10-17).
 
 ## 4. Play view
 
@@ -267,8 +268,15 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 19 | Ride 19 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 19-inch ride with sizzles (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 20 | China 18 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from an 18-inch china (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 21 | Stack | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a stack of three cymbals (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 22 | Crash 17 choke | Cymbal | Live | 1–16 | W | Crash 17's tables | Crash 17's patch under a hand ([`Grab`]: 200 ms, 60 dB/s to −20 dB, then 10 dB/s), fitted to the kit's crash chokes (four takes; 1.2–3 dB from their level over 1.2 s) | Owner: — | **Available** |
+| 23 | Crash 17 sizzle choke | Cymbal | Live | 1–16 | W | Crash 17 sizzle's tables | Crash 17 sizzle's patch under a hand ([`Grab`]: 120 ms, 120 dB/s to −15 dB, then 55 dB/s), fitted to the kit's sizzle crash chokes (four takes; 1.2–3 dB from their level over 1.2 s) | Owner: — | **Available** |
+| 24 | China 18 choke | Cymbal | Live | 1–16 | W | China 18's tables | China 18's patch under a hand ([`Grab`]: 150 ms, 110 dB/s to −35 dB, then 40 dB/s), fitted to the kit's china chokes (four takes; 1.2–3 dB from their level over 1.2 s) | Owner: struck hard, approved (2026-10-16); every hit now at that strength, velocity its level (`Model::struck_at`) | **Available** |
+| 25 | Snare 14 sidestick | Snare | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch snare's sidesticks (Big Rusty's kit, its top microphone): its soft, middle and hard layers each read; then tuned by hand (`docs/hand-tuning-a-drum.md`) | Owner: every hit approved (2026-10-16) | **Available** |
+| 26 | Tom 14 mallet | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch tom struck with mallets (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; its strike then set to its takes' by hand (`docs/hand-tuning-a-drum.md`) | Owner: every hit approved (2026-10-16) | **Available** |
+| 27 | Tom 14 rim click | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch tom's rim clicks (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-16) | **Available** |
+| 28 | Tom 14 brush | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch tom struck with brushes (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-16) | **Available** |
 
-Later models take IDs 22 onward in the order they render.
+Later models take IDs 29 onward in the order they render.
 
 ## The Ringing kick's controls
 
@@ -344,7 +352,7 @@ Later models take IDs 22 onward in the order they render.
 
 # Event and capability contracts
 
-## The kit's controls (models 6–21)
+## The kit's controls (models 6–28)
 
 | Control | Panel name | Moves (`Controls`) |
 |---|---|---|

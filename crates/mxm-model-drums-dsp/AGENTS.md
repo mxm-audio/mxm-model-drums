@@ -9,8 +9,9 @@ instrument: realism is the goal, physical modelling one of its tools (the owner,
 Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
 (both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
-- **Status:** the sixteen-slot engine (`engine.rs`) plays nineteen models: the Ringing kick, the
-  TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`). Beside them the P1a spike's physical membrane voice and three reference
+- **Status:** the sixteen-slot engine (`engine.rs`) plays twenty-six models: the Ringing kick,
+  the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–24 its chokes, 25 its
+  snare's sidestick, 26–28 its 14-inch tom's mallet, rim click and brush). Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
   `mxm-part-routing` (the outputs), `mxm-rng` (the generators), `mxm-dsp` (the finite guard) and
@@ -49,12 +50,13 @@ One line each; what every module and example holds, and the costs measured, is i
   (models 6–21, Big Rusty's kit, one control set; each module the fit's `export-spec` of an approved
   patch in `target/approved/`, its metal and partials exactly). What they share: `src/model.rs`.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
-  two voices a slot of a model that restarts (a retrigger's cut ring fades over 5 ms), twelve of one
+  two voices a slot of a model that restarts (a retrigger's cut ring fades over 5 ms), `RING_VOICES` of one
   that rings on (the kit: a hit quieter than the ring added to it, the older rings faded once a
   newer one past its 0.1 s attack is 3 dB louder than them together, the quietest let go when all
-  twelve ring;
-  `Model::rings_on`), three kit LFOs, four
-  routes a slot, the outputs through `mxm-part-routing`. Model IDs are the brief's; `MODELS` lists
+  ring; `Model::rings_on`), a choke its cymbal's patch under a hand (`Model::grab`, two
+  falls), an open hi-hat its choke group closes falling as the closed hat damps (`Model::close`;
+  any other ring a group cuts fades over 5 ms), a sound recorded at one strength played at that strength's tone, velocity its level
+  (`Model::struck_at`), three kit LFOs, four routes a slot, the outputs through `mxm-part-routing`. Model IDs are the brief's; `MODELS` lists
   the available ones, and an unavailable one is silence. **A model is built when a slot asks for it**
   (`plans/plan-synth-snare.md` §5): a `ModelLibrary` builds each once, its tables shared, and lets go
   of one no slot plays; offline the engine builds in place, and a realtime host takes the library
@@ -78,11 +80,13 @@ One line each; what every module and example holds, and the costs measured, is i
   `metal.rs` beside it is the cymbal route (`--metal yes`), Big Rusty's drums' too: every layer
   read, and what is read held out of the step method ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
 - `tools/drum_gate.py`: the checks a drum passes before the owner's review page, the part of the
-  drum each failure comes from, and the page. `tools/drum_kit.py`: a kit's drums built and gated
-  one at a time at low priority, the passing ones put on the page, whose opening line says what
-  there is to review, what is approved and what waits, with what it fails. `tools/drum_hand.py`:
+  drum each failure comes from, and the page: a title, the drum menu and each hit, its pictures
+  collapsed under it (the owner, 2026-10-16). `tools/drum_kit.py`: a kit's drums built and gated
+  one at a time at low priority, the passing ones put on the page. `tools/drum_hand.py`:
   hand-tuning, a build's patch varied by named edits and the readings that show what each did, model
   against take on every layer ([`hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md)).
+  `tools/drum_hiss.py`: a build's ring cut where its take sits at its noise floor, band by band, as
+  the gate reads the hiss; `--keep` leaves the readings of approved strengths as heard.
 
 # Local Contracts
 

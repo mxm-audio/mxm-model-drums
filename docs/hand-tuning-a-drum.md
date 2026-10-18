@@ -95,8 +95,13 @@ body loudness, as the gate does. `--fit` (or `$MXM_DRUMS_FIT`) is the fit's exec
 - **The metal**: fourteen bands, each a level curve over ten points at 0, 2, 7, 20, 60, 170, 500,
   1500, 4000 and 8000 ms, straight in dB between them, times the band's `stretch` (a stretch of 2
   puts the second point at 4 ms; `drum_hand.py stretch` moves the points and keeps the curve). Each
-  reading has its own curves (`band:SLOT:B:K`). A band's exact lines take random phases from the
-  seed. The tick (`tick:SLOT`) is a Gaussian spike at the strike.
+  reading has its own curves (`band:SLOT:B:K`); `late:SLOT:B=RATE` sets a band's points past 500 ms
+  falling at a rate. A band's exact lines (`exact` rows, `softer_exact` for the softer readings:
+  frequency, level, trim) take random phases from the seed. A band's table, its lines and noise
+  floor, is scaled to unit power before its trims are added: a line's level (`exact:SLOT:K`) is its
+  share of the band, so lowering one raises the band's other lines, while a trim (`trim:SLOT:K`)
+  moves that line alone. `exactmove:SLOT:K` moves a line. The tick (`tick:SLOT`) is a Gaussian
+  spike at the strike.
 - **Partials** (`pK_*`): sines at a ratio of `body_hz`, each with its own level (at most 0 dB),
   T60, tail, attack and start phase, scaled by velocity: a short coherent thump at a set phase,
   where the tables are taken. The body oscillator's phase only runs 0–π/2 and its pitch to 120 Hz.
@@ -217,3 +222,175 @@ is."
   soft reading's bands to 2.3 kHz: −3 dB at 170 ms, −10 at 500 ms, silent from 1.5 s; the ring
   to 320 ms holds within 5 dB and from 0.64 s the model is 20–45 dB under the take's wash. In A
   and B alike, which share it.
+
+## Big Rusty's snare articulations, 2026-10-16
+
+The rimshot, rim click, sidestick and edge, after the owner: "you can use the already approved drums
+as a basis. They will probably have some shared tonality". Each was gated twice, from the approved
+Snare 14 A and B and from its own build (`drum_kit.py`), then tuned from the closer start. Versions
+and edits under `target/hand/2026-10-16-artic/`.
+
+- **Where the approved snare fits.** For the edge, the approved A's hard hit passed against the
+  edge's takes as it stood, its softer hits only the snare's body lines 11 dB high. For the rim
+  strokes it did not: their attacks are 13–32 dB brighter than the snare's and its body lines
+  10–20 dB louder than theirs. A stroke that strikes the head shares the drum; one that strikes
+  the rim shares little but the shell. The edge's own build passed too, once its soft attack was up.
+- **"Strikes dull" is the bands, not the tick.** The gate's strike highs are the energy above 2 kHz
+  in the first 5 ms; in these patches that is the metal bands' first two points (0 and 2 ms) from
+  2.3 kHz up (`band:SLOT:9…13:0` and `:1`). A tick 7 dB louder moved it 0.6 dB; the bands moved it
+  the 6–7 dB needed.
+- **The rim rings past the build's curves.** Each build's band curves fall silent from 1.5 s, and
+  most of them fall 20–60 dB/s from 170 ms; the rim click's and rimshot's takes ring on 7–25 dB
+  over their floor at 0.6–1.2 s (`tail`). Raising a silent point by a few tens of dB leaves it
+  silent: `late:SLOT:B=RATE` sets the 1.5, 4 and 8 s points from the 500 ms one at the take's rate.
+  The rate is the take's own, per band, from `tail`'s two windows: 12–24 dB/s to 400 Hz,
+  36–44 dB/s around 1–2 kHz on the rimshot; one rate for every band left the upper ones 5–10 dB
+  long. The rim click's 3.5–5.3 kHz band (its 4.3 kHz rim line) also fell silent between 170 and
+  500 ms: its 500 ms point set 8 dB under the 170 ms one, then trimmed 27 dB, since the band's
+  strong line rides on it.
+- **A rest pitch is lines, and a reading may lack one.** The rim click's take rests on its rim's
+  838 Hz line; the hard reading had it weak beside 694 and 764–770 Hz, the middle reading not at
+  all. `exact:` raised and lowered lines, `exactmove:` moved a weak line of the middle reading to
+  838 Hz. Each change read with `rest` before the gate.
+- **Lifting a band lifts its lines.** The rimshot's 76–117 Hz band read 20 dB short against its take;
+  raised 20 dB, its two lines stood 14–20 dB over the take's. The take's energy there is broadband,
+  the model's in a few lines: read the lines (`rest`, the gate's line list) before lifting a band.
+- **A quiet take's rest pitch is fragile.** The soft rimshot's take (its hiss 28 dB down) reads as
+  resting at 1019 Hz; its spectrum over the same 160–400 ms has no 1019 Hz among its strongest
+  lines, and the model's matches it there. Four versions chased the reading before the spectra were
+  compared; compare them first.
+- **A build can come out upside down.** The edge's hard hit swung down at 3 ms where its take swings
+  up; set to peak at 3 ms (`π/2 − 2π·f·t`), the 139 Hz overtone that seemed to make the swing moved
+  nothing. Read upside down, the model's 0.5 ms spike, 3 ms swing and 6.5 ms dip all sat on the
+  take's, on every layer: the whole model, not a part, was inverted, and a lone sound's absolute
+  polarity is next to inaudible. Before chasing a part's phase, compare the low-passed waves with
+  the model inverted (`waves`).
+- **The cymbals' "hiss" was mostly the takes' ring.** The ride edges and the hi-hat's foot splash
+  failed "rings the recording's hiss", but `tail` showed each take ringing 15–36 dB over its last
+  level to the end of its file (the sizzle ride's rivets in every band to 19 kHz): the gate's floor
+  is then the ring, and a model that rings like its take cannot stand 10 dB under it. Cut to pass,
+  the Ride 22 edge's 1.5–3.5 kHz fell 9–34 dB under its take from 2.4 s; trimmed only at 8 s, it
+  matched the take and still failed. The models went up matching their takes, the page saying why.
+  Read `tail` before shortening: shorten where the take is down to hiss, not where it rings. The
+  gate now reads the hiss band by band (2–4, 4–8, 8–16 kHz), each where the take's own band has sat
+  at its floor for over a second: read as one 2–16 kHz band, the crash choke's takes were "down" at
+  1 s by their highs while their 2–3.5 kHz rang to 2.4 s, and a model ringing with them failed.
+- **The approved cymbals were further than the builds** for the hi-hat's openings and splash and the
+  ride edges: 13–21 of the takes' lines missing, low lines 10–40 dB over, the strike 11–22 dB too
+  bright. Openness and the edge change the cymbal's whole ring, not one part of it.
+- **A rest pitch below the strongest: lift the strongest.** The half-open's soft hit rests on its
+  take's 1308 Hz line, its strongest; the model's own strongest was there too, but a 535 Hz overtone
+  within 12 dB was "lowest", and lowering it promoted 360, then 922 Hz. Its table lifted 6 dB instead,
+  the rest held at 1308 Hz. Giving the ride edge's soft reading the middle reading's lines (a
+  cymbal's modes do not move with the strength) left its missing-lines count where it was.
+- **The owner's first notes** (2026-10-16): the sidestick approved; the rimshot "very close", its
+  "body too deep in pitch": its thump read 130–153 Hz in its first 60 ms where the take's reads
+  164–172 Hz (`halves`), a 155 Hz table and metal lines at 111–132 Hz carrying 11–36 dB trims; the
+  table to 170 Hz, the lines down 12–22 dB, and the thump sat at 166–172 Hz. The foot chick "sounds
+  more like a snare drum", "has the body of a snare": two cymbals clapping have no drum in them, and
+  its build had given it a 41 Hz table with a 277 Hz overtone and a 0.1 s ring; without it, it
+  passes as before. The chokes "soft and generic washy" against "much more metallic" takes (the crash
+  and the sizzle crash): a free cymbal's patch under a grab keeps the free ring's wash; built from
+  their own takes instead. The china's choke struck hard was approved as it stood.
+- **A mallet is the drum's lowest mode.** Every mallet's build clicked like a stick (7–27 dB over
+  its take's strike), the bands and the tick both: `band:SLOT:9…13:0/1` and `tick:SLOT` by the
+  excess. On the Tom 18, the take's mallet strike rings its 57 Hz mode and little else, where the
+  approved tom's stick strike rings its 100–200 Hz modes 13–31 dB louder. Lowering the model's
+  100–300 Hz lines' levels one at a time only raised the next ones (a level is a share of its
+  band, which keeps its power: lower them by their trims); raising its 58 Hz table 10 dB put the
+  middle hit's lines right in one step.
+- **A choke is built from its own takes** where its patch from the free cymbal is too washy: the
+  takes are one strength, so its soft and middle layers are the same takes 16 and 8 dB down (local,
+  `target/hand/2026-10-16-chokes/`), and velocity moves its level, not its tone.
+
+## The owner's second notes on the articulations, 2026-10-17
+
+The owner's notes of the night before, one or two strengths of a sound each, worked the next
+morning (versions under `target/hand/2026-10-16-*`). What held:
+
+- **Change only the strengths with a note.** Each reading has its own band curves, exact lines,
+  tick and (for the softer two) table levels and decays, so an approved strength stays exactly as
+  heard: render the new version and match each approved layer against the page's audio, gain fitted
+  (−110 dB or further is the same sound). A table is shared: to move it for the hard hit alone,
+  move it and give the softer readings the opposite `stable:` step.
+- **Read each softer reading's table levels before its bands.** "Sounds more like a bass drum than
+  a snare edge" was the soft reading playing the 50 Hz table 16 dB up and 2.3 times longer than
+  the hard; "a weird resonance overlaid" the middle reading's 343 Hz table 9 dB over its take's
+  line; "white noise with a cowbell in the start" (the hi-hat's foot splash) a 40 Hz table's one
+  overtone at 12.6 times, 508 Hz, 6 dB up in the middle reading, every other part 10–20 dB under
+  its take. The cymbal sizzle edge's "low pitched body" was a table playing 228 and 115 Hz.
+- **Taking a loud part out raises the rest** (the page matches the body's loudness): with the
+  splash's 508 Hz down 16 dB, its strike read 8.7 dB bright and its tail stood on the recording's
+  hiss; both trimmed after (`tick:`, the high bands' first two points, `drum_hiss.py`).
+- **A band must not swell where its take falls.** "A weird thiuv sound" on the rim click: its
+  3.5–5.3 kHz band's 170 ms point stood over its 60 ms point (raised to carry the rim's 4.3 kHz
+  line), so that band swelled 8–10 dB over the take while the bands above died: a falling whistle.
+  A curve rises after the strike only where its take's does.
+- **"Too high pitched" can be the balance of lines.** The soft rim click's strongest lines were 1371
+  and 1568 Hz where its take's is the rim's 841 Hz; 6–7 dB off the two and 5 dB onto the rim line.
+  Raising the rim line further made the gate read the rest pitch at a lower line within 12 dB of
+  it (756, then 375 Hz): that reading is fragile on a rim stroke; the spectra decide.
+- **"Original has shorter decay"** (the snare mallet): two tables with 0.6 and 1.05 s T60s and the
+  metal 4–10 dB over from 60 to 640 ms, every strength; the tables' decays ×0.6 and the bands'
+  60, 170 and 500 ms points 5 dB down put each band within 3 dB.
+- **"Too clean" is the bands' noise.** The quarter-open's soft reading had a noise share of 0–0.04
+  in its bands from 400 Hz up where its middle and hard readings have 0.06–0.14 (`softer_tone`,
+  the third number), and fewer partials: pure lines. Its "rattle" is that noise, not a wobble in
+  level (the level's 1 ms modulation is the same, model and take).
+- **"The attack is a bit off"** (the Tom 15 rim click's middle): its highs a spike at 0 ms (the
+  tick) and 5–8 dB under the take for the next 6 ms; the take's click is a 6 ms burst. The tick 8 dB
+  down and the high bands' 2 and 7 ms points up put it within a few dB (`click`).
+- **"A second crescendo after about a second", "a rattle in the tail"** (the hi-hat half-open's
+  middle and hard): their band curves fell silent by 4 s, steeply after 1.5 s, where the takes fall
+  about 20 dB/s on past 2 s; the middle take stood 3–6 dB over the model from 0.45 to 1.2 s, heard
+  against it as a swell. `late:` at the take's 20 dB/s and the middle reading's 500 ms and 1.5 s
+  points up put both envelopes within a few dB of their takes. The longer tails then stood on the
+  recording's hiss: `drum_hiss.py --keep` cuts there and leaves the approved readings as heard.
+- **"Like it is hit once... and then once more when the pedal is closed", "too long envelope"**
+  (the hi-hat's foot chick): the takes touch at 2 ms, dip 6–14 dB from 4 to 14 ms, then sound
+  their body (from 10 ms on the middle hit, 18–40 ms on the soft); the model was one hit, its low
+  tables (48, 76 and 90 Hz, T60s to 1.1 s) the "body of a snare", and 4–7 dB long from 40 ms. The
+  two lowest tables off, the third's T60 halved, every band's 60, 170 and 500 ms points 4–6 dB down;
+  the dip is each band's 7 ms point 8–16 dB down and its 2 ms point up, and on the soft hit the
+  third table 8 dB down too: a table sounding from its first millisecond fills a dip.
+- **The page's pictures scale each file to its own loudest cell**, so a fix the body-matched
+  `bands` shows plainly can barely change the difference picture.
+
+## The brushes' and mallets' gate flags, 2026-10-17
+
+Before the owner heard them: the flags the gate raised on the brushes and mallets, each traced to
+its part with the gate's sources (which part plays the flagged line, and how loud against the
+whole) and `target/hand/near.py` (every table overtone and exact line near a frequency, with each
+reading's table level and decay). Versions under `target/hand/2026-10-16-artic3` and `-artic4`.
+
+- **"The bands, its line at X Hz" is an exact line** when its band has no partials: a band's lines
+  are its scattered partials and the exact lines that fall in it. A band with neither is all noise,
+  so a low ring from "the bands" with no line named is a noise band's level (the Tom 18 brush's soft
+  73 Hz, its 50–76 Hz band 15 dB down to 500 ms).
+- **The softer readings' tables again.** The open hi-hat brush's 104 and 118 Hz (21–36 dB over) were
+  table 4, played 12–14 dB up and 1.7 and 4 times longer by the soft and middle readings than by
+  the hard; the Ride 22 brush's middle 162 Hz (+34 dB) its table 4, 30 dB down. The China brush's
+  hard 191 Hz (+12) was table 3: down 12 dB, and the softer readings 12 up to stay as they were.
+  The Tom 15 brush's middle 174 Hz (+17) was table 2's third overtone, 15 dB down on that line.
+- **A short table's tail rings on.** The sizzle ride mallet's hard 229 Hz (+18 dB) came from a 209
+  Hz table with a 20 ms T60 and a 5 % tail at 13.9 s: the tail at 0.5 % put it through. The tail is
+  shared, so the middle hit's rest moved from its take's 169 Hz to 323 Hz.
+- **Raising the body against loud lines makes the body loud.** The Tom 18 mallet's soft lines at
+  104–288 Hz stood 12–13 dB over; its 58 Hz table 12 dB up brought them to +6 and the 58 Hz itself
+  to +16. The lines are the soft reading's exact lines, and their levels 10 dB down only raised
+  their bands' other lines (87, 100 and 127 Hz to +15–22); their trims 10 dB down left 100 and 248
+  Hz over. `bands` then showed the whole soft reading 5–29 dB over its take from 10 ms on, worst
+  from 400 Hz: a reading that far off is its curves, not its lines. `target/hand/bands_to_take.py`
+  turns `bands` into `band:` edits, each point from 7 to 500 ms down by its window's excess less 2
+  dB (never up); one pass left one line over, the 100 Hz, and its trim put the soft hit through.
+- **Compare the spectra before chasing a rest.** The Tom 22 brush's hard hit "rings at 72 Hz where
+  the take rests at 44 Hz", and at 160–400 ms its strongest lines sit within 1–5 dB of the take's
+  (45, 78–88, 114–117 Hz): the reading, not the sound. The snare brush's hard hit "at 52 Hz where
+  the take rests at 342 Hz" was not: the take rings its head at 152–219 Hz and 342–393 Hz there,
+  and the model's lines were 10–17 dB under, its bands nearly silent by 170 ms. Lowering the 52 Hz
+  line by its level or its trim changed nothing; the listener's strongest model mode was at 79 Hz,
+  where no table or exact line plays: band noise in the gap. The hard reading's 153 and 218 Hz
+  tables up 14 and 8 dB (the softer readings' `stable:` the opposite) and its 117–417 Hz bands'
+  170 and 500 ms points 10 dB up brought those lines within 1–5 dB of the take's; the rest then
+  read 118 Hz, the take still 342. The sizzle ride mallet's middle hit, "323 Hz where the take
+  rests at 169 Hz", has both lines within 2 dB of its take's.
