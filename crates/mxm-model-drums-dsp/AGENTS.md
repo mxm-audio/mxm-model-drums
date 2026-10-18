@@ -222,6 +222,11 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   against two of the drum's own takes, a verdict per hit, and the pictures it lists looked at. A
   note that comes back means a measure is blind: add the one that shows it to the gate
   ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
+- **A fix goes on the rows the owner marked, never beside them** (the owner, 2026-10-18: "I said a
+  voice needs work and then you added a new model of that voice and left the defective one on the
+  page too?"): publish it under the drum's page name or `drum_gate.py --ids` of his rows, then
+  `ab_review.py refresh`, so they read "Changed after your note" with his notes; the version
+  replaced, and any rows it had beyond them, leave the page.
 - **Fit calibrations across the corpus, not one drum** (the plan's §4.9). Shared physics constants
   (radiation, glide constant, loss law, cascade) take one value per drum type; each recording gets
   only its own physical settings (tunings, damping, head thickness, strike point, microphone, depth,

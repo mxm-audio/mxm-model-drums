@@ -56,7 +56,8 @@ difference, in the order it matters:
 4. **Look at the pictures** `waves` draws, not only the numbers: the first cycles of a strike are
    shapes (a push, a sharp rise, a held swing), and a number per window hides them.
 5. **The gate, then the page.** `drum_gate.py` with the drum's page ids and `--site` a test site;
-   publish from there. Where a choice is taste rather than measurement, put two or three versions
+   publish from there. A rebuild of a sound the owner marked takes his rows (`--ids`), never new
+   ones beside the old (the crash chokes, 2026-10-18). Where a choice is taste rather than measurement, put two or three versions
    side by side (the snare's A and B differ only in its ring's length).
 
 Everything runs at below-normal priority, one render at a time (the owner, 2026-10-11: "stop running
