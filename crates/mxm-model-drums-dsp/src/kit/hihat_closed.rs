@@ -768,6 +768,7 @@ pub fn reference() -> SynthKickSpec {
             },
         },
         metal: Metal {
+            rattle: Rattle::OFF,
             level: 1.0,
             lo_hz: 50.0,
             hi_hz: 19000.0,
@@ -1292,6 +1293,7 @@ pub fn reference() -> SynthKickSpec {
             strike_s: 3e-5,
             softer: [
                 MetalSofter {
+                    rattle: Rattle::OFF,
                     velocity: 0.15,
                     curve_db: [
                         [
@@ -1784,6 +1786,7 @@ pub fn reference() -> SynthKickSpec {
                     }),
                 },
                 MetalSofter {
+                    rattle: Rattle::OFF,
                     velocity: 0.5,
                     curve_db: [
                         [

@@ -1705,6 +1705,22 @@ fn explanation(model: ModelId) -> &'static str {
         "The 14-inch tom's rim click, the stick laid on the head and struck on the rim: a hollow knock; the real rim click at zero."
     } else if model == ModelId::TOM_14_BRUSH {
         "The 14-inch tom struck with a wire brush: a soft, papery tap over its note; the real brush at zero."
+    } else if model == ModelId::SNARE_14_RIMSHOT {
+        "The 14-inch snare's rimshot, the stick on the head and the rim at once: a loud, ringing crack; the real rimshot at zero."
+    } else if model == ModelId::SNARE_14_RIM_CLICK {
+        "The 14-inch snare's rim click, the stick laid on the head and struck on the rim: a dry, woody knock; the real rim click at zero."
+    } else if model == ModelId::HIHAT_HALF_OPEN {
+        "The 14-inch hi-hat half open: a loose, sizzling wash between closed and open; the real hi-hat at zero."
+    } else if model == ModelId::TOM_15_RIM_CLICK {
+        "The 15-inch tom's rim click, the stick laid on the head and struck on the rim: a hollow knock; the real rim click at zero."
+    } else if model == ModelId::TOM_22_RIM_CLICK {
+        "The 22-inch floor tom's rim click, the stick laid on the head and struck on the rim: a deep, hollow knock; the real rim click at zero."
+    } else if model == ModelId::RIDE_22_EDGE {
+        "The 22-inch ride struck on its edge: a broad, washy crash of the ride; the real cymbal at zero."
+    } else if model == ModelId::CHINA_18_MALLET {
+        "The 18-inch china struck with a felt mallet: a soft swell of its trashy ring; the real mallet at zero."
+    } else if model == ModelId::CHINA_18_BRUSH {
+        "The 18-inch china struck with a wire brush: a light, trashy splash; the real brush at zero."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {

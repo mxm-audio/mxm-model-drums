@@ -432,18 +432,19 @@ each.
   The stick's damping of the ring it lands on is left out (the owner: "there would be interactions,
   but not sure it is worth it"). The Ringing kick, the Snare and the Damped kick still restart
   (2026-09-30).
-- **The chokes are grabs, not builds** (2026-10-16). Big Rusty's chokes are one velocity layer of
-  four takes, where the build needs a soft, a middle and a hard one. Read against the same cymbals
-  left to ring, each is the cymbal's own hit near its middle velocity, then the hand: the crash's
-  at 220 ms, the sizzle crash's 140–170, the china's 200–240, the rides' 180–330 (their chokes are
-  edge hits, waiting for the ride edges). So a choke model is its approved cymbal's patch with a
-  `Grab`: the voice falls fast to a knee, then slowly, the faint ring left under the hand, 10 dB
-  and more over the recordings' floor (−91 dBFS) until 1.2 s, ring and not hiss. The grab's four
-  numbers were fitted by rendering the free cymbal through the engine (`model_drums_engine_render`)
-  and applying the grab's gain in a grid search: the crash 200 ms, 60 dB/s to −20 dB, then
-  10 dB/s (3.0 dB rms from the takes' level over 1.2 s, the miss mostly the free crash's own first
-  150 ms); the sizzle crash 120 ms, 120 dB/s to −15, then 55 (2.1 dB); the china 150 ms, 110 dB/s
-  to −35, then 40 (1.2 dB). A single fall had matched to 0.4 s and then fallen 40 dB too far.
+- **The china's choke is a grab; the crashes' are built from their chokes** (2026-10-16,
+  2026-10-19). Big Rusty's chokes are one velocity layer of four takes. Read against the same
+  cymbals left to ring, each is the cymbal's own hit near its middle velocity, then the hand: the
+  crash's at 220 ms, the sizzle crash's 140–170, the china's 200–240, the rides' 180–330 (their
+  chokes are edge hits). A `Grab` is the approved cymbal's patch under a hand: the voice falls fast
+  to a knee, then slowly, the faint ring left under the hand, 10 dB and more over the recordings'
+  floor (−91 dBFS) until 1.2 s, ring and not hiss. Its four numbers were fitted by rendering the
+  free cymbal through the engine (`model_drums_engine_render`) and applying the grab's gain in a grid
+  search: the china 150 ms, 110 dB/s to −35, then 40 (1.2 dB rms from the takes' level over 1.2 s).
+  A single fall had matched to 0.4 s and then fallen 40 dB too far. The owner approved the china's
+  struck hard; the crashes' grabs kept their free cymbals' wash ("soft and generic washy", against
+  "much more metallic" takes; the sizzle's "wrong overtones", "no rattle in the tail"), so they were
+  built by the cymbal route from their own takes, one strength (below), and approved 2026-10-19.
 - **A choke group closes the open hi-hat, not cuts it** (2026-10-17). The owner, playing the kit:
   "the choke on the open hihat is very sudden. It does not sound natural. I think there needs to be
   a tail that goes into the closed hihat." The group's de-click ended the ring in 5 ms, about
@@ -455,14 +456,37 @@ each.
   the median times to fall 6…36 dB further (5–14 ms rms). Against the open takes' 2–9 dB/s, the
   loosely closed 53–80 and the tightly closed and foot chick 150–200, over their first 36 dB.
   `Model::close` holds it, a grab from the cut on (`SlotVoices::close`); a ring without one, or a
-  host's NoteChoke, still ends through the de-click. The owner, playing it: "sounds good now".
+  host's NoteChoke, still ends through the de-click. The owner, playing it: "sounds good now". The
+  half-open hat (model 31, 2026-10-19) closes the same way, the one pedal (`HIHAT_PEDAL`).
 - **A choke plays its one recorded strength** (2026-10-16). The owner approved the China 18 choke
   struck at 0.9 and heard it at 0.6 "ringing at a lower pitch": the cymbal's softer readings ring
   lower, and a choke's takes are one strength. `Model::struck_at` strikes the voice at that
   strength every time and lets velocity set only the level, 16 dB down at the softest (the built
-  chokes' softest layer, their takes 16 dB down). The crash and sizzle crash chokes' grabs kept their
-  free cymbals' wash ("soft and generic washy", against "much more metallic" takes) and were built
-  from their own takes instead, their soft and middle layers those takes 16 and 8 dB down.
+  chokes' softest layer, their takes 16 dB down). The crash and sizzle crash chokes built from their
+  own takes read their soft and middle layers as those takes 16 and 8 dB down, the tone the hard
+  reading's (`target/hand/2026-10-16-chokes/one_strength.py`), and play struck at 1, the velocity
+  the build gives its hard reading.
+- **A sizzle cymbal rattles** (2026-10-19). The owner, on the sizzle ride mallet and sizzle crash
+  brush: "high frequency sizzle that goes in and out on the original. Like 1hs amplitude
+  modulation", then "sizzle or metallic rattle", heard on every sizzle cymbal, those approved as
+  "good enough" too. Read in 4–16 kHz, 5 ms frames about a 1 s running median (`drum_gate.rattle`):
+  the takes fall a little and jump back 3–5 dB within 20 ms, 0.3–6 times a second, the level
+  scattering 0.6–2.3 dB; every model scattered 0.3–0.5 and never jumped. The jumps move together
+  from 3.5 kHz up and deepest at the top (correlation with 8–16 kHz 0.4–0.8 at 4–8 kHz, 0.66–0.89 at
+  16–22 kHz; under 2 kHz 0.0–0.3, the modes beating apart), and go on through the ring, 1–8 a
+  second down to 10 dB over the takes' floor. `Rattle` is shot noise on the bands over 2.6 kHz
+  (Poisson kicks, each between half and one and a half times its lift, falling back exponentially,
+  risen over 3 ms, about its mean, deeper by octaves to 1 at 10 kHz), a reading each; fitted per
+  strength by simulating it on the model's own bands (the guide, "The sizzle cymbals' rattle").
+  Its draws are each strike's own, from SplitMix64 seeded with the rattle's settings too: from the
+  patches' one shared seed every sound's first kicks fell in step. The light brush strokes' takes
+  do not rattle, and theirs is off.
+- **The articulations the owner approved on 2026-10-19** (models 29–36, and the built crash chokes
+  in 22 and 23): each drum whose every row he approved, its build found by rendering it through the
+  fit's `page` mode and matching each strength to the page's audio, onset-aligned and gain fitted
+  (−110 dB or further for all ten), then stored in `target/approved/` and exported by its own
+  folder's fit (`export-spec`). The drums with a row still marked stay on the page until every row
+  passes; their approved rows' audio is kept beside the site.
 - **What `clap-validator` found** (2026-10-16), each with a probe beside the kit's tests:
   - *A host's audio thread can be small.* A strike built the patch's copies on the stack: under
     controls, read at its velocity, under the controls again, each 11 kB with a cymbal's metal, and a

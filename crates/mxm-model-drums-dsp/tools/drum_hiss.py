@@ -76,7 +76,10 @@ def main():
                 continue
             for band, (db, down) in excess(hit["m"], hit["o"], hit["rate"]).items():
                 cut = -(db + MARGIN_DB)
-                knots = [k for k, ms in enumerate(h.KNOT_MS) if ms / 1000.0 >= down]
+                # A take down at its floor only past the last point (the free sizzle crash's at 8.1 s):
+                # the last point, which the ring falls from (2026-10-19; cutting none, it said no hiss
+                # was left with its model 14 dB over the floor).
+                knots = [k for k, ms in enumerate(h.KNOT_MS) if ms / 1000.0 >= down] or [len(h.KNOT_MS) - 1]
                 edits += [f"band:{slot}:{b}:{k}={cut:.1f}" for b in UNDER[band] for k in knots]
                 print(f"round {round_ + 1}, layer {slot}: {band[0]}-{band[1]} Hz {db:+.1f} dB over, from {down:.1f} s",
                       flush=True)

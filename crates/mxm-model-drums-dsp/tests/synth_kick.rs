@@ -3,8 +3,8 @@
 
 use mxm_model_drums_dsp::synth_kick::{
     BANK_OFF_DB, Bank, Body, Broad, METAL_BANDS, METAL_EXACT, METAL_EXACT_GONE_DB, METAL_KNOTS,
-    Metal, MetalSofter, MetalTone, Noise, OVERTONES, Overtone, PARTIALS, Partial, Partials, Ring,
-    Table, Tone, Wires,
+    Metal, MetalSofter, MetalTone, Noise, OVERTONES, Overtone, PARTIALS, Partial, Partials, Rattle,
+    Ring, Table, Tone, Wires,
 };
 use mxm_model_drums_dsp::{SynthKick, SynthKickSpec};
 
@@ -736,4 +736,74 @@ fn a_trimmed_exact_line_moves_alone() {
         render(spec(None), 1.0, 0.3),
         render(spec(Some(trims(0.0))), 1.0, 0.3)
     );
+}
+
+/// A sizzle cymbal's rattle (`Rattle`) kicks its top bands about their curve and leaves the bands
+/// under 2.6 kHz as they were (the silent top bands' rounding aside). Over 1.6 s at five kicks a
+/// second of 4 dB, a top band's level scatters, in 20 ms frames, where without it it holds, and its
+/// mean stays within 1.5 dB of its curve.
+#[test]
+fn a_rattle_kicks_only_the_top_bands_about_their_curve() {
+    let rattle = Rattle {
+        rate_hz: 5.0,
+        jump_db: 4.0,
+        relax_s: 0.1,
+    };
+    let spec = |bands: std::ops::Range<usize>, rattle: Rattle| {
+        let mut metal = Metal {
+            level: 1.0,
+            strike: 0.0,
+            rattle,
+            ..Metal::default()
+        };
+        for (b, band) in metal.bands.iter_mut().enumerate() {
+            band.floor = 1.0;
+            band.curve_db = if bands.contains(&b) {
+                [0.0; METAL_KNOTS]
+            } else {
+                [-200.0; METAL_KNOTS]
+            };
+        }
+        // The metal alone.
+        SynthKickSpec {
+            metal,
+            body: Body {
+                level: 0.0,
+                ..SynthKickSpec::default().body
+            },
+            ..SynthKickSpec::default()
+        }
+    };
+    let low = 0..9;
+    let still = render(spec(low.clone(), Rattle::OFF), 1.0, 0.5);
+    let kicked = render(spec(low, rattle), 1.0, 0.5);
+    let peak = still.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+    assert!(peak > 0.0);
+    for (k, (a, b)) in still.iter().zip(&kicked).enumerate() {
+        assert!((a - b).abs() <= 1e-6 * peak, "sample {k}: {b} not {a}");
+    }
+    // The 8.1–12.4 kHz band, where the rattle's depth is about 1.
+    let frames = |rattle| {
+        let out = render(spec(12..13, rattle), 1.0, 1.8);
+        out[(0.2 * RATE) as usize..]
+            .chunks((0.02 * RATE) as usize)
+            .map(|f| 20.0 * rms(f).log10())
+            .collect::<Vec<f64>>()
+    };
+    let spread = |db: &[f64]| {
+        let mean = db.iter().sum::<f64>() / db.len() as f64;
+        (db.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / db.len() as f64).sqrt()
+    };
+    let power = |db: &[f64]| {
+        10.0 * (db.iter().map(|d| 10f64.powf(d / 10.0)).sum::<f64>() / db.len() as f64).log10()
+    };
+    let (still, rattling) = (frames(Rattle::OFF), frames(rattle));
+    assert!(spread(&still) < 0.7, "without it: {:.2} dB", spread(&still));
+    assert!(
+        spread(&rattling) > 1.2,
+        "with it: {:.2} dB",
+        spread(&rattling)
+    );
+    let moved = power(&rattling) - power(&still);
+    assert!(moved.abs() < 1.5, "its mean moved {moved:.2} dB");
 }

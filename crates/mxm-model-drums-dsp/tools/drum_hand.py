@@ -26,6 +26,8 @@ priority, unless it is there; `--render` renders again):
                                                 take's noise floor: a ring that is the recording's noise
     rest    <drum> <build>... [--layer 3]       the listener's rest pitch and strongest mode
                                                 (160-400 ms), as the gate reads them
+    rattle  <drum> <build>                      a sizzle cymbal's rattle: the top's kicks a second,
+                                                their rise and its scatter (`drum_gate.rattle`)
 
 Every reading matches the model to the take in body loudness (`drum_gate.body`) after cutting both
 at their onsets (`drum_gate.onset`), as the gate does.
@@ -50,6 +52,8 @@ Edits (`patch`); slot 0 is the softest reading, 1 the middle, 2 the hardest:
     trim:SLOT:K=DB        add to exact line K's trim: that line alone, the band's scale kept
     exactmove:SLOT:K=HZ   move exact line K to HZ, its level and trim kept
     metalgain:DB          the whole metal (every band, reading and tick) against the tables
+    rattle:SLOT=R,J,T     a sizzle cymbal's rattle (`Rattle`): R kicks a second, each lifting the top
+                          bands J dB, falling back over T s; R 0 takes it out
     nometal               the metal silent: the tables alone
 
 Local only: the renders hold the recordings, third-party and research-only.
@@ -174,6 +178,12 @@ def edit(named, metal, e):
                 r[1] = str(float(r[1]) * 10 ** (db / 20))
             elif r[0] == "softer":
                 r[3] = str(float(r[3]) * 10 ** (db / 20))
+    elif kind == "rattle":
+        slot, _, val = rest.partition("=")
+        rate, jump, relax = val.split(",")
+        metal[:] = [r for r in metal if not (r[0] == "rattle" and r[1] == slot)]
+        if float(rate) > 0:
+            metal.append(["rattle", slot, rate, jump, relax])
     elif kind == "nometal":
         for r in metal:
             if r[0] == "band":
@@ -435,6 +445,19 @@ def cmd_tail(a):
             print(f"   {b_lo:5.0f}-{b_hi:5.0f}  " + "  ".join(f"{c:>11}" for c in cells))
 
 
+def cmd_rattle(a):
+    """A sizzle cymbal's rattle, model and take, each layer (`drum_gate.rattle`): its kicks a second,
+    their median rise, the top's scatter about its running median and its wander about its decay."""
+    for layer, m, o, rate, _, _ in hits(a, a.build, a.render):
+        rm, ro = g.rattle(m, rate), g.rattle(o, rate)
+        if rm is None or ro is None:
+            print(f"== {a.drum} layer {layer}: too short to read")
+            continue
+        print(f"== {a.drum} layer {layer}: kicks {rm[0]:.1f} / {ro[0]:.1f} a second, rise {rm[1]:.1f} / "
+              f"{ro[1]:.1f} dB, scatter {rm[2]:.1f} / {ro[2]:.1f} dB, wander {rm[3]:.1f} / {ro[3]:.1f} dB "
+              "(model / take)")
+
+
 def cmd_rest(a):
     import tempfile
     for build in a.builds:
@@ -469,7 +492,7 @@ def main():
     p.add_argument("--stretch", type=float, default=2.0)
     p.add_argument("--peak", type=float, default=0.0)
     p.add_argument("--tick-db", type=float, default=None)
-    for name in ("bands", "waves", "halves", "mode", "click", "tail"):
+    for name in ("bands", "waves", "halves", "mode", "click", "tail", "rattle"):
         p = sub.add_parser(name)
         p.add_argument("drum"), p.add_argument("build")
         p.add_argument("--render", action="store_true")
@@ -493,7 +516,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     g.lower_priority()
     {"patch": cmd_patch, "stretch": cmd_stretch, "bands": cmd_bands, "waves": cmd_waves, "halves": cmd_halves,
-     "mode": cmd_mode, "click": cmd_click, "tail": cmd_tail, "rest": cmd_rest}[a.cmd](a)
+     "mode": cmd_mode, "click": cmd_click, "tail": cmd_tail, "rattle": cmd_rattle, "rest": cmd_rest}[a.cmd](a)
 
 
 if __name__ == "__main__":

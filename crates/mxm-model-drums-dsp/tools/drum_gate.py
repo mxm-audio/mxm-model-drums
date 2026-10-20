@@ -200,6 +200,49 @@ def louder_lines(m, o, rate):
     return sorted(found.items())
 
 
+# A sizzle cymbal's rattle: its rivets kicked loose again and again, the top of the ring jumping
+# back up a few dB at random a few times a second (the owner, 2026-10-19: "high frequency sizzle
+# that goes in and out", "sizzle or metallic rattle"). Read in 4-16 kHz, 5 ms frames, about the
+# frames' 1 s running median, from 0.5 to 4 s: a kick is a rise of 3 dB or more within 20 ms from
+# the low of the 30 ms before it, kicks at least 80 ms apart.
+RATTLE_HZ = (4000.0, 16000.0)
+RATTLE_FRAME_S = 0.005
+RATTLE_SPAN_S = (0.5, 4.0)
+RATTLE_KICK_DB = 3.0
+
+
+def rattle(x, rate):
+    """The rattle in `x` from its onset: (kicks a second, their median rise in dB, the level's
+    scatter about its running median in dB, its wander about its decay in dB); None where the ring
+    is too short to read."""
+    y = sosfiltfilt(butter(4, RATTLE_HZ, btype="band", fs=rate, output="sos"), x)
+    n = int(RATTLE_FRAME_S * rate)
+    k = len(y) // n
+    return rattle_of_frames(10 * np.log10(np.mean(y[:k * n].reshape(k, n) ** 2, axis=1) + 1e-20))
+
+
+def rattle_of_frames(e):
+    """`rattle`'s reading of the top's level in its frames, dB."""
+    from scipy.signal import find_peaks, medfilt
+    k = len(e)
+    a, b = int(RATTLE_SPAN_S[0] / RATTLE_FRAME_S), min(k, int(RATTLE_SPAN_S[1] / RATTLE_FRAME_S))
+    if b - a < 100:
+        return None
+    r = e - medfilt(e, 2 * int(0.5 / RATTLE_FRAME_S) + 1)
+    seg = np.convolve(r, np.ones(3) / 3, mode="same")[a:b]
+    rise = seg[4:] - np.array([seg[max(0, j - 6):j + 1].min() for j in range(len(seg) - 4)])
+    peaks, found = find_peaks(rise, height=RATTLE_KICK_DB, distance=int(0.08 / RATTLE_FRAME_S))
+    kicks = len(peaks) / ((b - a) * RATTLE_FRAME_S)
+    # The wander: the level over 50 ms about a smooth decay (a parabola in dB over the span), which
+    # the running median's scatter does not see: a slow lift of the whole top, standing on the
+    # recording's floor late in a ring.
+    slow = np.convolve(e, np.ones(10) / 10, mode="same")[a:b]
+    t = np.arange(len(slow))
+    wander = float(np.std(slow - np.polyval(np.polyfit(t, slow, 2), t)))
+    return (kicks, float(np.median(found["peak_heights"])) if len(peaks) else 0.0, float(np.std(seg)),
+            wander)
+
+
 def hiss(m, o, rate):
     """The model's highs where the take is down to its floor, band by band (`HISS_BANDS`): in each band,
     once the take's own level there has been within 3 dB of its last 0.5 s for `HISS_AFTER_S`, the
@@ -548,15 +591,17 @@ def write_page(site, tools, state):
                  f'<a class="next" href="#{nxt[0]}">Next: {esc(nxt[1])} →</a></section>\n')
     page = template(tools)
     page = sub(page, "<title>Drum A/B</title>", "<title>Drum review</title>")
+    # The site's own notes to the owner (`notes.html`), if any, under the title.
+    notes = site / "notes.html"
+    notes = notes.read_text(encoding="utf-8").strip() if notes.exists() else ""
     h1 = page.index("<h1>")
-    page = page[:h1] + LEDE + page[page.index("</p>", h1) + len("</p>"):]
+    page = (page[:h1] + LEDE + (f'\n  <p class="lede">{notes}</p>' if notes else "")
+            + page[page.index("</p>", h1) + len("</p>"):])
     page = sub(page, '<option value="all">All drums</option>', '<option value="all">All hits</option>')
     page = sub(page, "#counts {", EXTRA_CSS + "#counts {")
     page = sub(page, "function renderCounts() {", "function renderCounts() {\n  renderNav();")
     page = sub(page, "</script>\n</body>", "</script>\n" + EXTRA_JS + "</body>")
-    notes = site / "notes.html"
-    page = (page.replace("{{CHANGES}}", notes.read_text(encoding="utf-8") if notes.exists() else "")
-            .replace("{{NAV}}", nav).replace("{{BODY}}", body).replace("{{VERSION}}", version))
+    page = page.replace("{{NAV}}", nav).replace("{{BODY}}", body).replace("{{VERSION}}", version)
     assert "{{" not in page
     (site / "index.html").write_text(page, encoding="utf-8")
     (site / "build.txt").write_text(version, encoding="utf-8")

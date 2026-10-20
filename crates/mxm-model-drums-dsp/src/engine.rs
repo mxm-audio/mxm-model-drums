@@ -20,11 +20,12 @@
 //! new sound"; "a quick and dirty way to calculate the current loudness of all combined hits"):
 //! each voice's loudness the mean square of what it plays over 50 ms, theirs together the sum.
 //! Twelve voices a slot; a slot whose voices all ring lets its quietest go. The hits do not
-//! interact. **A choke is a grab** ([`Grab`]): the cymbal's own patch, each voice falling from the
-//! moment the hand lands, measured from the kit's chokes. **A choke group closes a hi-hat**
-//! ([`Close`]): the open hat's ring falls from the cut as the closed hat damps its own (the owner,
-//! 2026-10-17: "the choke on the open hihat is very sudden"); any other ring a group cuts ends
-//! through the de-click.
+//! interact. **A choke is its own build, or a grab** ([`Grab`]): the crashes' chokes are built from
+//! their own takes (the owner, 2026-10-16: the grab's "soft and generic washy"), the china's is its
+//! cymbal's own patch, each voice falling from the moment the hand lands, measured from its chokes.
+//! **A choke group closes a hi-hat** ([`Close`]): an open or half-open hat's ring falls from the cut
+//! as the closed hat damps its own (the owner, 2026-10-17: "the choke on the open hihat is very
+//! sudden"); any other ring a group cuts ends through the de-click.
 //!
 //! **A silent slot costs nothing but a check.** It is not rendered, routed or metered, and the
 //! kit LFOs' values are worked out only when a sounding slot's Level or Pan, or a hit, reads them;
@@ -194,7 +195,8 @@ impl ModelId {
     pub const RIDE_19_SIZZLE: Self = Self(19);
     pub const CHINA_18: Self = Self(20);
     pub const STACK: Self = Self(21);
-    /// The kit's cymbals struck and grabbed: each its cymbal's patch under a hand ([`Grab`]).
+    /// The kit's cymbals struck and grabbed: the crashes' each built from its own chokes, the
+    /// china's its cymbal's patch under a hand ([`Grab`]).
     pub const CRASH_17_CHOKE: Self = Self(22);
     pub const CRASH_17_SIZZLE_CHOKE: Self = Self(23);
     pub const CHINA_18_CHOKE: Self = Self(24);
@@ -203,6 +205,14 @@ impl ModelId {
     pub const TOM_14_MALLET: Self = Self(26);
     pub const TOM_14_RIM_CLICK: Self = Self(27);
     pub const TOM_14_BRUSH: Self = Self(28);
+    pub const SNARE_14_RIMSHOT: Self = Self(29);
+    pub const SNARE_14_RIM_CLICK: Self = Self(30);
+    pub const HIHAT_HALF_OPEN: Self = Self(31);
+    pub const TOM_15_RIM_CLICK: Self = Self(32);
+    pub const TOM_22_RIM_CLICK: Self = Self(33);
+    pub const RIDE_22_EDGE: Self = Self(34);
+    pub const CHINA_18_MALLET: Self = Self(35);
+    pub const CHINA_18_BRUSH: Self = Self(36);
 
     /// Whether this build plays the model.
     #[must_use]
@@ -246,10 +256,9 @@ pub struct Model {
 
 /// A hand on a struck cymbal: `after_s` past the hit the ring under `GRAB_CROSS_HZ` and the ring over
 /// it each fall ([`Fall`]), the hand taking the lows harder, until the voice is silent. Fitted to
-/// Big Rusty's chokes (2026-10-16): each choke is the cymbal's own hit near its middle velocity,
-/// then the grab; the free cymbal through the engine under the grab misses the takes' level by
-/// 1–3 dB in each band over their first 1.2 s, and the slow falls are ring, 10 dB and more over the
-/// recordings' floor.
+/// Big Rusty's china chokes (2026-10-16): each the cymbal's own hit, then the grab; the free cymbal
+/// through the engine under the grab misses the takes' level by 1–3 dB in each band over their first
+/// 1.2 s, and the slow falls are ring, 10 dB and more over the recordings' floor.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Grab {
     pub after_s: f32,
@@ -267,6 +276,21 @@ pub struct Close {
     pub highs: Fall,
 }
 
+/// A hi-hat's pedal closing it: the closed hat's own damping ([`Close`]), for every hat that rings
+/// open.
+const HIHAT_PEDAL: Close = Close {
+    lows: Fall {
+        db_per_s: 120.0,
+        knee_db: 28.0,
+        then_db_per_s: 25.0,
+    },
+    highs: Fall {
+        db_per_s: 125.0,
+        knee_db: 22.0,
+        then_db_per_s: 45.0,
+    },
+};
+
 /// One band's fall under a hand: `db_per_s` to `knee_db` below itself, then `then_db_per_s`, the
 /// faint ring left under the hand.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -277,7 +301,7 @@ pub struct Fall {
 }
 
 /// The models this build plays, in ID order (the brief, Appendix A).
-pub const MODELS: [Model; 26] = [
+pub const MODELS: [Model; 34] = [
     Model {
         id: ModelId::RINGING_KICK,
         reference: ringing_kick::reference,
@@ -384,18 +408,7 @@ pub const MODELS: [Model; 26] = [
         rings_on: true,
         grab: None,
         struck_at: None,
-        close: Some(Close {
-            lows: Fall {
-                db_per_s: 120.0,
-                knee_db: 28.0,
-                then_db_per_s: 25.0,
-            },
-            highs: Fall {
-                db_per_s: 125.0,
-                knee_db: 22.0,
-                then_db_per_s: 45.0,
-            },
-        }),
+        close: Some(HIHAT_PEDAL),
     },
     Model {
         id: ModelId::CRASH_17,
@@ -462,44 +475,20 @@ pub const MODELS: [Model; 26] = [
     },
     Model {
         id: ModelId::CRASH_17_CHOKE,
-        reference: kit::crash_17::reference,
+        reference: kit::crash_17_choke::reference,
         controls: kit::controls,
         rings_on: true,
-        grab: Some(Grab {
-            after_s: 0.2,
-            lows: Fall {
-                db_per_s: 80.0,
-                knee_db: 15.0,
-                then_db_per_s: 10.0,
-            },
-            highs: Fall {
-                db_per_s: 60.0,
-                knee_db: 20.0,
-                then_db_per_s: 10.0,
-            },
-        }),
-        struck_at: None,
+        grab: None,
+        struck_at: Some(1.0),
         close: None,
     },
     Model {
         id: ModelId::CRASH_17_SIZZLE_CHOKE,
-        reference: kit::crash_17_sizzle::reference,
+        reference: kit::crash_17_sizzle_choke::reference,
         controls: kit::controls,
         rings_on: true,
-        grab: Some(Grab {
-            after_s: 0.08,
-            lows: Fall {
-                db_per_s: 100.0,
-                knee_db: 25.0,
-                then_db_per_s: 45.0,
-            },
-            highs: Fall {
-                db_per_s: 80.0,
-                knee_db: 10.0,
-                then_db_per_s: 60.0,
-            },
-        }),
-        struck_at: None,
+        grab: None,
+        struck_at: Some(1.0),
         close: None,
     },
     Model {
@@ -553,6 +542,78 @@ pub const MODELS: [Model; 26] = [
     Model {
         id: ModelId::TOM_14_BRUSH,
         reference: kit::tom_14_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::SNARE_14_RIMSHOT,
+        reference: kit::snare_14_rimshot::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::SNARE_14_RIM_CLICK,
+        reference: kit::snare_14_rim_click::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::HIHAT_HALF_OPEN,
+        reference: kit::hihat_half_open::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: Some(HIHAT_PEDAL),
+    },
+    Model {
+        id: ModelId::TOM_15_RIM_CLICK,
+        reference: kit::tom_15_rim_click::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_22_RIM_CLICK,
+        reference: kit::tom_22_rim_click::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::RIDE_22_EDGE,
+        reference: kit::ride_22_edge::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CHINA_18_MALLET,
+        reference: kit::china_18_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CHINA_18_BRUSH,
+        reference: kit::china_18_brush::reference,
         controls: kit::controls,
         rings_on: true,
         grab: None,

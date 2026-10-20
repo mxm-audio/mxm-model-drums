@@ -573,6 +573,14 @@ fn an_unavailable_current_id_is_shown_but_never_offered() {
             "Tom 14 mallet",
             "Tom 14 rim click",
             "Tom 14 brush",
+            "Snare 14 rimshot",
+            "Snare 14 rim click",
+            "Hi-hat half-open",
+            "Tom 15 rim click",
+            "Tom 22 rim click",
+            "Ride 22 edge",
+            "China 18 mallet",
+            "China 18 brush",
         ]
     );
 }

@@ -395,3 +395,66 @@ reading's table level and decay). Versions under `target/hand/2026-10-16-artic3`
   170 and 500 ms points 10 dB up brought those lines within 1–5 dB of the take's; the rest then
   read 118 Hz, the take still 342. The sizzle ride mallet's middle hit, "323 Hz where the take
   rests at 169 Hz", has both lines within 2 dB of its take's.
+
+## The sizzle cymbals' rattle, 2026-10-19
+
+The owner on the sizzle ride mallet and the sizzle crash brush: "high frequency sizzle that goes in
+and out on the original. Like 1 Hz amplitude modulation", then "sizzle or metallic rattle", heard
+on every sizzle cymbal, the ones approved "good enough" too.
+
+- **What it is.** The originals' 4–16 kHz, in 5 ms frames about their 1 s running median, falls a
+  little and then jumps back up 3–5 dB within 20 ms, 0.3–6 times a second at random: the rivets
+  kicked loose again (`drum_gate.rattle`, `drum_hand.py rattle`). The level scatters 0.6–2.3 dB
+  about its decay; every model scattered 0.3–0.5 and never jumped, approved or not. The soft and
+  middle brush strokes have none in their takes either: a light brush does not kick the rivets.
+- **Where.** The jumps move together from 3.5 kHz up (with the 8–16 kHz: 0.4–0.8 at 4–8 kHz,
+  0.66–0.89 at 16–22 kHz) and deepest at the top; under 2 kHz the swings are the cymbal's own modes
+  beating, each on its own (correlation 0.0–0.3). Read in 250 ms windows the takes also hold their
+  highs longer: the sizzle ride mallet's soft hit falls 9 dB from 0.5 to 3 s where its model fell
+  28, the earlier hiss cuts having taken the rivets' ring for the recording's noise.
+- **The part.** `Rattle` on the metal, a reading each: kicks at random `rate_hz` a second, each
+  lifting the bands over 2.6 kHz by `jump_db` (by octaves, 1 at 10 kHz) and falling back over
+  `relax_s`, the lift taken about its mean so the curves keep their level; `rattle:SLOT=R,J,T` sets
+  it by hand. Its first guess from a take: R its kicks a second, J its rise, T = 2·scatter²/(R·J²)
+  (shot noise's variance), then read back with `drum_hand.py rattle`.
+- **Fitted by simulation, not by renders.** One render's reading is one draw: at 0.3–0.6 kicks a
+  second its 3.5 s may hold none. `target/hand/2026-10-19-rattle/fit_rattle.py` cuts the model's
+  render without a rattle into the metal's bands, plays the rattle on their frame powers as the
+  synth does, and averages the gate's reading over 16 strikes, so each strength's R, J and T match
+  its take's kicks, rise and scatter on average; a render then confirms it (within the take's own
+  spread: kicks within one in the window, scatter within 0.3 dB).
+- **Its draws are its own, each strike's.** The kit's patches share one seed: drawn from it, every
+  sound's first kicks fell in step, and the rare ones' first wait (4.2 s at 0.57 a second) left
+  their soft hits with none. Each strike draws anew from SplitMix64 (xorshift64*'s first draws from
+  seeds a few bits apart kicked in step too), its seed mixed with the rattle's own settings.
+- **It does not die with the ring**: the takes kick 1–8 times a second down to 10 dB over their
+  floor. Where a take sinks to the recording's floor, the hiss covers it; the model's late ring
+  must then stand under that floor by its rattle's peaks too, or the gate's hiss reading (its
+  loudest 200 ms) rises by them (the sizzle crash mallet's soft −10.8 to −1 dB). `drum_hiss.py`
+  cuts there, after the rattle.
+
+## The bell notes on the sizzle cymbals, 2026-10-19
+
+"Too much cowbell and too little noise", "too bell like ringing", "a metallic cowbell like duck
+sound in the attack", "sounds more like a gong than a crash", "too pitched gong sound in the
+attack", "much deeper gong" (the sizzle brushes, mallets and edge). The gate passed every one: its
+louder lines are 40–400 Hz over 0.1–1.1 s. The attack's lines, 300 Hz–8 kHz over 10–250 ms, model
+against take (`target/hand/2026-10-19-rattle/attack_lines.py`), named each.
+
+- **The cowbell is a line the take plays weak, standing alone.** The sizzle crash brush's soft and
+  middle: 396 Hz 14–20 dB over the take, a table's overtone the build's soft reading had raised
+  19–23 dB, while the take's strongest lines (455 Hz) and all its highs from 1 kHz stood 13–35 dB
+  under: "too little noise" was those highs. The sizzle ride brush's "duck": 773 and 1309 Hz,
+  15–16 dB over, where its take's strongest late line, 323 Hz, was 52 dB under.
+- **Lines raised to fill the gate's "lacks" become the bells.** Most of those lines carried trims of
+  +8 to +16 dB, or a reading's `sline` of +19 to +23, from fixing missing lines: read the attack's
+  lines before raising one.
+- **A line under its band's noise ignores its trim.** The soft brush's 456 Hz, +18 dB on its trim,
+  moved nothing; +36 put it 12 dB over the take. Its band's noise and its louder neighbours hid
+  it: lift by the reading, not by the arithmetic.
+- **"Deeper gong" was a missing low line.** The sizzle edge's soft take rings 229 Hz strongest over
+  its first second; the model had nothing there, 35 dB under (its 179–273 Hz band 25 dB under), and
+  a 393 Hz pair 14 dB over: a soft line trimmed out at 225 Hz moved to 229 Hz and raised, its band
+  15 dB up and a 227 Hz table 12 dB up and 2.5 times longer.
+- **One line can be too sharp as well as too loud.** The sizzle ride mallet's middle "pitched gong":
+  its 458 Hz 7 dB over, where the take's line is 448 Hz; moved there (`exactmove:`) and down.

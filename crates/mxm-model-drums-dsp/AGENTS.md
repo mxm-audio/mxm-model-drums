@@ -9,9 +9,9 @@ instrument: realism is the goal, physical modelling one of its tools (the owner,
 Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
 (both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
-- **Status:** the sixteen-slot engine (`engine.rs`) plays twenty-six models: the Ringing kick,
-  the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–24 its chokes, 25 its
-  snare's sidestick, 26–28 its 14-inch tom's mallet, rim click and brush). Beside them the P1a spike's physical membrane voice and three reference
+- **Status:** the sixteen-slot engine (`engine.rs`) plays thirty-four models: the Ringing kick,
+  the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–36 its articulations,
+  the brief's Appendix A). Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
   `mxm-part-routing` (the outputs), `mxm-rng` (the generators), `mxm-dsp` (the finite guard) and
@@ -37,7 +37,8 @@ One line each; what every module and example holds, and the costs measured, is i
 - `src/synth_kick.rs`: the synthesized kick, built as separate sections (body, second oscillator,
   partials, click, noise bodies, the owner's **tables** and **animated filter**, whose law holds a
   snare's **wires**, and a cymbal's **metal**, `Metal`: bands of partials over a noise floor, a set
-  for each layer read). The mix is the sum of the sections rendered alone, which a test holds; internal
+  for each layer read, and a sizzle cymbal's **rattle**, `Rattle`: its top bands kicked up at
+  random and falling back, drawn anew each strike; off at rate 0, a render without it bit-identical). The mix is the sum of the sections rendered alone, which a test holds; internal
   complexity is free, the editor is what stays small (the owner, 2026-09-29). `Controls::apply` is a
   pure function; the hard strike is the preset exactly. The tables are built off the audio thread
   and shared (`Arc`). **A feature added for another drum is off in the Ringing kick and leaves its
@@ -47,14 +48,15 @@ One line each; what every module and example holds, and the costs measured, is i
   and `reference()`, an approved patch's export: `src/ringing_kick.rs` (model 1, tuned; 17–20
   unused), `src/twf_snare.rs` (model 4, built; new noise every strike), `src/damped_kick.rs` (model
   5, built, its soft and middle strikes set by ear; 18–20 unused), and `src/kit.rs` with `src/kit/`
-  (models 6–21, Big Rusty's kit, one control set; each module the fit's `export-spec` of an approved
-  patch in `target/approved/`, its metal and partials exactly). What they share: `src/model.rs`.
+  (models 6–36, Big Rusty's kit and its articulations, one control set; each module the fit's
+  `export-spec` of an approved patch in `target/approved/`, its metal and partials exactly). What they share: `src/model.rs`.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
   two voices a slot of a model that restarts (a retrigger's cut ring fades over 5 ms), `RING_VOICES` of one
   that rings on (the kit: a hit quieter than the ring added to it, the older rings faded once a
   newer one past its 0.1 s attack is 3 dB louder than them together, the quietest let go when all
-  ring; `Model::rings_on`), a choke its cymbal's patch under a hand (`Model::grab`, two
-  falls), an open hi-hat its choke group closes falling as the closed hat damps (`Model::close`;
+  ring; `Model::rings_on`), the china's choke its cymbal's patch under a hand (`Model::grab`, two
+  falls; the crashes' are built from their own chokes), an open or half-open hi-hat its choke group
+  closes falling as the closed hat damps (`Model::close`;
   any other ring a group cuts fades over 5 ms), a sound recorded at one strength played at that strength's tone, velocity its level
   (`Model::struck_at`), three kit LFOs, four routes a slot, the outputs through `mxm-part-routing`. Model IDs are the brief's; `MODELS` lists
   the available ones, and an unavailable one is silence. **A model is built when a slot asks for it**
@@ -86,7 +88,8 @@ One line each; what every module and example holds, and the costs measured, is i
   hand-tuning, a build's patch varied by named edits and the readings that show what each did, model
   against take on every layer ([`hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md)).
   `tools/drum_hiss.py`: a build's ring cut where its take sits at its noise floor, band by band, as
-  the gate reads the hiss; `--keep` leaves the readings of approved strengths as heard.
+  the gate reads the hiss; `--keep` leaves the readings of approved strengths as heard. A sizzle's
+  rattle is read by `drum_gate.rattle` (`drum_hand.py rattle`) and set with `rattle:SLOT=R,J,T`.
 
 # Local Contracts
 
@@ -226,7 +229,9 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   voice needs work and then you added a new model of that voice and left the defective one on the
   page too?"): publish it under the drum's page name or `drum_gate.py --ids` of his rows, then
   `ab_review.py refresh`, so they read "Changed after your note" with his notes; the version
-  replaced, and any rows it had beyond them, leave the page.
+  replaced, and any rows it had beyond them, leave the page. **An approved row leaves the page**
+  (the owner, 2026-10-19: "remove the approved ones from the page"), its audio kept beside the site
+  for the export's match; the page's `notes.html` says what is left.
 - **Fit calibrations across the corpus, not one drum** (the plan's §4.9). Shared physics constants
   (radiation, glide constant, loss law, cascade) take one value per drum type; each recording gets
   only its own physical settings (tunings, damping, head thickness, strike point, microphone, depth,

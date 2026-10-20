@@ -217,23 +217,23 @@ fn a_louder_hit_takes_over_the_ring() {
 
 /// A choke is its cymbal under a hand: the free cymbal's output split at 500 Hz, each half times its
 /// fall from the grab on, the fast fall to the knee and the slow one after it, until the voice stops.
+/// The China choke, struck at the strength it was recorded at.
 #[test]
 fn a_choke_is_its_cymbal_under_the_grab() {
     let len = 2 * RATE as usize;
+    let choked = MODELS[ModelId::CHINA_18_CHOKE.index().unwrap()];
     let render = |model| {
         struck(
             &[SlotPatch {
                 model,
                 ..SlotPatch::default()
             }; SLOT_COUNT],
-            &[(0, 0.7)],
+            &[(0, choked.struck_at.unwrap())],
             len,
         )
     };
-    let (free, choke) = (render(ModelId::CRASH_17), render(ModelId::CRASH_17_CHOKE));
-    let grab = MODELS[ModelId::CRASH_17_CHOKE.index().unwrap()]
-        .grab
-        .unwrap();
+    let (free, choke) = (render(ModelId::CHINA_18), render(ModelId::CHINA_18_CHOKE));
+    let grab = choked.grab.unwrap();
     let step = |fall: Fall, held: f32| {
         let per = |db_per_s: f32| 10f32.powf(-db_per_s / (20.0 * RATE));
         held * if held > 10f32.powf(-fall.knee_db / 20.0) {

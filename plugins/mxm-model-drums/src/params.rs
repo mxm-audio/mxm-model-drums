@@ -127,6 +127,38 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
         id: ModelId::TOM_14_BRUSH,
         label: "Tom 14 brush",
     },
+    ModelSpec {
+        id: ModelId::SNARE_14_RIMSHOT,
+        label: "Snare 14 rimshot",
+    },
+    ModelSpec {
+        id: ModelId::SNARE_14_RIM_CLICK,
+        label: "Snare 14 rim click",
+    },
+    ModelSpec {
+        id: ModelId::HIHAT_HALF_OPEN,
+        label: "Hi-hat half-open",
+    },
+    ModelSpec {
+        id: ModelId::TOM_15_RIM_CLICK,
+        label: "Tom 15 rim click",
+    },
+    ModelSpec {
+        id: ModelId::TOM_22_RIM_CLICK,
+        label: "Tom 22 rim click",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_22_EDGE,
+        label: "Ride 22 edge",
+    },
+    ModelSpec {
+        id: ModelId::CHINA_18_MALLET,
+        label: "China 18 mallet",
+    },
+    ModelSpec {
+        id: ModelId::CHINA_18_BRUSH,
+        label: "China 18 brush",
+    },
 ];
 
 /// Init's kit (the owner, 2026-10-16: "please add the drums to the init", "so I dont have to do it

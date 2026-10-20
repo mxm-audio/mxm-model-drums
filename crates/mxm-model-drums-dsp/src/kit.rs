@@ -1,10 +1,11 @@
-//! A kit's drums and cymbals, models 6 to 21 (`docs/briefs/mxm-model-drums.md`, Appendix A): each a
-//! TWF voice whose ring is a cymbal route's metal — fourteen bands of partials over their noise,
-//! each band's level its own curve, a set for each strike read — with four wavetables under it.
-//! Built from Big Rusty's kit by the fit tool's cymbal route, the kick and snare then tuned by hand
-//! (`docs/hand-tuning-a-drum.md`); every hit approved by the owner on the listening page (the
-//! cymbals 2026-10-12, the drums 2026-10-16). Each module's `reference()` is its approved patch
-//! exactly, written by the fit's `export-spec`; nothing of a recording ships.
+//! A kit's drums and cymbals, models 6 to 21, and their articulations from 22 on
+//! (`docs/briefs/mxm-model-drums.md`, Appendix A): each a TWF voice whose ring is a cymbal route's
+//! metal — fourteen bands of partials over their noise, each band's level its own curve, a set for
+//! each strike read — with four wavetables under it. Built from Big Rusty's kit by the fit tool's
+//! cymbal route, some then tuned by hand (`docs/hand-tuning-a-drum.md`); every hit approved by the
+//! owner on the listening page (the cymbals 2026-10-12, the drums 2026-10-16, the articulations
+//! 2026-10-16 and 2026-10-19). Each module's `reference()` is its approved patch exactly, written by
+//! the fit's `export-spec`; nothing of a recording ships.
 //!
 //! **Their controls** are one set: the seven every model shares, then four registers' levels and
 //! decays — each a table and a quarter of the metal's bands, lowest first (`Controls::apply`) — and
@@ -16,16 +17,24 @@ use crate::model::{DROP_ABOVE, REACH_ABOVE, TUNE_SEMITONES, at, level_db, stretc
 use crate::synth_kick::Controls;
 
 pub mod china_18;
+pub mod china_18_brush;
+pub mod china_18_mallet;
 pub mod crash_17;
+pub mod crash_17_choke;
 pub mod crash_17_sizzle;
+pub mod crash_17_sizzle_choke;
 pub mod hihat_closed;
+pub mod hihat_half_open;
 pub mod hihat_open;
 pub mod kick_24_open;
 pub mod ride_19_sizzle;
 pub mod ride_22;
 pub mod ride_22_bell;
+pub mod ride_22_edge;
 pub mod snare_14_a;
 pub mod snare_14_b;
+pub mod snare_14_rim_click;
+pub mod snare_14_rimshot;
 pub mod snare_14_sidestick;
 pub mod stack;
 pub mod tom_14;
@@ -33,8 +42,10 @@ pub mod tom_14_brush;
 pub mod tom_14_mallet;
 pub mod tom_14_rim_click;
 pub mod tom_15;
+pub mod tom_15_rim_click;
 pub mod tom_18;
 pub mod tom_22;
+pub mod tom_22_rim_click;
 
 /// A slot's general controls as a kit model's `Controls`, and how far velocity's own controls
 /// reach (the voice's `strike_with`). Every control at zero is the reference exactly.

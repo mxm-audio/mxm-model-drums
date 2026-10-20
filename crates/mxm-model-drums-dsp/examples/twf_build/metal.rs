@@ -12,7 +12,7 @@
 use super::*;
 use mxm_model_drums_dsp::synth_kick::{
     METAL_BANDS, METAL_EXACT, METAL_EXACT_GONE_DB, METAL_KNOT_S, METAL_KNOTS, Metal, MetalBand,
-    MetalSofter, MetalTone, TABLES, TICK_CUT_HZ, TICK_CUT_Q,
+    MetalSofter, MetalTone, Rattle, TABLES, TICK_CUT_HZ, TICK_CUT_Q,
 };
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -701,6 +701,7 @@ fn softer_reading(
         tables_decay: read.map(|r| r.1),
         // Read once a build, held for the process: the voice takes a tone by reference.
         tone: tone.map(|t| &*Box::leak(Box::new(t))),
+        rattle: Rattle::OFF,
     }
 }
 
@@ -1115,7 +1116,8 @@ fn read_tone(ring: &[f64], rate: f64, m: &Metal, tabled: &[f64]) -> Option<Metal
 
 /// `metal.tsv`: the read ring, one line a value; a band's line its partials, spread, floor,
 /// stretch and curve; an exact line its Hz and dB; a softer strike its velocity and tick, then each
-/// band's curve at it, each table's level and T60s' factor, each band's tone and its exact lines.
+/// band's curve at it, each table's level and T60s' factor, each band's tone and its exact lines;
+/// a rattle (`Rattle`, set by hand) its reading (2 the hardest), rate, lift and time, when on.
 pub(super) fn write_metal(path: &Path, m: &Metal) -> Result<(), String> {
     let mut o = String::from("# the metal: a cymbal's ring, read (`twf_build::metal`)\n");
     o.push_str(&format!(
@@ -1136,6 +1138,14 @@ pub(super) fn write_metal(path: &Path, m: &Metal) -> Result<(), String> {
     let trims = m.exact_trim_db.copied().unwrap_or([0.0; METAL_EXACT]);
     for (i, ((hz, db), trim)) in m.exact_hz.iter().zip(&m.exact_db).zip(trims).enumerate() {
         o.push_str(&format!("exact\t{i}\t{hz}\t{db}\t{trim}\n"));
+    }
+    let rattles = m.softer.iter().map(|s| s.rattle).chain([m.rattle]);
+    for (i, r) in rattles.enumerate().filter(|(_, r)| r.is_on()) {
+        o.push_str(&format!(
+            "rattle	{i}	{}	{}	{}
+",
+            r.rate_hz, r.jump_db, r.relax_s
+        ));
     }
     for (i, s) in m
         .softer
@@ -1247,6 +1257,17 @@ pub(crate) fn read_metal_file(path: &Path) -> Option<Metal> {
                 let s = tones.get_mut(num(1)? as usize)?.get_or_insert_default();
                 let lines = s.tables_db.get_mut(num(2)? as usize)?;
                 *lines.get_mut(num(3)? as usize)? = num(4)?;
+            }
+            "rattle" => {
+                let rattle = Rattle {
+                    rate_hz: num(2)?,
+                    jump_db: num(3)?,
+                    relax_s: num(4)?,
+                };
+                match num(1)? as usize {
+                    2 => m.rattle = rattle,
+                    i => m.softer.get_mut(i)?.rattle = rattle,
+                }
             }
             _ => {}
         }
