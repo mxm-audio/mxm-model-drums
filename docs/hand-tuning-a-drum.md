@@ -458,3 +458,61 @@ against take (`target/hand/2026-10-19-rattle/attack_lines.py`), named each.
   15 dB up and a 227 Hz table 12 dB up and 2.5 times longer.
 - **One line can be too sharp as well as too loud.** The sizzle ride mallet's middle "pitched gong":
   its 458 Hz 7 dB over, where the take's line is 448 Hz; moved there (`exactmove:`) and down.
+
+## The owner's third notes on the articulations, 2026-10-20
+
+The forty-two rows he marked on 2026-10-19 (twenty drums), worked after the machine's reboot
+that night. Each noted drum's page version was copied as `v0` and every version's edits and
+readings sit in a numbered job under `target/hand/queue/` (`run.sh` runs them one at a time, the
+logs in `done/`); the work under `target/hand/2026-10-20-notes/` and `-2026-10-19-rattle/`, the local
+helpers beside them in `target/hand/` (`tables.py`, `near.py`, `pairs.py`, `trims.py`,
+`bands_to_take.py --up`, `wobble.py`, `swells.py`, `onset2.py`, `approved_off.py`). What held:
+
+- **Read a reading's raised lines first.** "A ringing sound in the beginning", "completely off",
+  "horrible", "too high pitched", "too much body" were readings whose exact lines carried trims of
+  +15 to +50 dB from filling the gate's "lacks lines" (the closed hi-hat brush's soft 64 Hz +50, the
+  Tom 18 mallet's middle twenty lines +22 to +33, the snare brush's 50-65 Hz lines +32 to +36, the
+  Tom 22 brush's soft 107-474 Hz +7 to +20). `tables.py` lists them; `trims.py` writes the edits
+  that take them back to a limit. Taking them back moves the loudness match too: the snare brush
+  then read 10-20 dB under everywhere until its 0 ms tick and its 73 Hz thump (the parts the match
+  scales to) came down; the snare edge's soft, given its body at the take's 124 Hz, read 6-24 under
+  until the body came back a little and the rest came up.
+- **A table line is a "ding", a "ping", a "cowbell", a "gong".** The open hi-hat brush's "strong
+  ding" was table 2's 1295 Hz line 13-14 dB over the take in the soft and middle readings; the
+  closed hi-hat brush's "ringing" table 3's 1280 Hz line 28 dB over the soft's take; the ride
+  mallet's "ping" table 2's 1161 Hz line 21 dB over the hard's; the Tom 18 mallet's middle played
+  table 2's 285 Hz line 41 dB up; the Tom 22 brush's 539 Hz (table 2's) 18 dB over. `near.py` names
+  the part behind a frequency; `attack_lines.py` shows the model's and take's strongest lines in
+  the strike. A table line is lowered for one reading with `sline:` and for all with its `_db`.
+- **`set:` is absolute, `add:` adds** (`set:t2_db=-11` put the snare brush's head table at -11 dB,
+  32 dB up, not 11 down). A reading that changes by 30 dB after a `set:` is this.
+- **A band edit that moves nothing names a table.** The Tom 18 mallet's middle 273-417 Hz (+9)
+  and the Tom 22 mallet's lows did not move under `band:`; rendered with `nometal`, then with
+  every table at -200, the tables alone carried the excess. Read the two renders apart before
+  lowering a band twice.
+- **A silent point (-200) stays silent under `late:` and `band:`.** The snare brush's and Tom 15
+  brush's 50-117 Hz and 5-19 kHz had their 500 ms points at -200, so `late:` set nothing; the
+  point is first raised to a level (100-130 dB up), then the rate applied. Set it 10-30 dB under the
+  170 ms point, not at it: at it the snare brush's lows read 16-35 dB over the takes' from 160 ms.
+- **A sizzle cymbal's late highs are its rivets, not the recording's hiss.** The sizzle ride mallet's
+  and edge's takes ring in every band over 1.5 kHz to the end of their files; the gate's floor
+  there is that ring, and the hiss cuts that satisfied it (v6/v7) silenced the model's sizzle from
+  2.5 s where the take's goes on to 10 s (the page's spectrograms). The versions on the page keep
+  the late highs at the take's level (`tail` within 1-5 dB to 10 s) with the override saying so.
+  The sizzle crash brush's wash the same: `late:` at 5-8 dB/s overshot 10-17 dB at 1.2-2.4 s
+  because the takes fall 20 dB to 1.5 s and then hold; the 1.5 s points were set to the takes'.
+- **A beating pair in a table is a "chorus".** The snare mallet's soft reading played table 4's
+  144 and 152 Hz lines 22 dB over the take at 40-80 ms: an 8 Hz beat; 14 dB down, then 8 more. The
+  snare edge's "lfo modulated noise, about 10 Hz" was not found by `wobble.py` (the band envelopes'
+  wobble matched the take's); its middle's 12-19 kHz stood 6-11 dB over to 80 ms and its three
+  lines at 168, 174 and 177 Hz were thinned.
+- **A rising band is a "chiuv".** The crash mallet's 5.3-8 kHz stood 0-8 dB under the take to 40 ms
+  and 10-13 over at 80-320 ms (`bands_to_take.py`, whose window for the 60 ms point is 40-80 ms, left
+  the 80-160 ms window to a `band:…:4` by hand); the Tom 18 rim click's 2.3-5.3 kHz the same.
+- **"A double hit" is the take's dip.** The foot splash's middle take dips 10-14 dB at 12-18 ms
+  between the stick and the cymbals meeting (`onset2.py`); the curve's 7 and 20 ms points can put
+  a dip at 7 ms or at 20, not at 15: the 7 ms one, with the highs' 20 ms points up, keeps the
+  second hit on time, the 20 ms one put it 20 ms late.
+- **The Tom 22 mallet's hard "distortion rattle" is open.** The gate's rattle reading in 4-16 kHz
+  finds the take steady (its level scattering 0.6 dB where the model's scatters 5) and kicking 0.5
+  times a second: not the rivets' kind, and not modelled.

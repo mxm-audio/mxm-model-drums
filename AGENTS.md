@@ -120,7 +120,8 @@ technique or paper it comes from.
   the owner, and why Big Rusty's cymbals took four pages (2026-10-12).
 - `docs/hand-tuning-a-drum.md`: tuning a drum's sound by hand against its recording: the loop, the
   readings, the patch's levers and what they found on Big Rusty's kick and snare (2026-10-14) and
-  the kit's articulations (2026-10-16, and the owner's second notes on them 2026-10-17).
+  the kit's articulations (2026-10-16; the owner's second notes on them 2026-10-17, his third
+  2026-10-20: raised lines, table lines heard as dings, the sizzle takes' late rivets).
 - `plans/`: the plans of work since the split. `plan-synth-snare.md` is the snare by TWF, and the
   tool that builds a TWF patch from a recorded drum (2026-10-08).
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,
