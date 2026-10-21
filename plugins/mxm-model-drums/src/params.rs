@@ -37,175 +37,203 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
     },
     ModelSpec {
         id: ModelId::KICK_24_OPEN,
-        label: "Kick 24 open",
+        label: "Big Red Kick 24 open",
     },
     ModelSpec {
         id: ModelId::SNARE_14_A,
-        label: "Snare 14 A",
+        label: "Big Red Snare 14 A",
     },
     ModelSpec {
         id: ModelId::SNARE_14_B,
-        label: "Snare 14 B",
+        label: "Big Red Snare 14 B",
     },
     ModelSpec {
         id: ModelId::TOM_14,
-        label: "Tom 14",
+        label: "Big Red Tom 14",
     },
     ModelSpec {
         id: ModelId::TOM_15,
-        label: "Tom 15",
+        label: "Big Red Tom 15",
     },
     ModelSpec {
         id: ModelId::TOM_18,
-        label: "Tom 18",
+        label: "Big Red Tom 18",
     },
     ModelSpec {
         id: ModelId::TOM_22,
-        label: "Tom 22",
+        label: "Big Red Tom 22",
     },
     ModelSpec {
         id: ModelId::HIHAT_CLOSED,
-        label: "Hi-hat closed",
+        label: "Big Red Hi-hat closed",
     },
     ModelSpec {
         id: ModelId::HIHAT_OPEN,
-        label: "Hi-hat open",
+        label: "Big Red Hi-hat open",
     },
     ModelSpec {
         id: ModelId::CRASH_17,
-        label: "Crash 17",
+        label: "Big Red Crash 17",
     },
     ModelSpec {
         id: ModelId::CRASH_17_SIZZLE,
-        label: "Crash 17 sizzle",
+        label: "Big Red Crash 17 sizzle",
     },
     ModelSpec {
         id: ModelId::RIDE_22,
-        label: "Ride 22",
+        label: "Big Red Ride 22",
     },
     ModelSpec {
         id: ModelId::RIDE_22_BELL,
-        label: "Ride 22 bell",
+        label: "Big Red Ride 22 bell",
     },
     ModelSpec {
         id: ModelId::RIDE_19_SIZZLE,
-        label: "Ride 19 sizzle",
+        label: "Big Red Ride 19 sizzle",
     },
     ModelSpec {
         id: ModelId::CHINA_18,
-        label: "China 18",
+        label: "Big Red China 18",
     },
     ModelSpec {
         id: ModelId::STACK,
-        label: "Stack",
+        label: "Big Red Stack",
     },
     ModelSpec {
         id: ModelId::CRASH_17_CHOKE,
-        label: "Crash 17 choke",
+        label: "Big Red Crash 17 choke",
     },
     ModelSpec {
         id: ModelId::CRASH_17_SIZZLE_CHOKE,
-        label: "Crash 17 sizzle choke",
+        label: "Big Red Crash 17 sizzle choke",
     },
     ModelSpec {
         id: ModelId::CHINA_18_CHOKE,
-        label: "China 18 choke",
+        label: "Big Red China 18 choke",
     },
     ModelSpec {
         id: ModelId::SNARE_14_SIDESTICK,
-        label: "Snare 14 sidestick",
+        label: "Big Red Snare 14 sidestick",
     },
     ModelSpec {
         id: ModelId::TOM_14_MALLET,
-        label: "Tom 14 mallet",
+        label: "Big Red Tom 14 mallet",
     },
     ModelSpec {
         id: ModelId::TOM_14_RIM_CLICK,
-        label: "Tom 14 rim click",
+        label: "Big Red Tom 14 rim click",
     },
     ModelSpec {
         id: ModelId::TOM_14_BRUSH,
-        label: "Tom 14 brush",
+        label: "Big Red Tom 14 brush",
     },
     ModelSpec {
         id: ModelId::SNARE_14_RIMSHOT,
-        label: "Snare 14 rimshot",
+        label: "Big Red Snare 14 rimshot",
     },
     ModelSpec {
         id: ModelId::SNARE_14_RIM_CLICK,
-        label: "Snare 14 rim click",
+        label: "Big Red Snare 14 rim click",
     },
     ModelSpec {
         id: ModelId::HIHAT_HALF_OPEN,
-        label: "Hi-hat half-open",
+        label: "Big Red Hi-hat half-open",
     },
     ModelSpec {
         id: ModelId::TOM_15_RIM_CLICK,
-        label: "Tom 15 rim click",
+        label: "Big Red Tom 15 rim click",
     },
     ModelSpec {
         id: ModelId::TOM_22_RIM_CLICK,
-        label: "Tom 22 rim click",
+        label: "Big Red Tom 22 rim click",
     },
     ModelSpec {
         id: ModelId::RIDE_22_EDGE,
-        label: "Ride 22 edge",
+        label: "Big Red Ride 22 edge",
     },
     ModelSpec {
         id: ModelId::CHINA_18_MALLET,
-        label: "China 18 mallet",
+        label: "Big Red China 18 mallet",
     },
     ModelSpec {
         id: ModelId::CHINA_18_BRUSH,
-        label: "China 18 brush",
+        label: "Big Red China 18 brush",
     },
     ModelSpec {
         id: ModelId::HIHAT_FOOT_CHICK,
-        label: "Hi-hat foot chick",
+        label: "Big Red Hi-hat foot chick",
     },
     ModelSpec {
         id: ModelId::HIHAT_FOOT_SPLASH,
-        label: "Hi-hat foot splash",
+        label: "Big Red Hi-hat foot splash",
     },
     ModelSpec {
         id: ModelId::RIDE_19_SIZZLE_EDGE,
-        label: "Ride 19 sizzle edge",
+        label: "Big Red Ride 19 sizzle edge",
     },
     ModelSpec {
         id: ModelId::SNARE_14_MALLET,
-        label: "Snare 14 mallet",
+        label: "Big Red Snare 14 mallet",
     },
     ModelSpec {
         id: ModelId::TOM_15_MALLET,
-        label: "Tom 15 mallet",
+        label: "Big Red Tom 15 mallet",
     },
     ModelSpec {
         id: ModelId::TOM_18_MALLET,
-        label: "Tom 18 mallet",
+        label: "Big Red Tom 18 mallet",
     },
     ModelSpec {
         id: ModelId::CRASH_17_MALLET,
-        label: "Crash 17 mallet",
+        label: "Big Red Crash 17 mallet",
     },
     ModelSpec {
         id: ModelId::RIDE_22_MALLET,
-        label: "Ride 22 mallet",
+        label: "Big Red Ride 22 mallet",
     },
     ModelSpec {
         id: ModelId::RIDE_22_BRUSH,
-        label: "Ride 22 brush",
+        label: "Big Red Ride 22 brush",
     },
     ModelSpec {
         id: ModelId::RIDE_19_SIZZLE_BRUSH,
-        label: "Ride 19 sizzle brush",
+        label: "Big Red Ride 19 sizzle brush",
     },
     ModelSpec {
         id: ModelId::HIHAT_CLOSED_BRUSH,
-        label: "Hi-hat closed brush",
+        label: "Big Red Hi-hat closed brush",
     },
     ModelSpec {
         id: ModelId::HIHAT_OPEN_BRUSH,
-        label: "Hi-hat open brush",
+        label: "Big Red Hi-hat open brush",
+    },
+    ModelSpec {
+        id: ModelId::TOM_22_MALLET,
+        label: "Big Red Tom 22 mallet",
+    },
+    ModelSpec {
+        id: ModelId::CRASH_17_SIZZLE_MALLET,
+        label: "Big Red Crash 17 sizzle mallet",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_19_SIZZLE_MALLET,
+        label: "Big Red Ride 19 sizzle mallet",
+    },
+    ModelSpec {
+        id: ModelId::SNARE_14_BRUSH,
+        label: "Big Red Snare 14 brush",
+    },
+    ModelSpec {
+        id: ModelId::TOM_22_BRUSH,
+        label: "Big Red Tom 22 brush",
+    },
+    ModelSpec {
+        id: ModelId::CRASH_17_BRUSH,
+        label: "Big Red Crash 17 brush",
+    },
+    ModelSpec {
+        id: ModelId::CRASH_17_SIZZLE_BRUSH,
+        label: "Big Red Crash 17 sizzle brush",
     },
 ];
 

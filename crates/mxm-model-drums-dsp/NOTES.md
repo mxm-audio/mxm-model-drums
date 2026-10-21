@@ -482,7 +482,7 @@ each.
   patches' one shared seed every sound's first kicks fell in step. The light brush strokes' takes
   do not rattle, and theirs is off.
 - **The articulations the owner approved on 2026-10-19 and 2026-10-21** (models 29–36 and the
-  built crash chokes in 22 and 23; then 37–48, and the sizzle crash's rattle in 16): each drum whose
+  built crash chokes in 22 and 23; then 37–55, and the sizzle crash's rattle in 16): each drum whose
   every row he approved, its build found by rendering it through the fit's `page` mode and matching
   each strength to the page's audio, onset-aligned and gain fitted (−110 dB or further), then stored
   in `target/approved/` and exported by its own folder's fit (`export-spec`). The drums with a row

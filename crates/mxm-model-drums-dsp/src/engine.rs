@@ -226,6 +226,13 @@ impl ModelId {
     pub const RIDE_19_SIZZLE_BRUSH: Self = Self(46);
     pub const HIHAT_CLOSED_BRUSH: Self = Self(47);
     pub const HIHAT_OPEN_BRUSH: Self = Self(48);
+    pub const TOM_22_MALLET: Self = Self(49);
+    pub const CRASH_17_SIZZLE_MALLET: Self = Self(50);
+    pub const RIDE_19_SIZZLE_MALLET: Self = Self(51);
+    pub const SNARE_14_BRUSH: Self = Self(52);
+    pub const TOM_22_BRUSH: Self = Self(53);
+    pub const CRASH_17_BRUSH: Self = Self(54);
+    pub const CRASH_17_SIZZLE_BRUSH: Self = Self(55);
 
     /// Whether this build plays the model.
     #[must_use]
@@ -314,7 +321,7 @@ pub struct Fall {
 }
 
 /// The models this build plays, in ID order (the brief, Appendix A).
-pub const MODELS: [Model; 46] = [
+pub const MODELS: [Model; 53] = [
     Model {
         id: ModelId::RINGING_KICK,
         reference: ringing_kick::reference,
@@ -740,6 +747,69 @@ pub const MODELS: [Model; 46] = [
         grab: None,
         struck_at: None,
         close: Some(HIHAT_PEDAL),
+    },
+    Model {
+        id: ModelId::TOM_22_MALLET,
+        reference: kit::tom_22_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CRASH_17_SIZZLE_MALLET,
+        reference: kit::crash_17_sizzle_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::RIDE_19_SIZZLE_MALLET,
+        reference: kit::ride_19_sizzle_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::SNARE_14_BRUSH,
+        reference: kit::snare_14_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_22_BRUSH,
+        reference: kit::tom_22_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CRASH_17_BRUSH,
+        reference: kit::crash_17_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CRASH_17_SIZZLE_BRUSH,
+        reference: kit::crash_17_sizzle_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
     },
 ];
 

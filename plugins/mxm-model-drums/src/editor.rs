@@ -40,7 +40,7 @@ pub use mxm_preset::PresetUi;
 
 /// The opening size: the quarter-4K budget, hugged. **Measured** by
 /// `the_opening_size_is_the_budget_hugged`, which fails with the size it should be.
-const REFERENCE: (u32, u32) = (1682, 1004);
+const REFERENCE: (u32, u32) = (1747, 1004);
 /// The smallest window this editor advertises: the widest card with the workspace's gutters, or
 /// the app bar at its last compact step. **Measured** by the paging and bar checks.
 const MINIMUM: (u32, u32) = (444, 320);
@@ -1745,6 +1745,20 @@ fn explanation(model: ModelId) -> &'static str {
         "The 14-inch hi-hat closed, struck with a wire brush: a short, papery tick; the real brush at zero."
     } else if model == ModelId::HIHAT_OPEN_BRUSH {
         "The 14-inch hi-hat open, struck with a wire brush: a soft, shimmering wash; the real brush at zero."
+    } else if model == ModelId::TOM_22_MALLET {
+        "The 22-inch floor tom struck with a felt mallet: a deep, round boom of its lowest note; the real mallet at zero."
+    } else if model == ModelId::CRASH_17_SIZZLE_MALLET {
+        "The 17-inch sizzle crash struck with a felt mallet: a swelling wash over its rattling rivets; the real mallet at zero."
+    } else if model == ModelId::RIDE_19_SIZZLE_MALLET {
+        "The 19-inch sizzle ride struck with a felt mallet: a dark swell over its rattling rivets; the real mallet at zero."
+    } else if model == ModelId::SNARE_14_BRUSH {
+        "The 14-inch snare struck with a wire brush: a soft swish over its wires; the real brush at zero."
+    } else if model == ModelId::TOM_22_BRUSH {
+        "The 22-inch floor tom struck with a wire brush: a soft swish over its low note; the real brush at zero."
+    } else if model == ModelId::CRASH_17_BRUSH {
+        "The 17-inch crash struck with a wire brush: a light, airy wash; the real brush at zero."
+    } else if model == ModelId::CRASH_17_SIZZLE_BRUSH {
+        "The 17-inch sizzle crash struck with a wire brush: a light wash over its rattling rivets; the real brush at zero."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {

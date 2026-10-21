@@ -520,7 +520,8 @@ helpers beside them in `target/hand/` (`tables.py`, `near.py`, `pairs.py`, `trim
 ## The owner's fourth notes on the articulations, 2026-10-21
 
 Eighteen rows on thirteen drums; he approved every other row, and the twelve drums then approved
-whole went into the plugin (models 37–48) with the sizzle crash's rattle (model 16). The work is in
+whole went into the plugin (models 37–48) with the sizzle crash's rattle (model 16); his second look
+that evening approved twelve more rows, seven more drums whole (models 49–55). The work is in
 `target/hand/2026-10-21-notes/` (its `jobs.py` writes a queue job for each version, and one for
 each gate onto his rows), the export in `-2026-10-21-export/`. New helpers beside them in
 `target/hand/`: `match_page.py` (a build's renders against the page's audio, the strengths he
@@ -575,3 +576,17 @@ against take) and `attack_hi.py` (the strongest lines from 2 kHz in the first 60
 - **A brush's "recording hiss"** is its highs ringing on where the take has decayed into its floor:
   `drum_hiss.py` where the gate finds the floor (the Tom 15 brush), by hand where the take is too
   short for it (the snare brush's 1.4 s).
+- **When one strength keeps failing beside an approved one, start it over from the approved one.**
+  The snare edge's soft took ten versions of edits on its own reading and stayed "terrible" (the
+  owner: "Start over with this one... You are taking the wrong approach. The medium and har are
+  approve. Can the soft really be that far off?"). Matched in loudness as the page matches, the soft
+  take sits within 5 dB of the middle take from 117 Hz to 8 kHz through 320 ms; it differs in a low
+  rumble and in its hiss after 320 ms. The middle's reading copied whole into the soft
+  (`copy_reading.py`) and moved by the two takes' difference (`take_to_take.py`, the hiss left out)
+  scored closer to the take than every patched version at once.
+- **"A loud sharp attack" against "a slow rise" is read in 0.5 ms steps.** The quarter-open's soft
+  take is a click of about 1 ms that falls 5–10 dB at once and builds from there; the model held
+  within 1–5 dB of its peak through its first 20 ms. In 2.5 and 20 ms steps the two looked alike.
+- **Noise in a brush's decay is the metal's mid bands ringing on.** The Tom 15 and Tom 18 brushes'
+  highs sat under their takes' hiss floor, yet the owner heard "mid tone noise" in their decays: their
+  640 Hz–2 kHz rang 5–6 dB over the takes from 300 ms, where the takes hold their bodies and hiss.
