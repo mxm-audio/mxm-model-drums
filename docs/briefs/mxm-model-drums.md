@@ -302,8 +302,10 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 53 | Big Red Tom 22 brush | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 22-inch floor tom struck with brushes (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
 | 54 | Big Red Crash 17 brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 17-inch crash struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
 | 55 | Big Red Crash 17 sizzle brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 17-inch crash with sizzles struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand, its rivets' rattle (`Rattle`) fitted to the takes | Owner: every hit approved (2026-10-21) | **Available** |
+| 56 | Big Red Snare 14 edge | Snare | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch snare struck on its edge (Big Rusty's kit, its top microphone): its soft, middle and hard layers each read; then tuned by hand, its soft rebuilt from its middle | Owner: every hit approved (2026-10-21) | **Available** |
+| 57 | Big Red Tom 18 brush | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 18-inch tom struck with brushes (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
 
-Later models take IDs 56 onward in the order they render. Every model built from Big Rusty's kit is
+Later models take IDs 58 onward in the order they render. Every model built from Big Rusty's kit is
 named "Big Red …" on the panel (the owner, 2026-10-21: "All the models from big rusty should be named
 Big Red. So I can remember where it came from"); a stored preset keeps its model by ID, never by name.
 
@@ -381,7 +383,7 @@ Big Red. So I can remember where it came from"); a stored preset keeps its model
 
 # Event and capability contracts
 
-## The kit's controls (models 6–55)
+## The kit's controls (models 6–57)
 
 | Control | Panel name | Moves (`Controls`) |
 |---|---|---|

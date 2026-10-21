@@ -1759,6 +1759,10 @@ fn explanation(model: ModelId) -> &'static str {
         "The 17-inch crash struck with a wire brush: a light, airy wash; the real brush at zero."
     } else if model == ModelId::CRASH_17_SIZZLE_BRUSH {
         "The 17-inch sizzle crash struck with a wire brush: a light wash over its rattling rivets; the real brush at zero."
+    } else if model == ModelId::SNARE_14_EDGE {
+        "The 14-inch snare struck on its edge: a thinner, ringing crack off the centre; the real edge hit at zero."
+    } else if model == ModelId::TOM_18_BRUSH {
+        "The 18-inch tom struck with a wire brush: a soft swish over its low note; the real brush at zero."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {

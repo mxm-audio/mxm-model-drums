@@ -233,6 +233,8 @@ impl ModelId {
     pub const TOM_22_BRUSH: Self = Self(53);
     pub const CRASH_17_BRUSH: Self = Self(54);
     pub const CRASH_17_SIZZLE_BRUSH: Self = Self(55);
+    pub const SNARE_14_EDGE: Self = Self(56);
+    pub const TOM_18_BRUSH: Self = Self(57);
 
     /// Whether this build plays the model.
     #[must_use]
@@ -321,7 +323,7 @@ pub struct Fall {
 }
 
 /// The models this build plays, in ID order (the brief, Appendix A).
-pub const MODELS: [Model; 53] = [
+pub const MODELS: [Model; 55] = [
     Model {
         id: ModelId::RINGING_KICK,
         reference: ringing_kick::reference,
@@ -805,6 +807,24 @@ pub const MODELS: [Model; 53] = [
     Model {
         id: ModelId::CRASH_17_SIZZLE_BRUSH,
         reference: kit::crash_17_sizzle_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::SNARE_14_EDGE,
+        reference: kit::snare_14_edge::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_18_BRUSH,
+        reference: kit::tom_18_brush::reference,
         controls: kit::controls,
         rings_on: true,
         grab: None,

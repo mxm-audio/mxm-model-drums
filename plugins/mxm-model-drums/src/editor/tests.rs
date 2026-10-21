@@ -600,6 +600,8 @@ fn an_unavailable_current_id_is_shown_but_never_offered() {
             "Big Red Tom 22 brush",
             "Big Red Crash 17 brush",
             "Big Red Crash 17 sizzle brush",
+            "Big Red Snare 14 edge",
+            "Big Red Tom 18 brush",
         ]
     );
 }

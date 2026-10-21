@@ -235,6 +235,14 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
         id: ModelId::CRASH_17_SIZZLE_BRUSH,
         label: "Big Red Crash 17 sizzle brush",
     },
+    ModelSpec {
+        id: ModelId::SNARE_14_EDGE,
+        label: "Big Red Snare 14 edge",
+    },
+    ModelSpec {
+        id: ModelId::TOM_18_BRUSH,
+        label: "Big Red Tom 18 brush",
+    },
 ];
 
 /// Init's kit (the owner, 2026-10-16: "please add the drums to the init", "so I dont have to do it
