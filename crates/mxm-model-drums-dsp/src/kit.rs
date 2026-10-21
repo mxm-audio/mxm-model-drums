@@ -4,7 +4,7 @@
 //! each strike read — with four wavetables under it. Built from Big Rusty's kit by the fit tool's
 //! cymbal route, some then tuned by hand (`docs/hand-tuning-a-drum.md`); every hit approved by the
 //! owner on the listening page (the cymbals 2026-10-12, the drums 2026-10-16, the articulations
-//! 2026-10-16 and 2026-10-19). Each module's `reference()` is its approved patch exactly, written by
+//! 2026-10-16, 2026-10-19 and 2026-10-21). Each module's `reference()` is its approved patch exactly, written by
 //! the fit's `export-spec`; nothing of a recording ships.
 //!
 //! **Their controls** are one set: the seven every model shares, then four registers' levels and
@@ -21,18 +21,28 @@ pub mod china_18_brush;
 pub mod china_18_mallet;
 pub mod crash_17;
 pub mod crash_17_choke;
+pub mod crash_17_mallet;
 pub mod crash_17_sizzle;
 pub mod crash_17_sizzle_choke;
 pub mod hihat_closed;
+pub mod hihat_closed_brush;
+pub mod hihat_foot_chick;
+pub mod hihat_foot_splash;
 pub mod hihat_half_open;
 pub mod hihat_open;
+pub mod hihat_open_brush;
 pub mod kick_24_open;
 pub mod ride_19_sizzle;
+pub mod ride_19_sizzle_brush;
+pub mod ride_19_sizzle_edge;
 pub mod ride_22;
 pub mod ride_22_bell;
+pub mod ride_22_brush;
 pub mod ride_22_edge;
+pub mod ride_22_mallet;
 pub mod snare_14_a;
 pub mod snare_14_b;
+pub mod snare_14_mallet;
 pub mod snare_14_rim_click;
 pub mod snare_14_rimshot;
 pub mod snare_14_sidestick;
@@ -42,8 +52,10 @@ pub mod tom_14_brush;
 pub mod tom_14_mallet;
 pub mod tom_14_rim_click;
 pub mod tom_15;
+pub mod tom_15_mallet;
 pub mod tom_15_rim_click;
 pub mod tom_18;
+pub mod tom_18_mallet;
 pub mod tom_22;
 pub mod tom_22_rim_click;
 

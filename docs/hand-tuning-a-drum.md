@@ -516,3 +516,62 @@ helpers beside them in `target/hand/` (`tables.py`, `near.py`, `pairs.py`, `trim
 - **The Tom 22 mallet's hard "distortion rattle" is open.** The gate's rattle reading in 4-16 kHz
   finds the take steady (its level scattering 0.6 dB where the model's scatters 5) and kicking 0.5
   times a second: not the rivets' kind, and not modelled.
+
+## The owner's fourth notes on the articulations, 2026-10-21
+
+Eighteen rows on thirteen drums; he approved every other row, and the twelve drums then approved
+whole went into the plugin (models 37–48) with the sizzle crash's rattle (model 16). The work is in
+`target/hand/2026-10-21-notes/` (its `jobs.py` writes a queue job for each version, and one for
+each gate onto his rows), the export in `-2026-10-21-export/`. New helpers beside them in
+`target/hand/`: `match_page.py` (a build's renders against the page's audio, the strengths he
+approved held at −110 dB or further), `octaves.py` (octaves from 10 Hz in four windows, model
+against take) and `attack_hi.py` (the strongest lines from 2 kHz in the first 60 ms). What held:
+
+- **Read the octaves from 10 Hz before the bands.** The bands start at the metal's `lo_hz`, but the
+  page's match scales the whole signal. The Tom 18 brush's soft "has NO body" read 4–16 dB under
+  the take in every band because table 1, a 41 Hz thump under the bands, carried the match; cut,
+  the model rested near the take, and only the octaves showed the take's 40–63 Hz is its loudest
+  from 20 ms to 1 s (table 4's 55 Hz line, rung eight times as long in the soft, then 9 dB down and
+  its band's noise beside the line 12 down). The snare edge's soft take holds a 40 Hz hum, another
+  drum ringing, as loud late as its body.
+- **A raised table line in a softer reading is a body at the wrong pitch.** The snare edge's soft
+  "bass drum" was table 3's 67 Hz line, raised 20 dB in its `softer_line`, 3 dB over the table's own
+  139 Hz line, swinging the first 35 ms at 64–70 Hz where the take swings at 95–115. Taken out, the
+  match moved everything else: read the decay against the strike then, not the level. The take's
+  soft edge falls 30–40 dB from its strike by 80–300 ms, where the model fell 16–28, and its strike
+  is a dull 100–250 Hz thock where the model's was a 400 Hz–2 kHz crack of exact lines raised to fill
+  lacks.
+- **A table or a line at −80 dB is off,** and a reading's `stable` or `sline` multiplies that zero:
+  the snare edge's hum, lifted from −80, rendered bit-identical. To give one strength a line the
+  others lack, the table goes to −79.9 dB with its lines at −79.9 under it (−160 dB in every other
+  strength), then the line and table are lifted in that reading.
+- **Give a change back exactly.** A table change for one strength (`tN_db`, `tN_s`, `tNoK_db`) goes
+  back to the approved ones through `stable`, `sdecay` and `sline` worked out from the files at full
+  precision: a factor rounded to four places moved the Tom 18 rim click's approved soft to −98 dB
+  from the page. `match_page.py` after every version.
+- **A table lengthened for one reading lengthens the hard.** Last round made the Tom 22 mallet's
+  46 Hz table three times as long for its soft; the hard rang 5–11 dB long, its 81–123 Hz modes
+  thin against it. Its "distortion rattle": with the body and modes on the take's (within 2–3 dB in
+  every octave), what is left is the take's 160–250 Hz strike burst in its first 20 ms, 10 dB over
+  the model's; the band holding it puts any lift near 250 Hz, so it stays open.
+- **Tables start at full level at 0 ms.** Where the take builds over 10–100 ms, as a brush does, a
+  table line is heard as an instant ring: the sizzle crash brush's "hi-hat cup" (its tables' 456 and
+  501 Hz, 12–16 dB over in the first 10 ms, the band's points moving nothing) and the Tom 22 brush's
+  "wooden tuk" (its 122 and 178 Hz tables from 0 ms, the brush's swish 12–19 dB under in the first
+  20 ms). A table's attack is one for every strength: lower the table in that reading and carry its
+  later level in the band, or raise the swish over it.
+- **A cluster of close lines beats.** The snare edge's middle "resonance, about 10 Hz" was four
+  lines between 339 and 350 Hz, two raised 6 dB to fill lacks; the sizzle ride mallet's "short ping"
+  six between 1052 and 1079 Hz, four raised 3–12 dB, and a 20 ms table ring at 229 Hz at the strike.
+  `near.py` lists them.
+- **"A fine ping the model is missing" is the take's lines in its first 60 ms.** The free sizzle
+  ride's takes ring 9.0–9.5 kHz lines (and 7.9 and 4.7 kHz) 10–19 dB over the model's there
+  (`attack_hi.py`); the bands' weakest lines moved onto them (`exactmove`) and raised to the strong
+  ones. The sizzle crash brush's 2.7–8 kHz lines the same: the take's colour of a cymbal, not a cup.
+- **A band's first points can sit 30–45 dB under its later level.** The sizzle crash mallet's middle
+  417–1490 Hz curves start at −73 and −44 dB against −26 at 170 ms, so +8 at 0 and 2 ms made no
+  "attack" and +24–30 a 4 ms click. The take's mallet holds its push for 30 ms: the 7 and 20 ms
+  points carry it.
+- **A brush's "recording hiss"** is its highs ringing on where the take has decayed into its floor:
+  `drum_hiss.py` where the gate finds the floor (the Tom 15 brush), by hand where the take is too
+  short for it (the snare brush's 1.4 s).

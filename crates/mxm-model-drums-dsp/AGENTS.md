@@ -9,8 +9,8 @@ instrument: realism is the goal, physical modelling one of its tools (the owner,
 Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
 (both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
-- **Status:** the sixteen-slot engine (`engine.rs`) plays thirty-four models: the Ringing kick,
-  the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–36 its articulations,
+- **Status:** the sixteen-slot engine (`engine.rs`) plays forty-six models: the Ringing kick,
+  the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–48 its articulations,
   the brief's Appendix A). Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
@@ -48,15 +48,15 @@ One line each; what every module and example holds, and the costs measured, is i
   and `reference()`, an approved patch's export: `src/ringing_kick.rs` (model 1, tuned; 17–20
   unused), `src/twf_snare.rs` (model 4, built; new noise every strike), `src/damped_kick.rs` (model
   5, built, its soft and middle strikes set by ear; 18–20 unused), and `src/kit.rs` with `src/kit/`
-  (models 6–36, Big Rusty's kit and its articulations, one control set; each module the fit's
+  (models 6–48, Big Rusty's kit and its articulations, one control set; each module the fit's
   `export-spec` of an approved patch in `target/approved/`, its metal and partials exactly). What they share: `src/model.rs`.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
   two voices a slot of a model that restarts (a retrigger's cut ring fades over 5 ms), `RING_VOICES` of one
   that rings on (the kit: a hit quieter than the ring added to it, the older rings faded once a
   newer one past its 0.1 s attack is 3 dB louder than them together, the quietest let go when all
   ring; `Model::rings_on`), the china's choke its cymbal's patch under a hand (`Model::grab`, two
-  falls; the crashes' are built from their own chokes), an open or half-open hi-hat its choke group
-  closes falling as the closed hat damps (`Model::close`;
+  falls; the crashes' are built from their own chokes), a hi-hat ringing open (open, half open, its
+  foot splash, brushed open) its choke group closes falling as the closed hat damps (`Model::close`;
   any other ring a group cuts fades over 5 ms), a sound recorded at one strength played at that strength's tone, velocity its level
   (`Model::struck_at`), three kit LFOs, four routes a slot, the outputs through `mxm-part-routing`. Model IDs are the brief's; `MODELS` lists
   the available ones, and an unavailable one is silence. **A model is built when a slot asks for it**

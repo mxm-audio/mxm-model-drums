@@ -1721,6 +1721,30 @@ fn explanation(model: ModelId) -> &'static str {
         "The 18-inch china struck with a felt mallet: a soft swell of its trashy ring; the real mallet at zero."
     } else if model == ModelId::CHINA_18_BRUSH {
         "The 18-inch china struck with a wire brush: a light, trashy splash; the real brush at zero."
+    } else if model == ModelId::HIHAT_FOOT_CHICK {
+        "The 14-inch hi-hat closed by its pedal alone: a short, tight chick; the real foot chick at zero."
+    } else if model == ModelId::HIHAT_FOOT_SPLASH {
+        "The 14-inch hi-hat's foot splash, its pedal pressed and let go: the cymbals meet and ring open; the real splash at zero."
+    } else if model == ModelId::RIDE_19_SIZZLE_EDGE {
+        "The 19-inch sizzle ride struck on its edge: a broad wash over its rattling rivets; the real cymbal at zero."
+    } else if model == ModelId::SNARE_14_MALLET {
+        "The 14-inch snare struck with a felt mallet: a soft, round thud over its wires; the real mallet at zero."
+    } else if model == ModelId::TOM_15_MALLET {
+        "The 15-inch tom struck with a felt mallet: a round, soft thump of its note; the real mallet at zero."
+    } else if model == ModelId::TOM_18_MALLET {
+        "The 18-inch tom struck with a felt mallet: a deep, soft thump of its note; the real mallet at zero."
+    } else if model == ModelId::CRASH_17_MALLET {
+        "The 17-inch crash struck with a felt mallet: a swelling wash without the stick's crack; the real mallet at zero."
+    } else if model == ModelId::RIDE_22_MALLET {
+        "The 22-inch ride struck with a felt mallet: a dark, swelling hum of the ride; the real mallet at zero."
+    } else if model == ModelId::RIDE_22_BRUSH {
+        "The 22-inch ride struck with a wire brush: a light, airy wash; the real brush at zero."
+    } else if model == ModelId::RIDE_19_SIZZLE_BRUSH {
+        "The 19-inch sizzle ride struck with a wire brush: a light wash over its rattling rivets; the real brush at zero."
+    } else if model == ModelId::HIHAT_CLOSED_BRUSH {
+        "The 14-inch hi-hat closed, struck with a wire brush: a short, papery tick; the real brush at zero."
+    } else if model == ModelId::HIHAT_OPEN_BRUSH {
+        "The 14-inch hi-hat open, struck with a wire brush: a soft, shimmering wash; the real brush at zero."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {

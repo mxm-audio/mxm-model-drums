@@ -1,11 +1,11 @@
-//! The 17-inch crash with sizzles (Big Rusty's kit; approved 2026-10-12): its reference, the approved patch exactly, written by the fit tool's `export-spec`.
+//! The 17-inch crash with sizzles (Big Rusty's kit; approved 2026-10-12, its rattle fitted and approved 2026-10-21): its reference, the approved patch exactly, written by the fit tool's `export-spec`.
 //! Only these numbers ship; nothing of the recording does.
 
 use crate::synth_kick::*;
 
 /// Its output trim: its hardest strike, alone at 48 kHz with every control at zero, peaks at
 /// −1 dBFS. **Measured** by `export-spec`.
-pub const OUTPUT_TRIM: f64 = 4.70503575706984;
+pub const OUTPUT_TRIM: f64 = 4.853221362467017;
 
 /// The approved patch.
 #[must_use]
@@ -768,7 +768,6 @@ pub fn reference() -> SynthKickSpec {
             },
         },
         metal: Metal {
-            rattle: Rattle::OFF,
             level: 0.5888436553555884,
             lo_hz: 50.0,
             hi_hz: 19000.0,
@@ -1293,7 +1292,6 @@ pub fn reference() -> SynthKickSpec {
             strike_s: 3e-5,
             softer: [
                 MetalSofter {
-                    rattle: Rattle::OFF,
                     velocity: 0.15,
                     curve_db: [
                         [
@@ -1450,7 +1448,7 @@ pub fn reference() -> SynthKickSpec {
                             -35.879773759539596,
                             -45.988240146325545,
                             -58.18028050445363,
-                            -76.28119755933673,
+                            -125.98119755933674,
                         ],
                         [
                             -57.565098585240975,
@@ -1462,7 +1460,7 @@ pub fn reference() -> SynthKickSpec {
                             -42.73128114247193,
                             -52.34020915283329,
                             -66.54003483840972,
-                            -81.2833224688095,
+                            -130.9833224688095,
                         ],
                     ],
                     strike: 0.08777046876784397,
@@ -1794,9 +1792,13 @@ pub fn reference() -> SynthKickSpec {
                             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                         ],
                     }),
+                    rattle: Rattle {
+                        rate_hz: 8.0,
+                        jump_db: 3.5,
+                        relax_s: 0.6,
+                    },
                 },
                 MetalSofter {
-                    rattle: Rattle::OFF,
                     velocity: 0.5,
                     curve_db: [
                         [
@@ -1953,7 +1955,7 @@ pub fn reference() -> SynthKickSpec {
                             -37.73111930186018,
                             -45.22167368198786,
                             -56.14476713481784,
-                            -78.40367727177184,
+                            -96.60367727177184,
                         ],
                         [
                             -39.810992217474066,
@@ -1965,7 +1967,7 @@ pub fn reference() -> SynthKickSpec {
                             -41.13996725017108,
                             -49.03776463665407,
                             -63.24423009021776,
-                            -84.39465201880753,
+                            -102.59465201880754,
                         ],
                     ],
                     strike: 0.06301012677099159,
@@ -2297,8 +2299,18 @@ pub fn reference() -> SynthKickSpec {
                             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                         ],
                     }),
+                    rattle: Rattle {
+                        rate_hz: 2.571,
+                        jump_db: 4.5,
+                        relax_s: 0.6,
+                    },
                 },
             ],
+            rattle: Rattle {
+                rate_hz: 2.857,
+                jump_db: 3.5,
+                relax_s: 0.4,
+            },
         },
         low_cut_hz: 0.0,
         seed: 1,

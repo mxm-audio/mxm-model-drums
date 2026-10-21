@@ -159,6 +159,54 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
         id: ModelId::CHINA_18_BRUSH,
         label: "China 18 brush",
     },
+    ModelSpec {
+        id: ModelId::HIHAT_FOOT_CHICK,
+        label: "Hi-hat foot chick",
+    },
+    ModelSpec {
+        id: ModelId::HIHAT_FOOT_SPLASH,
+        label: "Hi-hat foot splash",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_19_SIZZLE_EDGE,
+        label: "Ride 19 sizzle edge",
+    },
+    ModelSpec {
+        id: ModelId::SNARE_14_MALLET,
+        label: "Snare 14 mallet",
+    },
+    ModelSpec {
+        id: ModelId::TOM_15_MALLET,
+        label: "Tom 15 mallet",
+    },
+    ModelSpec {
+        id: ModelId::TOM_18_MALLET,
+        label: "Tom 18 mallet",
+    },
+    ModelSpec {
+        id: ModelId::CRASH_17_MALLET,
+        label: "Crash 17 mallet",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_22_MALLET,
+        label: "Ride 22 mallet",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_22_BRUSH,
+        label: "Ride 22 brush",
+    },
+    ModelSpec {
+        id: ModelId::RIDE_19_SIZZLE_BRUSH,
+        label: "Ride 19 sizzle brush",
+    },
+    ModelSpec {
+        id: ModelId::HIHAT_CLOSED_BRUSH,
+        label: "Hi-hat closed brush",
+    },
+    ModelSpec {
+        id: ModelId::HIHAT_OPEN_BRUSH,
+        label: "Hi-hat open brush",
+    },
 ];
 
 /// Init's kit (the owner, 2026-10-16: "please add the drums to the init", "so I dont have to do it

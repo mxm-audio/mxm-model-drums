@@ -23,9 +23,10 @@
 //! interact. **A choke is its own build, or a grab** ([`Grab`]): the crashes' chokes are built from
 //! their own takes (the owner, 2026-10-16: the grab's "soft and generic washy"), the china's is its
 //! cymbal's own patch, each voice falling from the moment the hand lands, measured from its chokes.
-//! **A choke group closes a hi-hat** ([`Close`]): an open or half-open hat's ring falls from the cut
-//! as the closed hat damps its own (the owner, 2026-10-17: "the choke on the open hihat is very
-//! sudden"); any other ring a group cuts ends through the de-click.
+//! **A choke group closes a hi-hat** ([`Close`]): a hat ringing open (open, half open, its foot
+//! splash, brushed open) falls from the cut as the closed hat damps its own (the owner, 2026-10-17:
+//! "the choke on the open hihat is very sudden"); any other ring a group cuts ends through the
+//! de-click.
 //!
 //! **A silent slot costs nothing but a check.** It is not rendered, routed or metered, and the
 //! kit LFOs' values are worked out only when a sounding slot's Level or Pan, or a hit, reads them;
@@ -213,6 +214,18 @@ impl ModelId {
     pub const RIDE_22_EDGE: Self = Self(34);
     pub const CHINA_18_MALLET: Self = Self(35);
     pub const CHINA_18_BRUSH: Self = Self(36);
+    pub const HIHAT_FOOT_CHICK: Self = Self(37);
+    pub const HIHAT_FOOT_SPLASH: Self = Self(38);
+    pub const RIDE_19_SIZZLE_EDGE: Self = Self(39);
+    pub const SNARE_14_MALLET: Self = Self(40);
+    pub const TOM_15_MALLET: Self = Self(41);
+    pub const TOM_18_MALLET: Self = Self(42);
+    pub const CRASH_17_MALLET: Self = Self(43);
+    pub const RIDE_22_MALLET: Self = Self(44);
+    pub const RIDE_22_BRUSH: Self = Self(45);
+    pub const RIDE_19_SIZZLE_BRUSH: Self = Self(46);
+    pub const HIHAT_CLOSED_BRUSH: Self = Self(47);
+    pub const HIHAT_OPEN_BRUSH: Self = Self(48);
 
     /// Whether this build plays the model.
     #[must_use]
@@ -301,7 +314,7 @@ pub struct Fall {
 }
 
 /// The models this build plays, in ID order (the brief, Appendix A).
-pub const MODELS: [Model; 34] = [
+pub const MODELS: [Model; 46] = [
     Model {
         id: ModelId::RINGING_KICK,
         reference: ringing_kick::reference,
@@ -619,6 +632,114 @@ pub const MODELS: [Model; 34] = [
         grab: None,
         struck_at: None,
         close: None,
+    },
+    Model {
+        id: ModelId::HIHAT_FOOT_CHICK,
+        reference: kit::hihat_foot_chick::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::HIHAT_FOOT_SPLASH,
+        reference: kit::hihat_foot_splash::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: Some(HIHAT_PEDAL),
+    },
+    Model {
+        id: ModelId::RIDE_19_SIZZLE_EDGE,
+        reference: kit::ride_19_sizzle_edge::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::SNARE_14_MALLET,
+        reference: kit::snare_14_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_15_MALLET,
+        reference: kit::tom_15_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_18_MALLET,
+        reference: kit::tom_18_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::CRASH_17_MALLET,
+        reference: kit::crash_17_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::RIDE_22_MALLET,
+        reference: kit::ride_22_mallet::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::RIDE_22_BRUSH,
+        reference: kit::ride_22_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::RIDE_19_SIZZLE_BRUSH,
+        reference: kit::ride_19_sizzle_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::HIHAT_CLOSED_BRUSH,
+        reference: kit::hihat_closed_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::HIHAT_OPEN_BRUSH,
+        reference: kit::hihat_open_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: Some(HIHAT_PEDAL),
     },
 ];
 

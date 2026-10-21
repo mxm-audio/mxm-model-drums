@@ -581,6 +581,18 @@ fn an_unavailable_current_id_is_shown_but_never_offered() {
             "Ride 22 edge",
             "China 18 mallet",
             "China 18 brush",
+            "Hi-hat foot chick",
+            "Hi-hat foot splash",
+            "Ride 19 sizzle edge",
+            "Snare 14 mallet",
+            "Tom 15 mallet",
+            "Tom 18 mallet",
+            "Crash 17 mallet",
+            "Ride 22 mallet",
+            "Ride 22 brush",
+            "Ride 19 sizzle brush",
+            "Hi-hat closed brush",
+            "Hi-hat open brush",
         ]
     );
 }

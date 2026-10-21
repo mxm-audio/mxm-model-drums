@@ -121,7 +121,9 @@ technique or paper it comes from.
 - `docs/hand-tuning-a-drum.md`: tuning a drum's sound by hand against its recording: the loop, the
   readings, the patch's levers and what they found on Big Rusty's kick and snare (2026-10-14) and
   the kit's articulations (2026-10-16; the owner's second notes on them 2026-10-17, his third
-  2026-10-20: raised lines, table lines heard as dings, the sizzle takes' late rivets).
+  2026-10-20: raised lines, table lines heard as dings, the sizzle takes' late rivets; his fourth
+  2026-10-21: the octaves under the bands, tables off at −80 dB and at full level from 0 ms, exact
+  give-backs).
 - `plans/`: the plans of work since the split. `plan-synth-snare.md` is the snare by TWF, and the
   tool that builds a TWF patch from a recorded drum (2026-10-08).
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,
@@ -190,6 +192,6 @@ are checked later, together.
 
 | Doc | Scope |
 |---|---|
-| [`crates/mxm-model-drums-dsp/AGENTS.md`](crates/mxm-model-drums-dsp/AGENTS.md) | mxm-model-drums' DSP: the sixteen-slot engine, its models built when a slot asks for them, the TWF snare, the Damped kick, Big Rusty's kit (models 6–21, its articulations 22–36) and the Ringing kick (the synthesized kick at its tuned reference, twenty general controls), beside the plan's P1a impact spike: air-loaded batter and resonant heads coupled by the shell's air, a Hunt–Crossley striker, the calibrated glide and upward cascade, dense residual, snare wires and near-field microphone, and the reference kick and snare fitted to research-only recordings |
+| [`crates/mxm-model-drums-dsp/AGENTS.md`](crates/mxm-model-drums-dsp/AGENTS.md) | mxm-model-drums' DSP: the sixteen-slot engine, its models built when a slot asks for them, the TWF snare, the Damped kick, Big Rusty's kit (models 6–21, its articulations 22–48) and the Ringing kick (the synthesized kick at its tuned reference, twenty general controls), beside the plan's P1a impact spike: air-loaded batter and resonant heads coupled by the shell's air, a Hunt–Crossley striker, the calibrated glide and upward cascade, dense residual, snare wires and near-field microphone, and the reference kick and snare fitted to research-only recordings |
 | [`plugins/AGENTS.md`](plugins/AGENTS.md) | Shared plugin conventions: nice-plug, the init patch, presets, `process()` rules, the editor contract, and installing a bundle in a DAW |
 | [`plugins/mxm-model-drums/AGENTS.md`](plugins/mxm-model-drums/AGENTS.md) | Model-drums identity, the 650 permanent parameters (twenty general controls and four routes a slot), Kit/chromatic event ownership read at the strike, two output layouts, Init, telemetry, and the reflowing editor with the model's names and route rows; bundled and validated |

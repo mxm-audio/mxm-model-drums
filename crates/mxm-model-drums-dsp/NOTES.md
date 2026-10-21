@@ -481,12 +481,14 @@ each.
   Its draws are each strike's own, from SplitMix64 seeded with the rattle's settings too: from the
   patches' one shared seed every sound's first kicks fell in step. The light brush strokes' takes
   do not rattle, and theirs is off.
-- **The articulations the owner approved on 2026-10-19** (models 29–36, and the built crash chokes
-  in 22 and 23): each drum whose every row he approved, its build found by rendering it through the
-  fit's `page` mode and matching each strength to the page's audio, onset-aligned and gain fitted
-  (−110 dB or further for all ten), then stored in `target/approved/` and exported by its own
-  folder's fit (`export-spec`). The drums with a row still marked stay on the page until every row
-  passes; their approved rows' audio is kept beside the site.
+- **The articulations the owner approved on 2026-10-19 and 2026-10-21** (models 29–36 and the
+  built crash chokes in 22 and 23; then 37–48, and the sizzle crash's rattle in 16): each drum whose
+  every row he approved, its build found by rendering it through the fit's `page` mode and matching
+  each strength to the page's audio, onset-aligned and gain fitted (−110 dB or further), then stored
+  in `target/approved/` and exported by its own folder's fit (`export-spec`). The drums with a row
+  still marked stay on the page until every row passes; their approved rows' audio is kept beside
+  the site. The hi-hats that ring open, the foot splash and the open brush among them, close as the
+  open hat does (`Model::close`).
 - **What `clap-validator` found** (2026-10-16), each with a probe beside the kit's tests:
   - *A host's audio thread can be small.* A strike built the patch's copies on the stack: under
     controls, read at its velocity, under the controls again, each 11 kB with a cymbal's metal, and a

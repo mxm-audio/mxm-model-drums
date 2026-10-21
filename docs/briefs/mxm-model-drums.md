@@ -75,7 +75,7 @@ Relationships to understand without a manual:
 - **A hit is its own velocity.** No accent. Velocity moves the sound as a softer stroke does —
   lower, darker, less beater, more ring (the model's reference) — and the Velocity control scales that.
 - **Choke is an assignment.** Slots sharing a Choke Group cut each other through the de-click;
-  nothing chokes unless assigned. An open or half-open hi-hat cut is closed instead: its ring falls as the
+  nothing chokes unless assigned. A hi-hat that rings open (open, half open, its foot splash, brushed open) cut is closed instead: its ring falls as the
   closed hat damps its own (`Model::close`, 2026-10-17).
 
 ## 4. Play view
@@ -262,7 +262,7 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 13 | Hi-hat closed | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 14-inch hi-hat, closed (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 14 | Hi-hat open | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 14-inch hi-hat, open (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 15 | Crash 17 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 17-inch crash (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
-| 16 | Crash 17 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 17-inch crash with sizzles (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 16 | Crash 17 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 17-inch crash with sizzles (Big Rusty's kit): its soft, middle and hard layers each read; its rivets' rattle (`Rattle`) fitted to the takes and its hiss cut where the take is at its floor | Owner: every hit approved (2026-10-12), with its rattle (2026-10-21) | **Available** |
 | 17 | Ride 22 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 22-inch ride on its bow (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 18 | Ride 22 bell | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 22-inch ride on its bell (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 19 | Ride 19 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 19-inch ride with sizzles (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
@@ -283,8 +283,20 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 34 | Ride 22 edge | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 22-inch ride struck on its edge (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand, its hiss cut where the take is at its floor | Owner: every hit approved (2026-10-19) | **Available** |
 | 35 | China 18 mallet | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 18-inch china struck with mallets (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-19) | **Available** |
 | 36 | China 18 brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 18-inch china struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-19) | **Available** |
+| 37 | Hi-hat foot chick | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch hi-hat closed by its pedal alone (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 38 | Hi-hat foot splash | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch hi-hat's foot splashes, the pedal pressed and let go (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand. Its choke group closes it as the open hat's | Owner: every hit approved (2026-10-21) | **Available** |
+| 39 | Ride 19 sizzle edge | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 19-inch ride with sizzles struck on its edge (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand, its rivets' rattle (`Rattle`) fitted to the takes | Owner: every hit approved (2026-10-21) | **Available** |
+| 40 | Snare 14 mallet | Snare | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch snare struck with mallets (Big Rusty's kit, its top microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 41 | Tom 15 mallet | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 15-inch tom struck with mallets (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 42 | Tom 18 mallet | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 18-inch tom struck with mallets (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 43 | Crash 17 mallet | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 17-inch crash struck with mallets (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 44 | Ride 22 mallet | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 22-inch ride struck with mallets (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 45 | Ride 22 brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 22-inch ride struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 46 | Ride 19 sizzle brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 19-inch ride with sizzles struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand, its rivets' rattle (`Rattle`) fitted to the takes | Owner: every hit approved (2026-10-21) | **Available** |
+| 47 | Hi-hat closed brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch hi-hat closed, struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 48 | Hi-hat open brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch hi-hat open, struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand. Its choke group closes it as the open hat's | Owner: every hit approved (2026-10-21) | **Available** |
 
-Later models take IDs 37 onward in the order they render.
+Later models take IDs 49 onward in the order they render.
 
 ## The Ringing kick's controls
 
@@ -360,7 +372,7 @@ Later models take IDs 37 onward in the order they render.
 
 # Event and capability contracts
 
-## The kit's controls (models 6–36)
+## The kit's controls (models 6–48)
 
 | Control | Panel name | Moves (`Controls`) |
 |---|---|---|
