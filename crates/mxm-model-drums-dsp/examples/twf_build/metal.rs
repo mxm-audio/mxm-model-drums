@@ -660,7 +660,11 @@ fn early_power(curves: &[[f64; METAL_KNOTS]; METAL_BANDS]) -> f64 {
 /// first half-second taken out (the velocity sets it); the difference held within `SOFTER_DB`,
 /// and where either take has gone quiet, none. Its tick likewise, its tables (`softer_tables`),
 /// each tabled line against its table, as `softer_tables` reads a table of that line alone, and
-/// its own tone (`read_tone`), the take whole, the tables' lines left out.
+/// its own tone (`read_tone`), the take whole, the tables' lines left out. The strike's table is
+/// not read late: its lines are gone in tens of milliseconds, so what `softer_tables` reads at their
+/// pitches from a quarter-second on is other lines and noise, which set the 18-inch tom mallet's
+/// and the ride brush's soft strike tables (2026-10-22); its level at a softer strike is the meet's,
+/// read in the strike (`LOWS_S`).
 fn softer_reading(
     m: &Metal,
     hard_whole: &[[f64; METAL_KNOTS]; METAL_BANDS],
@@ -668,14 +672,26 @@ fn softer_reading(
     soft: &[f64],
     rate: f64,
     tables: &[Vec<f64>],
+    strike_table: Option<usize>,
 ) -> MetalSofter {
     let tabled = tables.concat();
+    let late: Vec<Vec<f64>> = tables
+        .iter()
+        .enumerate()
+        .map(|(n, lines)| {
+            if Some(n) == strike_table {
+                Vec::new()
+            } else {
+                lines.clone()
+            }
+        })
+        .collect();
     let soft_whole = curves_of(soft, rate, m, &tabled);
     let level = 10.0 * (early_power(&soft_whole) / early_power(hard_whole).max(1e-30)).log10();
-    let read = softer_tables(hard, soft, rate, tables, level);
+    let read = softer_tables(hard, soft, rate, &late, level);
     let mut tone = read_tone(soft, rate, m, &tabled);
     if let Some(tone) = tone.as_mut() {
-        for (n, lines) in tables.iter().enumerate().take(TABLES) {
+        for (n, lines) in late.iter().enumerate().take(TABLES) {
             for (k, &hz) in lines.iter().enumerate().take(OVERTONES) {
                 let (db, _) = softer_tables(hard, soft, rate, &[vec![hz]], level)[0];
                 tone.tables_db[n][k] = (db - read[n].0).clamp(SOFTER_DB.0, SOFTER_DB.1);
@@ -1435,14 +1451,26 @@ pub(crate) fn build_metal(
     // The lead line, the take's rest pitch, glides as the drum route's does, and so does its table:
     // the 14-inch tom's settles from 99 to 95.6 Hz over its first 100 ms.
     let lead = laws.first().copied();
-    // Each table's slow stage, read from its lines late in the take.
+    // Each table's slow stage, read from its lines late in the take; not the strike's, whose lines
+    // are gone in tens of milliseconds: read late, the 20 ms tables of seven of Big Rusty's
+    // articulations took a tail from what else rang at their pitches (the sizzle ride mallet's 209 Hz
+    // a 5 % one at 13.9 s, rung 18 dB over its take; the open hi-hat brush's 104 and 118 Hz, 21-36
+    // dB over), which the hand then took back (2026-10-22).
     let ring = &c.x[c.onset..];
     let tabled_held: Vec<Vec<Held>> = groups
         .iter()
         .map(|g| held_lines(ring, c.rate, &g.lines))
         .collect();
     let mut late_read = vec![false; groups.len()];
-    for ((g, held), read) in groups.iter_mut().zip(&tabled_held).zip(&mut late_read) {
+    for (gi, ((g, held), read)) in groups
+        .iter_mut()
+        .zip(&tabled_held)
+        .zip(&mut late_read)
+        .enumerate()
+    {
+        if Some(gi) == strike_table {
+            continue;
+        }
         let late: Vec<Vec<(f64, f64)>> = held.iter().map(|h| h.late.clone()).collect();
         if let Some((t60, tail, tail_s)) = late_tail(g, &late) {
             (g.t60, g.tail, g.tail_s) = (t60, tail, tail_s);
@@ -1587,7 +1615,15 @@ pub(crate) fn build_metal(
         let Some(ct) = mxm_listening::parts::Context::new(&t.first.samples, t.first.rate) else {
             continue;
         };
-        m.softer[i] = softer_reading(&m, &hard_whole, ring, &ct.x[ct.onset..], ct.rate, &table_hz);
+        m.softer[i] = softer_reading(
+            &m,
+            &hard_whole,
+            ring,
+            &ct.x[ct.onset..],
+            ct.rate,
+            &table_hz,
+            strike_table,
+        );
         let moved: Vec<String> = (0..METAL_BANDS)
             .map(|b| {
                 format!(
