@@ -235,6 +235,9 @@ impl ModelId {
     pub const CRASH_17_SIZZLE_BRUSH: Self = Self(55);
     pub const SNARE_14_EDGE: Self = Self(56);
     pub const TOM_18_BRUSH: Self = Self(57);
+    pub const HIHAT_QUARTER_OPEN: Self = Self(58);
+    pub const TOM_18_RIM_CLICK: Self = Self(59);
+    pub const TOM_15_BRUSH: Self = Self(60);
 
     /// Whether this build plays the model.
     #[must_use]
@@ -323,7 +326,7 @@ pub struct Fall {
 }
 
 /// The models this build plays, in ID order (the brief, Appendix A).
-pub const MODELS: [Model; 55] = [
+pub const MODELS: [Model; 58] = [
     Model {
         id: ModelId::RINGING_KICK,
         reference: ringing_kick::reference,
@@ -825,6 +828,33 @@ pub const MODELS: [Model; 55] = [
     Model {
         id: ModelId::TOM_18_BRUSH,
         reference: kit::tom_18_brush::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::HIHAT_QUARTER_OPEN,
+        reference: kit::hihat_quarter_open::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: Some(HIHAT_PEDAL),
+    },
+    Model {
+        id: ModelId::TOM_18_RIM_CLICK,
+        reference: kit::tom_18_rim_click::reference,
+        controls: kit::controls,
+        rings_on: true,
+        grab: None,
+        struck_at: None,
+        close: None,
+    },
+    Model {
+        id: ModelId::TOM_15_BRUSH,
+        reference: kit::tom_15_brush::reference,
         controls: kit::controls,
         rings_on: true,
         grab: None,

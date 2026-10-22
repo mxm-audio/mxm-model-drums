@@ -9,8 +9,8 @@ instrument: realism is the goal, physical modelling one of its tools (the owner,
 Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
 (both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
-- **Status:** the sixteen-slot engine (`engine.rs`) plays fifty-five models: the Ringing kick,
-  the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–57 its articulations,
+- **Status:** the sixteen-slot engine (`engine.rs`) plays fifty-eight models: the Ringing kick,
+  the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–60 its articulations,
   the brief's Appendix A). Beside them the P1a spike's physical membrane voice and three reference
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
@@ -48,7 +48,7 @@ One line each; what every module and example holds, and the costs measured, is i
   and `reference()`, an approved patch's export: `src/ringing_kick.rs` (model 1, tuned; 17–20
   unused), `src/twf_snare.rs` (model 4, built; new noise every strike), `src/damped_kick.rs` (model
   5, built, its soft and middle strikes set by ear; 18–20 unused), and `src/kit.rs` with `src/kit/`
-  (models 6–57, Big Rusty's kit and its articulations, one control set; each module the fit's
+  (models 6–60, Big Rusty's kit and its articulations, one control set; each module the fit's
   `export-spec` of an approved patch in `target/approved/`, its metal and partials exactly). What they share: `src/model.rs`.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
   two voices a slot of a model that restarts (a retrigger's cut ring fades over 5 ms), `RING_VOICES` of one

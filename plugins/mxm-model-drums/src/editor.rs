@@ -1763,6 +1763,12 @@ fn explanation(model: ModelId) -> &'static str {
         "The 14-inch snare struck on its edge: a thinner, ringing crack off the centre; the real edge hit at zero."
     } else if model == ModelId::TOM_18_BRUSH {
         "The 18-inch tom struck with a wire brush: a soft swish over its low note; the real brush at zero."
+    } else if model == ModelId::HIHAT_QUARTER_OPEN {
+        "The 14-inch hi-hat a quarter open: a short, crisp wash just past closed; the real hi-hat at zero."
+    } else if model == ModelId::TOM_18_RIM_CLICK {
+        "The 18-inch tom's rim click, the stick laid on the head and struck on the rim: a deep, hollow knock; the real rim click at zero."
+    } else if model == ModelId::TOM_15_BRUSH {
+        "The 15-inch tom struck with a wire brush: a soft swish over its note; the real brush at zero."
     } else if model == ModelId::OFF {
         "Silent. Mute silences a slot; Off is kept only so a stored slot restores."
     } else {
