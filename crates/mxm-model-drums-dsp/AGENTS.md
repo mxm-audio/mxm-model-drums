@@ -49,7 +49,7 @@ One line each; what every module and example holds, and the costs measured, is i
   unused), `src/twf_snare.rs` (model 4, built; new noise every strike), `src/damped_kick.rs` (model
   5, built, its soft and middle strikes set by ear; 18–20 unused), and `src/kit.rs` with `src/kit/`
   (models 6–60, Big Rusty's kit and its articulations, one control set; each module the fit's
-  `export-spec` of an approved patch in `target/approved/`, its metal and partials exactly). What they share: `src/model.rs`.
+  `export-spec` of an approved patch in `target/approved/`, its metal and partials exactly; **each soft and middle reading at its takes' level against the hard's before it ships**, which the review page cannot hear, as it matches every row's loudness: `docs/hand-tuning-a-drum.md`, "Levels between the strengths"). What they share: `src/model.rs`.
 - `src/engine.rs`: the sixteen-slot engine after `mxm-drum-machine-dsp`'s: trigger and choke groups,
   two voices a slot of a model that restarts (a retrigger's cut ring fades over 5 ms), `RING_VOICES` of one
   that rings on (the kit: a hit quieter than the ring added to it, the older rings faded once a
