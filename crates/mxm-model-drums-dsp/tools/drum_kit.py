@@ -1,9 +1,12 @@
 """A kit's drums built and gated, one at a time at low priority: each drum built from its takes
-(`build --metal yes`), judged by `drum_gate.py`, and put on the review page when it passes. A drum
-that fails stays off, with what fails and the part of it that makes the fault.
+(`build --metal yes`), its levels solved on its parts against its takes (`--solve yes`, the build's
+last step: `twf_build/solve.rs`; the drum as read is kept in its `built/`), judged by
+`drum_gate.py`, and put on the review page when it passes. A drum that fails stays off, with what
+fails and the part of it that makes the fault.
 
     python drum_kit.py <manifest.tsv> <kit.tsv> --out <builds dir> --site <site dir>
         [--kit "Big Rusty"] [--fit EXE] [--listen EXE] [--page-tools DIR] [--lines PATH] [--only a,b]
+        [--solve no]
 
 <kit.tsv>, local like the manifest: one drum a line, tab-separated: its name in the manifest, its
 label on the page, its three rows on the page (a,b,c; the owner's notes and approvals are kept by
@@ -29,12 +32,12 @@ from pathlib import Path
 import drum_gate as gate
 
 
-def build(fit, manifest, drum, out, lines):
-    """The drum built as read into `out/<drum>` (its patch in `out/<drum>/<drum>`); its log beside
-    it. True when it built."""
+def build(fit, manifest, drum, out, lines, solve=True):
+    """The drum built as read into `out/<drum>` (its patch in `out/<drum>/<drum>`), its levels solved
+    unless `solve` is off; its log beside it. True when it built."""
     out.mkdir(parents=True, exist_ok=True)
     args = [str(fit), manifest, "build", "--drum", drum, "--metal", "yes", "--passes", "0",
-            "--out", str(out / drum)]
+            "--solve", "yes" if solve else "no", "--out", str(out / drum)]
     if lines and Path(lines.format(drum=drum)).exists():
         args += ["--lines", lines.format(drum=drum)]
     log = out / f"{drum}.log"
@@ -43,7 +46,7 @@ def build(fit, manifest, drum, out, lines):
     text = log.read_text(encoding="utf-8", errors="replace")
     for line in text.splitlines():
         if any(k in line for k in ("met in its render", "matched to its take", "dropped", "rest pitch", "strike table",
-                                "tick:", "softened", "built:")):
+                                "tick:", "softened", "built:", "levers moved", "solved:")):
             print(f"  {line.strip()}")
     return "built:" in text
 
@@ -92,6 +95,8 @@ def main():
     ap.add_argument("--page-tools", type=Path, default=gate.PAGE_TOOLS)
     ap.add_argument("--lines", help="reuse the lines an earlier build read: a path with {drum} in it")
     ap.add_argument("--only", help="these drums of the list, a,b")
+    ap.add_argument("--solve", default="yes", choices=("yes", "no"),
+                    help="solve each build's levels on its parts (the default)")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     gate.lower_priority()
@@ -106,7 +111,7 @@ def main():
         if only and drum not in only:
             continue
         print(f"\n=== {label} ({drum}): building")
-        if not build(fit, args.manifest, drum, args.out.resolve(), args.lines):
+        if not build(fit, args.manifest, drum, args.out.resolve(), args.lines, args.solve == "yes"):
             summary.append(f"{label}: did not build, see {args.out / (drum + '.log')}")
             waiting[drum] = (label, "it did not build")
             continue
