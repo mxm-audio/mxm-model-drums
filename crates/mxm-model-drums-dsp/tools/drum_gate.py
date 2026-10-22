@@ -50,7 +50,20 @@ from scipy.signal import butter, find_peaks, sosfiltfilt
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-WORKSPACE = REPO.parents[1]
+
+
+def find_workspace():
+    """The folder the other repositories sit in: `$MXM_WORKSPACE`, else the nearest one above this
+    repository holding mxm-tools (a worktree beside it has none above it)."""
+    if os.environ.get("MXM_WORKSPACE"):
+        return Path(os.environ["MXM_WORKSPACE"])
+    for p in REPO.parents:
+        if (p / "tools" / "mxm-tools").is_dir():
+            return p
+    return REPO.parent
+
+
+WORKSPACE = find_workspace()
 FIT = REPO / "target" / "release" / "examples" / "model_drums_kick_synth_fit.exe"
 LISTEN = WORKSPACE / "tools" / "mxm-tools" / "target" / "release" / "listen.exe"
 PAGE_TOOLS = WORKSPACE / "instruments" / "mxm-drum-machine" / "crates" / "mxm-drum-machine-dsp"
@@ -58,7 +71,8 @@ STRENGTHS = ("soft", "middle", "hard")
 
 # How far past the takes' own each measure may go before the hit fails (missing lines, dB louder,
 # the strike's highs in dB either way) or is flagged (the octaves, coarse: a single window decides).
-MARGINS = {"missing": 2, "louder_db": 10.0, "strike_db": 3.0, "octave_db": 8.0, "pitch": 0.03}
+MARGINS = {"missing": 2, "louder_db": 10.0, "strike_db": 3.0, "octave_db": 8.0, "pitch": 0.03,
+           "sustain_db": 8.0}
 
 # Where the take is down to its noise floor, the model's highs stand at least this far under it, dB:
 # the recording's hiss is not the drum (the owner, 2026-10-13: "this sounds like you have recreated
@@ -72,6 +86,10 @@ HISS_BANDS = [(2000, 4000), (4000, 8000), (8000, 16000)]
 # last of a ring the file cuts (the ride edge's 2-4 kHz, still falling at 10 s, 2026-10-16).
 HISS_FLOOR_S = 1.2
 HISS_AFTER_S = 0.5
+# A band of the take is at its floor only where its level falls slower than this over its last
+# `HISS_FLOOR_S`, dB/s: the takes' hiss falls under 1.3 dB over its last second (the build's floor,
+# `twf_build/metal.rs`).
+HISS_FLAT_DB_S = 1.3
 # The strike's click: high-passed here, over this long from the onset; a kick's beater peaks 3.5-4.5 ms in.
 STRIKE_HZ = 2000
 STRIKE_S = 0.005
@@ -243,34 +261,106 @@ def rattle_of_frames(e):
             wander)
 
 
-def hiss(m, o, rate):
+def hiss_bands(m, o, rate):
     """The model's highs where the take is down to its floor, band by band (`HISS_BANDS`): in each band,
     once the take's own level there has been within 3 dB of its last 0.5 s for `HISS_AFTER_S`, the
-    model's level there against that floor, dB, its loudest 200 ms window; the worst band. None where
-    no band of the take comes down to its floor. A take that rings to its end in a band (a ride, the
-    sizzles), or reaches its last level less than `HISS_FLOOR_S` before its end, is not read there: its
-    last level is its ring, not its hiss (2026-10-16; read as one 2-16
-    kHz band, the crash choke's takes were "down" at 1 s by their highs while their 2-3.5 kHz rang to
-    2.4 s, and a model ringing with them failed). A model's ring passes through the floor's level on
-    its way down."""
+    model's level there against that floor, dB, its loudest 200 ms window, and when the take came down:
+    {band: (dB, s)}. A take that rings to its end in a band (a ride, the sizzles), or reaches its last
+    level less than `HISS_FLOOR_S` before its end, is not read there: its last level is its ring, not
+    its hiss (2026-10-16; read as one 2-16 kHz band, the crash choke's takes were "down" at 1 s by
+    their highs while their 2-3.5 kHz rang to 2.4 s, and a model ringing with them failed). Nor is one
+    still falling over its last `HISS_FLOOR_S` faster than `HISS_FLAT_DB_S`: a sizzle's rivets fall a
+    little to the end of its file, within 3 dB of their last level for seconds, and cut as its hiss
+    the sizzle ride mallet's model went silent from 2.5 s where its take rings to 10 s (2026-10-20).
+    A model's ring passes through the floor's level on its way down."""
     def level(x, a, b, lo, hi):
         seg = x[int(a * rate):int(b * rate)]
         s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
         f = np.fft.rfftfreq(len(seg), 1 / rate)
         return 10 * np.log10(s[(f >= lo) & (f < hi)].mean() + 1e-30)
     end = min(len(m), len(o)) / rate
+    out = {}
     if end < 1.0:
-        return None
-    worst = None
+        return out
     for lo, hi in HISS_BANDS:
         floor = level(o, end - 0.5, end, lo, hi)
         down = next((t for t in np.arange(0.3, end - 0.2, 0.1) if level(o, t, t + 0.2, lo, hi) - floor <= 3), None)
         if down is None or down > end - HISS_FLOOR_S:
             continue
+        ts = np.arange(end - HISS_FLOOR_S, end - 0.25 + 1e-9, 0.25)
+        if len(ts) >= 3 and np.polyfit(ts, [level(o, t, t + 0.25, lo, hi) for t in ts], 1)[0] < -HISS_FLAT_DB_S:
+            continue
         there = [level(m, t, t + 0.2, lo, hi) - floor for t in np.arange(down + HISS_AFTER_S, end - 0.2, 0.1)]
         if there:
-            worst = max(there) if worst is None else max(worst, max(there))
-    return worst
+            out[(lo, hi)] = (max(there), float(down))
+    return out
+
+
+def hiss(m, o, rate):
+    """`hiss_bands`' worst band, dB over the take's floor; None where no band of the take comes down
+    to its floor."""
+    bands = hiss_bands(m, o, rate)
+    return max((db for db, _ in bands.values()), default=None)
+
+
+# A take's sustain: the share of its energy from `SUSTAIN_FROM_S` on, in the bands over 250 Hz (under
+# them a take holds other drums ringing and the room: the snare edge's soft take, a 40 Hz hum as loud
+# late as its body), the model's against the take's, dB. Without it the gate passed a brush's flutter
+# modelled as a 50 ms click against a 6 s gesture, and a release 15 dB under its take from 150 ms
+# (2026-10-22): every other measure reads the first second or the lines. Weighed by energy, a quiet
+# tail a model leaves a little short does not count against a sound heard whole: read as the median
+# of quarter-seconds instead, 21 of 51 approved layers (toms, brushes, the ride mallet) failed.
+SUSTAIN_FROM_S = 0.15
+SUSTAIN_HZ = 250.0
+
+
+def sustain(m, o, rate):
+    """The model's share of its energy over `SUSTAIN_HZ` from `SUSTAIN_FROM_S` against the take's, dB,
+    to where both run (the page renders a model 10 s at most, and a ride's take rings longer); None
+    where they are too short."""
+    end = min(len(o), len(m))
+    if end < int(2 * SUSTAIN_FROM_S * rate):
+        return None
+    sos = butter(4, SUSTAIN_HZ, btype="high", fs=rate, output="sos")
+    def share(x):
+        y = sosfiltfilt(sos, x[:end]) ** 2
+        return np.sum(y[int(SUSTAIN_FROM_S * rate):]) / max(np.sum(y), 1e-30)
+    return float(10 * np.log10(max(share(m), 1e-12) / max(share(o), 1e-12)))
+
+
+# The strike's lines, both ways: the owner's "cowbell", "ding", "gong", "ping" and "a fine ping the
+# model is missing" were lines in the attack (2026-10-19 to 10-21), which `louder_lines` (40-400 Hz
+# from 0.1 s) never sees. A Hann over each window (`ATTACK_WINDOWS`: the strike's ring 300 Hz-8 kHz
+# over 10-250 ms, its top 2-16 kHz over its first 60 ms); each sound's eight strongest lines standing
+# `ATTACK_PROMINENCE_DB` over their surroundings, within `ATTACK_SPAN_DB` of the louder's strongest,
+# and the other's level at each, its strongest within 0.4 %.
+ATTACK_WINDOWS = [(0.01, 0.25, 300.0, 8000.0), (0.0, 0.06, 2000.0, 16000.0)]
+ATTACK_PROMINENCE_DB = 8.0
+ATTACK_SPAN_DB = 30.0
+ATTACK_OVER_DB = 10.0
+
+
+def attack_lines(m, o, rate):
+    """The strike's lines in each window: `[(window, [(Hz, model dB, take dB)] for the model's lines,
+    [(Hz, take dB, model dB)] for the take's)]`, dB against the louder's strongest line there."""
+    out = []
+    for t0, t1, lo, hi in ATTACK_WINDOWS:
+        def spectrum(x):
+            seg = x[int(t0 * rate):int(t1 * rate)]
+            s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18)) ** 2
+            return np.fft.rfftfreq(1 << 18, 1 / rate), 10 * np.log10(s + 1e-30)
+        f, sm = spectrum(m)
+        _, so = spectrum(o)
+        k = np.where((f > lo) & (f < min(hi, 0.45 * rate)))[0]
+        top = max(sm[k].max(), so[k].max())
+        res = max(2.0 / (t1 - t0), 1.5)
+        at = lambda s_, hz: s_[(f >= hz - max(res, 0.004 * hz)) & (f <= hz + max(res, 0.004 * hz))].max() - top
+        def strongest(s_):
+            pk, _ = find_peaks(s_[k], prominence=ATTACK_PROMINENCE_DB)
+            return [f[k][q] for q in sorted(pk, key=lambda q: -s_[k][q])[:8] if s_[k][q] > top - ATTACK_SPAN_DB]
+        out.append(((t0, t1, lo, hi), [(hz, at(sm, hz), at(so, hz)) for hz in strongest(sm)],
+                    [(hz, at(so, hz), at(sm, hz)) for hz in strongest(so)]))
+    return out
 
 
 def strike_highs(m, o, rate):
@@ -347,9 +437,12 @@ class Parts:
                           else m[0], self.named, flags=re.M)
             (d / "build" / self.drum / "fit-named.tsv").write_text(text, encoding="utf-8")
             metal = d / "build" / self.drum / "metal.tsv"
+            # Every reading's tick, the softer ones' too (`softer` slot velocity tick): with only the
+            # hardest's off, a soft or middle hit's tick was read as the bands'.
             if no_tick and metal.exists():
-                metal.write_text(re.sub(r"^strike\t\S+$", "strike\t0", metal.read_text(encoding="utf-8"),
-                                        flags=re.M), encoding="utf-8")
+                text = re.sub(r"^strike\t\S+$", "strike\t0", metal.read_text(encoding="utf-8"), flags=re.M)
+                metal.write_text(re.sub(r"^(softer\t\S+\t\S+)\t\S+$", r"\1\t0", text, flags=re.M),
+                                 encoding="utf-8")
             subprocess.run([str(self.fit), self.manifest, "page", "--drum", self.drum, "--rung", "14", "--from",
                             str(d / "build"), "--site", str(d / "render")], check=True, capture_output=True)
             self.renders[name] = d / "render" / "audio"
@@ -450,7 +543,8 @@ def measure(m, o, rate, listen, work, name):
     write_24(b, m * common, rate)
     missing, rest, top = listened(listen, a, b, work / f"{name}.md")
     return {"missing": missing, "rest": rest, "top": top, "louder": louder_lines(m, o, rate),
-            "strike_db": strike_highs(m, o, rate), "octave": octave_miss(m, o, rate), "hiss": hiss(m, o, rate)}
+            "strike_db": strike_highs(m, o, rate), "octave": octave_miss(m, o, rate), "hiss": hiss(m, o, rate),
+            "sustain": sustain(m, o, rate), "attack": attack_lines(m, o, rate)}
 
 
 # --- The verdict -------------------------------------------------------------------------------
@@ -479,6 +573,22 @@ def verdict(model, takes):
     if model.get("hiss") is not None and model["hiss"] > -FLOOR_UNDER_DB:
         fails.append(f"rings the recording's hiss: its highs where the take is down to its floor stand "
                      f"{model['hiss']:+.0f} dB against it (at most {-FLOOR_UNDER_DB:.0f})")
+    if model.get("sustain") is not None:
+        room = abs(takes.get("sustain") or 0.0) + MARGINS["sustain_db"]
+        if model["sustain"] < -room:
+            fails.append(f"too short: {model['sustain']:+.0f} dB under the take over its sustain "
+                         f"(two takes {takes.get('sustain') or 0.0:+.0f})")
+        elif model["sustain"] > room:
+            flags.append(f"its sustain {model['sustain']:+.0f} dB over the take's (two takes "
+                         f"{takes.get('sustain') or 0.0:+.0f})")
+    yard = {w: max((me - take for _, me, take in mine), default=0.0) for w, mine, _ in takes.get("attack") or []}
+    for w, mine, _ in model.get("attack") or []:
+        when = f"{1000 * w[0]:.0f}-{1000 * w[1]:.0f} ms"
+        room = ATTACK_OVER_DB + max(yard.get(w, 0.0), 0.0)
+        for hz, me, take in mine:
+            if me - take >= room:
+                flags.append(f"a line in the strike ({when}): {hz:.0f} Hz {me - take:+.0f} dB over the take "
+                             f"(two takes' worst {yard.get(w, 0.0):+.0f})")
     miss, t, lo = model["octave"]
     if abs(miss) > abs(takes["octave"][0]) + MARGINS["octave_db"]:
         flags.append(f"its {lo}-{2 * lo} Hz octave {miss:+.0f} dB at {t} s (two takes {takes['octave'][0]:+.0f})")
@@ -546,6 +656,8 @@ def measures_html(model, takes):
              + (" (two takes disagree on a pitch here)." if takes["rest"] else "."))
     hiss_text = ("" if model.get("hiss") is None else
                  f" Its highs where the recording is down to its hiss: {model['hiss']:+.0f} dB against it.")
+    if model.get("sustain") is not None:
+        hiss_text += f" Its sustain {model['sustain']:+.0f} dB against the take&rsquo;s."
     return (f"{lines} Lines louder than the take: {louder}. The strike&rsquo;s highs "
             f"{model['strike_db']:+.0f} dB (two takes {takes['strike_db']:+.0f}). {pitch} Octaves: at most "
             f"{abs(model['octave'][0]):.0f} dB off (two takes {abs(takes['octave'][0]):.0f}).{hiss_text}")
@@ -613,8 +725,28 @@ def write_page(site, tools, state):
 
 # --- One drum ----------------------------------------------------------------------------------
 
+# A line raised this far over its reading, dB, by its trim or a softer reading's table line: the
+# build's raises to fill the gate's "lacks" were the bells, dings and gongs the owner heard
+# (2026-10-19 to 10-21; 311 of 332 trims the hand changed it lowered).
+RAISED_DB = 6.0
+
+
+def raised(build, drum, slot):
+    """The reading's lines raised over `RAISED_DB` in the patch, as a flag."""
+    path = Path(build) / drum / "metal.tsv"
+    if not path.exists():
+        return []
+    rows = [r.split("\t") for r in path.read_text(encoding="utf-8").splitlines()]
+    trims = [float(r[4]) for r in rows if r[0] == "exact" and slot == 2 and float(r[2]) > 0]
+    trims += [float(r[5]) for r in rows if r[0] == "softer_exact" and r[1] == str(slot) and float(r[3]) > 0]
+    lines = [float(r[4]) for r in rows if r[0] == "softer_line" and r[1] == str(slot)]
+    up = [v for v in trims + lines if v > RAISED_DB]
+    return [f"{len(up)} of its lines raised over {RAISED_DB:.0f} dB (up to {max(up):+.0f}): read them in the "
+            f"strike before trusting them"] if up else []
+
+
 NO_TAKE = {"missing": [], "rest": None, "top": [], "louder": [], "strike_db": 0.0, "octave": (0.0, 0, 0),
-           "hiss": None}
+           "hiss": None, "sustain": None, "attack": []}
 
 
 def judge(fit, listen, manifest, build, drum, work, label, say=print):
@@ -647,6 +779,7 @@ def judge(fit, listen, manifest, build, drum, work, label, say=print):
         else:
             yard = NO_TAKE
         fails, flags = verdict(model, yard)
+        flags += raised(build, drum, j if len(layers) == 3 else 2)
         name = f"{label}, {STRENGTHS[j] if len(layers) == 3 else f'layer {layer}'}"
         say(f"\n{name} (layer {layer}): {'FAILS' if fails else 'passes'}")
         for f in fails:
