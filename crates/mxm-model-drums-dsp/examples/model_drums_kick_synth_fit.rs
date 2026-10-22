@@ -7,6 +7,7 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> tune --drum D --rung N --from-fit DIR [--params a,b] [--passes 2] [--out DIR]
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> render --drum D --layer L --rung N --from-fit DIR [--try a=v,…] --out FILE.wav
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum D --rung N --from DIR --site SITE
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> stems --drum D --rung 14 --from DIR [--parts no] --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export --drum D --from-fit DIR > body.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export-spec --drum D --from-fit DIR --model "What it is" > module.rs
@@ -20,6 +21,8 @@
 //! drum's layers to a fine-tuned patch, no hand step on the way. `judge` prints a saved patch's loss
 //! and each layer's established differences as `build` reads them; `shipped` writes the Ringing
 //! kick's reference as a patch, so the hand-tuned kick is judged by the same ruler.
+//! `stems` renders a patch's parts alone, each layer at its velocity, beside the whole
+//! (`twf_build/stems.rs`): what `tools/drum_cells.py` solves a patch's levels on.
 //!
 //! **The plugin's reference.** `export` writes a tuned patch as the body of
 //! `ringing_kick::reference()`, rounded to six figures, and `reference` renders that function beside
@@ -3081,6 +3084,9 @@ fn main() -> Result<(), String> {
             "--step" => first_step = v.parse().map_err(|_| "--step")?,
             "--focus" => focus = v == "yes",
             "--passes" => passes = v.parse().map_err(|_| "--passes")?,
+            "--parts" => {
+                let _ = twf_build::STEM_PARTS.set(v != "no");
+            }
             "--lines" => {
                 let _ = twf_build::LINES.set(PathBuf::from(v));
             }
@@ -3256,6 +3262,16 @@ fn main() -> Result<(), String> {
 
     let mut targets = Vec::new();
     session_targets(&mine, perspective, 0, &mut targets)?;
+    // A sound recorded at one strength (a pedal's click, a brush's flutter, a choke) or two: its
+    // loudest layer is the hardest, which `session_targets` leaves out where it repeats the one
+    // before. Without softer readings the voice plays the hardest at every velocity, the velocity
+    // its level (`Model::struck_at`): what a relabelled manifest of the take 8 and 16 dB down and its
+    // readings copied made of Big Red's eleven such sounds (2026-10-22), read from the take itself.
+    if !targets.iter().any(|t| t.slot == 2) {
+        if let Some(loudest) = targets.iter_mut().max_by_key(|t| t.layer) {
+            loudest.slot = 2;
+        }
+    }
     let problem = SynthProblem {
         drum: drum.clone(),
         targets,
@@ -3353,6 +3369,7 @@ fn main() -> Result<(), String> {
             }
             report(&problem, &x, rung, &out)
         }
+        "stems" => twf_build::write_stems(&problem, &start, &out),
         "page" => {
             let signs = signs_for(&problem, &start);
             let audio = site.join("audio");

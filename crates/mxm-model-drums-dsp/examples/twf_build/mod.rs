@@ -25,9 +25,11 @@
 use super::*;
 
 mod metal;
+mod stems;
 pub(super) use metal::{build_metal, read_metal_file};
 use mxm_listening::compare::Comparison;
 use mxm_model_drums_dsp::synth_kick::BANK_OFF_DB;
+pub(super) use stems::{PARTS as STEM_PARTS, write_stems};
 
 /// The lines a build read before (`--lines FILE`, the `lines.tsv` a build writes beside its patch):
 /// reading them again costs minutes, and the steps after it are what is being worked on.
