@@ -23,10 +23,11 @@
 //! - the model is compared with the drum's part of the take, its hiss taken out (`hiss`, read from
 //!   the take's end backwards), and where the take holds next to nothing but its hiss, stands
 //!   `HISS_UNDER_DB` under it: the recording's floor is no target;
-//! - the model is compared at the loudness match (the page's, the gate's: body loudness) of the
-//!   solve's start, held: let move, it made the loudest part a volume knob, and a pitched drum's
-//!   body, its pitch, was cut to lift everything else (the 18-inch tom mallet's 61 Hz, 20 dB, for its
-//!   highs; the owner, 2026-10-22: "some of the drums with more pitch are off");
+//! - the model is compared at one level, read at the solve's start and held: the median over the
+//!   take's loudest cells of take less model (`MATCH_SPAN_DB`), so no one part sets it. Let move,
+//!   the match made the loudest part a volume knob, and a pitched drum's body, its pitch, was cut to
+//!   lift everything else (the 18-inch tom mallet's 61 Hz, 20 dB, for its highs; the owner,
+//!   2026-10-22: "some of the drums with more pitch are off");
 //! - every change costs a little (`CHANGE_COST`), and the fit is done again with each change under
 //!   `KEEP_DB` held at none: few edits, each worth hearing.
 //!
@@ -83,15 +84,30 @@ const PITCH_SLACK: f64 = 1.059_463_094_359_295_3;
 /// body 19 dB for it; the approved patch keeps that click 20-32 dB over. Left out to 2 ms only, the
 /// 15-inch tom rim click's 2-5 ms raised its attack and sank its ring 5 dB (2026-10-22).
 const ONSET_S: f64 = 0.005;
+/// The level the model is compared at, held from the solve's start: the median over the take's
+/// loudest cells (within `MATCH_SPAN_DB` of its loudest, after `ONSET_S`) of the take's level less
+/// the model's. Taken from the body's loudness instead, it was one part's: the 18-inch tom mallet's
+/// middle reading held its body table's 285 Hz line 33 dB over the fundamental, the body's loudness
+/// was that line's, and compared 34 dB down, the line read right and all else 30 dB short. The solve
+/// raised 62 band points to their cap and cut the line 8 dB, a "Du" and little else (the owner,
+/// 2026-10-22: "rtom18mallet.middle.falls fell to shit ... More of a bongo drum").
+const MATCH_SPAN_DB: f64 = 20.0;
 const CELL_SPAN_DB: f64 = 40.0;
 const ATTACK_S: f64 = 0.08;
 const ATTACK_WEIGHT: f64 = 2.0;
 const TRIM_CAP_DB: f64 = 6.0;
 const RAISE_CAP_DB: f64 = 12.0;
 const POINT_RAISE_DB: f64 = 15.0;
-const LOWER_DB: f64 = 40.0;
+/// How far a lever may lower its part: the closed hi-hat brush's soft reading held a table line at
+/// 1280 Hz 73 dB over its take from 0.1 s, which 40 dB left ringing (the owner, 2026-10-22: "still
+/// has a slight high pitched ringing").
+const LOWER_DB: f64 = 80.0;
 const TICK_RAISE_DB: f64 = 6.0;
-const LINE_TOL_DB: f64 = 6.0;
+/// How far a line may stand over the take where it sounds, beyond the takes' own difference: let
+/// stand 6 dB over, the closed hi-hat brush's soft hit kept a 1673 Hz line 9 dB over its take, 21
+/// over its band, through its strike (the owner, 2026-10-22: "a sound of hitting a cymbals cup in
+/// the attack").
+const LINE_TOL_DB: f64 = 3.0;
 const LINE_SPAN_DB: f64 = 40.0;
 const LINE_WINDOWS: [(f64, f64); 3] = [(0.0, 0.06), (0.01, 0.25), (0.1, 1.1)];
 const LINE_SUBS: usize = 8;
@@ -148,6 +164,12 @@ const HISS_CLEAR_DB: f64 = 3.0;
 /// The drum's fall under the hiss is carried on no deeper than this under the hiss: a band that
 /// sank fast reached -206 to -285 dB by 5 s, a target no level reaches.
 const HISS_DEEP_DB: f64 = 40.0;
+/// The drum's fall under the hiss is carried on no faster than this, dB a second: a strike falls
+/// faster than the ring after it, and the closed hi-hat brush's soft highs, falling 125 dB a second
+/// as they sank into the hiss, were carried 40 dB under it within tenths of a second, where its
+/// approved patch holds them 15-20 dB under it, falling about 10 dB a second (the owner,
+/// 2026-10-22: "the decay is a bit too fast").
+const HISS_FALL_DB_S: f64 = 20.0;
 
 /// How many threads the grid's bands are read on: few, the machine stays usable (the owner,
 /// 2026-10-11: "stop running so much in parallel").
@@ -1164,7 +1186,8 @@ impl Layer {
                     let floor = 10.0 * (under * hiss[bi] + 1e-30).log10();
                     match clear.as_slice() {
                         [.., (t1, d1), (t2, d2)] if d2 < d1 => floor.min(
-                            (d2 + (d2 - d1) / (t2 - t1).max(1e-6) * (mid - t2))
+                            (d2 + ((d2 - d1) / (t2 - t1).max(1e-6)).max(-HISS_FALL_DB_S)
+                                * (mid - t2))
                                 .max(floor + HISS_UNDER_DB - HISS_DEEP_DB),
                         ),
                         _ => floor,
@@ -1365,12 +1388,70 @@ impl Layer {
         20.0 * (self.body_take / body2.sqrt().max(1e-30)).log10()
     }
 
+    /// The model's power in every cell at `x`, unmatched.
+    fn powers(&self, x: &[f64]) -> Vec<Vec<f64>> {
+        self.bands
+            .iter()
+            .map(|g| {
+                let gs = self.gains(x, &g.subs, &g.members);
+                let ps: Vec<f64> = (0..g.subs.len())
+                    .map(|s| {
+                        let (active, c) = &g.cross[s];
+                        let ka = active.len();
+                        let mut p = 0.0;
+                        for (pa, &a) in active.iter().enumerate() {
+                            for (qa, &q) in active.iter().enumerate() {
+                                p += gs[a][s] * c[pa * ka + qa] * gs[q][s];
+                            }
+                        }
+                        p
+                    })
+                    .collect();
+                ps.chunks(SUB)
+                    .map(|c| c.iter().sum::<f64>() / SUB as f64)
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The level the model is compared at (`MATCH_SPAN_DB`): over the take's loudest cells, the
+    /// median of the take's level less the model's, dB; the body's loudness where too few are.
+    fn compared_at(&self, x: &[f64]) -> f64 {
+        let pw = self.powers(x);
+        let counted = |bi: usize, w: usize| self.bands[bi].windows[w].1 > ONSET_S + 1e-9;
+        let top = self
+            .take
+            .iter()
+            .enumerate()
+            .flat_map(|(bi, t)| t.iter().enumerate().filter(move |(w, _)| counted(bi, *w)))
+            .map(|(_, &d)| d)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let mut d: Vec<f64> = Vec::new();
+        for (bi, t) in self.take.iter().enumerate() {
+            for (w, &td) in t.iter().enumerate() {
+                if counted(bi, w) && td >= top - MATCH_SPAN_DB && pw[bi][w] > 0.0 {
+                    d.push(td - 10.0 * pw[bi][w].log10());
+                }
+            }
+        }
+        if d.len() < 3 {
+            return self.loudness(x);
+        }
+        d.sort_by(f64::total_cmp);
+        let n = d.len();
+        if n % 2 == 1 {
+            d[n / 2]
+        } else {
+            0.5 * (d[n / 2 - 1] + d[n / 2])
+        }
+    }
+
     /// The objective, its gradient and each cell's model less take (dB, the take's hiss out), the
-    /// model at the loudness match of the solve's start.
+    /// model at the level of the solve's start (`compared_at`).
     fn evaluate(&self, x: &[f64]) -> (f64, Vec<f64>, Vec<Vec<f64>>) {
         let mut grad = vec![0.0; x.len()];
         let matched = self.match0.get().unwrap_or_else(|| {
-            let m = self.loudness(x);
+            let m = self.compared_at(x);
             self.match0.set(Some(m));
             m
         });
@@ -1682,6 +1763,7 @@ pub(crate) fn solve_patch(
         }
         let match0 = layer.match0.get().unwrap_or(0.0);
         let (_, _, cells1) = layer.evaluate(&solution);
+        let body0 = layer.loudness(&vec![0.0; layer.levers.len()]);
         let matched = layer.loudness(&solution);
         // Every cell before the solve and after, to set beside another ruler's (`MXM_SOLVE_DUMP`, a
         // folder): each band's edges and windows, the take's level, its hiss, its tolerance and the
@@ -1777,7 +1859,7 @@ pub(crate) fn solve_patch(
         }
         let moved = solution.iter().filter(|v| v.abs() >= 0.3).count();
         println!(
-            "  layer {}: {moved} of {} levers moved, objective {before:.0} -> {after:.0}, the loudness match {match0:+.1} -> {matched:+.1} dB",
+            "  layer {}: {moved} of {} levers moved, objective {before:.0} -> {after:.0}, compared at {match0:+.1} dB, the body's loudness match {body0:+.1} -> {matched:+.1} dB",
             t.layer,
             layer.levers.len()
         );

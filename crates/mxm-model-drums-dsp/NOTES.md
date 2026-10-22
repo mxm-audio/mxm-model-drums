@@ -776,11 +776,25 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   snare edge's soft bands 1 and 3: lines 7 and 2.5 dB over their bands), and the solve predicted its
   late cells 130 dB louder than they rendered. Grouped by what the band's ring can part, they hold
   their band's energy (+0.1 dB at most).
-- **The match fixed.** The model is compared at the loudness match of the solve's start, never
+- **The match fixed.** The model is compared at one level, read at the solve's start and never
   moved by it. Free, the solve lowered nearly everything and let the match lift it: the snare
   edge's, the 18-inch tom mallet's hard and the 15-inch tom rim click's soft matches moved 30-43 dB,
   and their renders missed by more than the builds. A few dB of freedom were enough to make the
   loudest part a volume knob (below, *Pitched drums*).
+- **The level is the loudest cells', not the body's loudness.** It is the median, over the take's
+  cells within 20 dB of its loudest, of take less model. Read from the body's loudness, it was one
+  part's: the Tom 18 mallet's middle reading held its body table's 285 Hz line 71 dB over the hard's
+  balance, 33 over the fundamental; the body's loudness was that line's, and compared 34 dB down,
+  the line read right and all else 30 dB short. The solve raised 62 band points to their cap and
+  cut the line 8 dB: "a 'Du' sound in the attack and not much else. More of a bongo drum" (the
+  owner, 2026-10-22). Compared at the cells' level (-15 dB), its 250 Hz attack fell to the approved
+  patch's -41 dB and its body met the take's, misses 12.8 to 8.8 (approved 8.7). The closed hi-hat
+  brush's soft reading read -21.7 dB by its body, -2.8 by its cells.
+- **Lines cut deep, and held 3 dB over the take at most.** A lever lowers its part up to 80 dB: the
+  closed hi-hat brush's soft reading held a 1280 Hz table line 73 dB over its take from 0.1 s, which
+  40 dB left ringing ("still has a slight high pitched ringing"). Let stand 6 dB over the take
+  beyond the takes' difference, its 1673 Hz exact line stayed 9 dB over, 21 over its band, through
+  the strike ("a sound of hitting a cymbals cup in the attack"); 3 dB now.
 - **Rust against Python** (misses, the cells beyond 1.5 dB of the take, dB; build, Python, Rust): the
   closed hi-hat brush's soft 14.5, 6.0, 4.9; the sizzle ride mallet's hard 4.2, 4.0, 2.7; the 15-inch
   tom rim click's hard 4.9, 4.3, 2.0; the sizzle crash brush's middle 16.2, 7.2, 9.1; the snare edge's
@@ -842,7 +856,10 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
     its last two cells clear of it, no deeper than 40 dB under the hiss. A level line was not enough:
     held 10 dB under it the model stood level, a noise all the same, where the approved soft tails
     fall on; a fixed rate would not do, a quarter of the approved patches' late segments falling
-    slower than 6 dB a second (the rides', crashes' and open hi-hat's).
+    slower than 6 dB a second (the rides', crashes' and open hi-hat's). The fall is carried on at
+    20 dB a second at most: the closed hi-hat brush's soft highs, falling 125 dB a second as they
+    sank, were carried 40 dB under the hiss within tenths of a second ("the decay is a bit too
+    fast"), where its approved patch holds them 15-20 dB under it, falling about 10 dB a second.
   - Where the drum stands clear of the hiss, the model follows it, flat or not: the sizzle crash
     brush's soft 1.4-4.5 kHz holds 2.5-13 dB over the hiss to 5 s, falling 1.5 dB a second, its
     rivets, and the approved patch keeps it.

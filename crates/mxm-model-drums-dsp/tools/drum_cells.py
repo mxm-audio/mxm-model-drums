@@ -277,6 +277,8 @@ HISS_UNDER_DB = 10.0
 HISS_CLEAR_DB = 3.0
 # The drum's fall under the hiss is carried on no deeper than this under it (`HISS_DEEP_DB`).
 HISS_DEEP_DB = 40.0
+# The fall under the hiss is carried on no faster than this, dB a second (`HISS_FALL_DB_S`).
+HISS_FALL_DB_S = 20.0
 
 
 def bands_for(rate):
@@ -983,7 +985,8 @@ def misses(m, take, rate, hiss=True):
             ref = 10 * np.log10(under * floor[b] + 1e-30)
             if len(clear) >= 2 and clear[-1][1] < clear[-2][1]:
                 (t1, d1), (t2, d2) = clear[-2], clear[-1]
-                ref = min(ref, max(d2 + (d2 - d1) / max(t2 - t1, 1e-6) * (mid - t2), ref + HISS_UNDER_DB - HISS_DEEP_DB))
+                fall = max((d2 - d1) / max(t2 - t1, 1e-6), -HISS_FALL_DB_S)
+                ref = min(ref, max(d2 + fall * (mid - t2), ref + HISS_UNDER_DB - HISS_DEEP_DB))
             dd.append(ref)
         d = 10 * np.log10(mc[b] + 1e-30) - np.array(dd)
         miss = np.where(lost, np.maximum(d, 0.0), np.abs(d))

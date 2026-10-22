@@ -47,8 +47,9 @@ line never stands over its table's strongest, the strike's cells weigh double, l
 over the take's at their pitch, the curves follow the take where it rings and never rise after
 0.5 s, and the take's hiss (read from its end: Big Rusty's is the 16-bit export's dither) is taken
 out before the two are compared: where the take is down to it, the model stands 10 dB under it and
-falls on as the drum fell before; it compares at the loudness the build gave each layer (the
-page's match held where it starts) and leaves the strike's first 5 ms alone. Its `edits.txt` names each change in this
+falls on as the drum fell before; lines stand at most 3 dB over the take's, and a level may come
+down 80 dB; it compares at one level, the median over the take's loudest cells of take less
+model, read at the start and held, and leaves the strike's first 5 ms alone. Its `edits.txt` names each change in this
 guide's words, so a hand starts from it. The owner on six drums solved so: "It has improved
 immensely". The gate reads the strike's lines both ways (the bells), a take's sustain and raised
 lines; `tools/drum_cells.py notes` reads the notes below as checks (`tools/drum_notes.tsv`).
