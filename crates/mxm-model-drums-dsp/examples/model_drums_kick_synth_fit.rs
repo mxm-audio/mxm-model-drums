@@ -8,6 +8,7 @@
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> render --drum D --layer L --rung N --from-fit DIR [--try a=v,…] --out FILE.wav
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum D --rung N --from DIR --site SITE
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> stems --drum D --rung 14 --from DIR [--parts no] --out DIR
+//! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> solve --drum D --rung 14 --from DIR --out DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export --drum D --from-fit DIR > body.rs
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> reference --drum D --from-fit DIR
 //! cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <manifest.tsv> export-spec --drum D --from-fit DIR --model "What it is" > module.rs
@@ -22,7 +23,8 @@
 //! and each layer's established differences as `build` reads them; `shipped` writes the Ringing
 //! kick's reference as a patch, so the hand-tuned kick is judged by the same ruler.
 //! `stems` renders a patch's parts alone, each layer at its velocity, beside the whole
-//! (`twf_build/stems.rs`): what `tools/drum_cells.py` solves a patch's levels on.
+//! (`twf_build/stems.rs`); `solve` fits a patch's levels on them against its takes, the metal
+//! build's last step with `build --solve yes` (`twf_build/solve.rs`).
 //!
 //! **The plugin's reference.** `export` writes a tuned patch as the body of
 //! `ringing_kick::reference()`, rounded to six figures, and `reference` renders that function beside
@@ -1645,7 +1647,8 @@ impl SynthProblem {
             .iter()
             .find(|t| t.slot == 1)
             .or(self.targets.first())
-            .and_then(|t| early_fundamental(&t.takes[0]))
+            .and_then(|t| t.takes.first())
+            .and_then(early_fundamental)
         {
             let i = index("body_hz");
             x[i] = SETTINGS[i].axis.inverse(hz);
@@ -3087,6 +3090,9 @@ fn main() -> Result<(), String> {
             "--parts" => {
                 let _ = twf_build::STEM_PARTS.set(v != "no");
             }
+            "--solve" => {
+                let _ = twf_build::SOLVE.set(v == "yes");
+            }
             "--lines" => {
                 let _ = twf_build::LINES.set(PathBuf::from(v));
             }
@@ -3261,6 +3267,9 @@ fn main() -> Result<(), String> {
     }
 
     let mut targets = Vec::new();
+    if mode == "solve" {
+        let _ = UNREAD.set(true);
+    }
     session_targets(&mine, perspective, 0, &mut targets)?;
     // A sound recorded at one strength (a pedal's click, a brush's flutter, a choke) or two: its
     // loudest layer is the hardest, which `session_targets` leaves out where it repeats the one
@@ -3297,8 +3306,23 @@ fn main() -> Result<(), String> {
     }
     match mode {
         "build" if METAL_ROUTE.get().copied().unwrap_or(false) => {
-            twf_build::build_metal(&problem, &out, passes, first_step)
+            twf_build::build_metal(&problem, &out, passes, first_step)?;
+            if !twf_build::SOLVE.get().copied().unwrap_or(false) {
+                return Ok(());
+            }
+            // The build as read kept in `built/`, its levels solved in its place.
+            let dir = out.join(&drum);
+            let kept = out.join("built").join(&drum);
+            std::fs::create_dir_all(&kept).map_err(|e| e.to_string())?;
+            for f in ["fit-named.tsv", "metal.tsv", "lines.tsv"] {
+                if dir.join(f).exists() {
+                    std::fs::copy(dir.join(f), kept.join(f)).map_err(|e| e.to_string())?;
+                }
+            }
+            let x = saved(&out, &drum, &start).ok_or("the build wrote no patch")?;
+            twf_build::solve_patch(&problem, &mine, &x, &dir)
         }
+        "solve" => twf_build::solve_patch(&problem, &mine, &start, &out.join(&drum)),
         "build" => twf_build::build(&problem, &out, passes, first_step),
         "soft" => twf_build::soft(&problem, &start, &out, passes, first_step),
         "judge" => {

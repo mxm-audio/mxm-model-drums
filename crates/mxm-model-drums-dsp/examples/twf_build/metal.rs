@@ -546,7 +546,7 @@ fn after_strike(x: &[f64], rate: f64, lo: f64, hi: f64, t: f64, tabled: &[f64]) 
 }
 
 /// An in-place radix-2 FFT of `re + i·im`, whose length is a power of two.
-fn fft(re: &mut [f64], im: &mut [f64]) {
+pub(super) fn fft(re: &mut [f64], im: &mut [f64]) {
     let n = re.len();
     let mut j = 0;
     for i in 1..n {
@@ -2354,11 +2354,14 @@ pub(crate) fn build_metal(
         voice: problem,
         targets: &targets[hard_at..=hard_at],
     };
-    let (loss, counts) = judge(&hard, &x);
-    println!(
-        "== the ring as read: {} established, loss {loss:.2}",
-        counts_line(&counts)
-    );
+    let solving = SOLVE.get().copied().unwrap_or(false);
+    if !solving {
+        let (loss, counts) = judge(&hard, &x);
+        println!(
+            "== the ring as read: {} established, loss {loss:.2}",
+            counts_line(&counts)
+        );
+    }
     write_named(&out.join("read").join(drum), "metal, as read", &x)?;
     if passes > 0 {
         // The hardest layer by the step method, every setting the patch uses, as a drum's is: as
@@ -2406,12 +2409,18 @@ pub(crate) fn build_metal(
         soften_layers(problem, &mut x, first_step, passes);
         clock("the softer layers stepped");
     }
+    let dir = out.join(drum);
+    if solving {
+        println!("== {drum} built: its levels solved next");
+        write_named(&dir, "build, metal", &x)?;
+        clock("built");
+        return Ok(());
+    }
     let (loss, counts) = judge(problem, &x);
     println!(
         "== {drum} built: {} established, loss {loss:.2}",
         counts_line(&counts)
     );
-    let dir = out.join(drum);
     write_named(&dir, &format!("build, metal, loss {loss}"), &x)?;
     let signs = signs_for(problem, &x);
     for (t, sign) in targets.iter().zip(&signs) {

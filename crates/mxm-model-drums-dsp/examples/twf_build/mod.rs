@@ -25,15 +25,20 @@
 use super::*;
 
 mod metal;
+mod solve;
 mod stems;
 pub(super) use metal::{build_metal, read_metal_file};
 use mxm_listening::compare::Comparison;
 use mxm_model_drums_dsp::synth_kick::BANK_OFF_DB;
+pub(super) use solve::solve_patch;
 pub(super) use stems::{PARTS as STEM_PARTS, write_stems};
 
 /// The lines a build read before (`--lines FILE`, the `lines.tsv` a build writes beside its patch):
 /// reading them again costs minutes, and the steps after it are what is being worked on.
 pub(super) static LINES: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+/// The metal build's levels solved on its parts after it (`build --solve yes`, `solve::solve_patch`):
+/// the listener's judgements of the build as read and built are skipped, the solve judging instead.
+pub(super) static SOLVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// The lines as read, one a row (`hz amp t60 phase attack`), the lead first; a `glide k tau` row when
 /// the lead glides.

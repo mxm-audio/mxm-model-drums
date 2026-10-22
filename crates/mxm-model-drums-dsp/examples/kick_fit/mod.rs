@@ -311,6 +311,11 @@ pub fn normal(rng: &mut Xorshift64Star) -> f64 {
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
 }
 
+/// The takes loaded without the listener's reading of each (`Target::takes` empty, the polarity
+/// positive): for a caller that compares levels only (the synth fit's `solve`), whose setup the
+/// readings took most of. Off, every target is as it was.
+pub static UNREAD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
 /// One listening point's targets: the layers at its softest tenth, its middle and its loudest tenth.
 pub fn session_targets(
     mine: &[&Hit],
@@ -345,7 +350,11 @@ pub fn session_targets(
         let mut lengths: Vec<f64> = sounds.iter().map(Sound::duration_s).collect();
         lengths.sort_by(f64::total_cmp);
         let seconds = lengths[lengths.len() / 2].clamp(0.8, 1.6);
-        let takes: Vec<Report> = sounds.iter().map(read).collect();
+        let takes: Vec<Report> = if UNREAD.get().copied().unwrap_or(false) {
+            Vec::new()
+        } else {
+            sounds.iter().map(read).collect()
+        };
         let body = sounds
             .iter()
             .map(|s| mxm_listening::prep::body_rms(&s.samples, s.rate))

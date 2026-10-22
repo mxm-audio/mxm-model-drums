@@ -37,7 +37,119 @@ const LEAD_S: f64 = 0.005;
 pub(crate) static PARTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// A part's name, its kind and its render.
-type Part = (String, &'static str, Vec<f32>);
+pub(super) type Part = (String, &'static str, Vec<f32>);
+
+/// One layer rendered as the page renders it (`LEAD` samples of silence ahead, unscaled), the
+/// whole and, with `parts`, each part alone: the rest of the voice, the tick, each metal band and
+/// each table line, a silent one left out. Each part shares the whole's metal tables
+/// (`SynthKick::sharing_metal`): only the curves and levels move between them.
+pub(super) struct Rendered {
+    pub whole: Vec<f32>,
+    pub parts: Vec<Part>,
+    pub lead: usize,
+}
+
+/// The patch's spec, its metal `m` where given (else the patch's), its softer readings at their
+/// layers' velocities.
+pub(super) fn spec_of(problem: &SynthProblem, x: &[f64], m: Option<&Metal>) -> SynthKickSpec {
+    let mut spec = problem.spec(x);
+    if let Some(m) = m {
+        let mut softer = m.softer;
+        for (s, v) in softer.iter_mut().zip(problem.velocities(x)) {
+            if s.velocity > 0.0 {
+                s.velocity = v;
+            }
+        }
+        spec.metal = Metal {
+            level: spec.metal.level,
+            softer,
+            ..*m
+        };
+    }
+    spec
+}
+
+/// `t`'s layer of the patch `x` (its metal `m` where given) at velocity `v`, `seconds` long
+/// (`Rendered`).
+pub(super) fn render_layer(
+    problem: &SynthProblem,
+    x: &[f64],
+    t: &Target,
+    v: f64,
+    seconds: f64,
+    parts: bool,
+    m: Option<Metal>,
+) -> Rendered {
+    let rate = f64::from(t.rate);
+    let base = spec_of(problem, x, m.as_ref());
+    let lead = (LEAD_S * rate) as usize;
+    let voice = SynthKick::new(base, rate);
+    let play = |spec: Option<SynthKickSpec>| -> Vec<f32> {
+        let mut kick = match spec {
+            Some(spec) => voice.sharing_metal(spec),
+            None => voice.sharing_metal(base),
+        };
+        let mut y = vec![0.0f32; lead + (seconds * rate) as usize];
+        kick.strike(v);
+        kick.render(&mut y[lead..]);
+        y
+    };
+    let whole = play(None);
+    let mut out: Vec<Part> = Vec::new();
+    let mut keep = |name: String, kind: &'static str, y: Vec<f32>| {
+        if y.iter().any(|s| *s != 0.0) {
+            out.push((name, kind, y));
+        }
+    };
+    if parts {
+        keep(
+            "rest".into(),
+            "rest",
+            play(Some(without_tables(without_metal(base)))),
+        );
+        keep(
+            "tick".into(),
+            "tick",
+            play(Some(metal_only(base, None, true))),
+        );
+        for b in 0..METAL_BANDS {
+            keep(
+                format!("band-{b}"),
+                "band",
+                play(Some(metal_only(base, Some(b), false))),
+            );
+        }
+        let silent_metal = with_tables(metal_only(base, None, false), base);
+        for n in 0..TABLES {
+            for k in 0..OVERTONES {
+                if base.tables[n].level <= 0.0 || base.tables[n].overtones[k].level <= 0.0 {
+                    continue;
+                }
+                let mut spec = silent_metal;
+                for (i, table) in spec.tables.iter_mut().enumerate() {
+                    if i != n {
+                        table.level = 0.0;
+                    }
+                }
+                for (j, o) in spec.tables[n].overtones.iter_mut().enumerate() {
+                    if j != k {
+                        o.level = 0.0;
+                    }
+                }
+                keep(
+                    format!("table-{}-{}", n + 1, k + 1),
+                    "table",
+                    play(Some(spec)),
+                );
+            }
+        }
+    }
+    Rendered {
+        whole,
+        parts: out,
+        lead,
+    }
+}
 
 /// The patch's parts at each layer of `problem`, as the module says.
 pub(crate) fn write_stems(problem: &SynthProblem, x: &[f64], out: &Path) -> Result<(), String> {
@@ -46,63 +158,13 @@ pub(crate) fn write_stems(problem: &SynthProblem, x: &[f64], out: &Path) -> Resu
     let mut layers = Vec::new();
     for (t, sign) in problem.targets.iter().zip(&signs) {
         let begun = std::time::Instant::now();
-        let rate = f64::from(t.rate);
         let seconds = t.first.duration_s().clamp(1.0, 10.0);
         let v = at[t.slot];
         let base = problem.spec(x);
         let dir = out.join(format!("L{}", t.layer));
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let play = |spec: SynthKickSpec| -> Vec<f32> {
-            let mut kick = SynthKick::new(spec, rate);
-            let lead = (LEAD_S * rate) as usize;
-            let mut y = vec![0.0f32; lead + (seconds * rate) as usize];
-            kick.strike(v);
-            kick.render(&mut y[lead..]);
-            y
-        };
-        let whole = play(base);
-        let mut parts: Vec<Part> = Vec::new();
-        let mut keep = |name: String, kind: &'static str, y: Vec<f32>| {
-            if y.iter().any(|s| *s != 0.0) {
-                parts.push((name, kind, y));
-            }
-        };
         let rendered = PARTS.get().copied().unwrap_or(true);
-        if rendered {
-            keep(
-                "rest".into(),
-                "rest",
-                play(without_tables(without_metal(base))),
-            );
-            keep("tick".into(), "tick", play(metal_only(base, None, true)));
-            for b in 0..METAL_BANDS {
-                keep(
-                    format!("band-{b}"),
-                    "band",
-                    play(metal_only(base, Some(b), false)),
-                );
-            }
-            let silent_metal = with_tables(metal_only(base, None, false), base);
-            for n in 0..TABLES {
-                for k in 0..OVERTONES {
-                    if base.tables[n].level <= 0.0 || base.tables[n].overtones[k].level <= 0.0 {
-                        continue;
-                    }
-                    let mut spec = silent_metal;
-                    for (i, table) in spec.tables.iter_mut().enumerate() {
-                        if i != n {
-                            table.level = 0.0;
-                        }
-                    }
-                    for (j, o) in spec.tables[n].overtones.iter_mut().enumerate() {
-                        if j != k {
-                            o.level = 0.0;
-                        }
-                    }
-                    keep(format!("table-{}-{}", n + 1, k + 1), "table", play(spec));
-                }
-            }
-        }
+        let Rendered { whole, parts, .. } = render_layer(problem, x, t, v, seconds, rendered, None);
         // The parts against the whole.
         let mut sum = if rendered {
             vec![0.0f64; whole.len()]
@@ -275,7 +337,7 @@ fn tables_json(spec: &SynthKickSpec, slot: usize, v: f64) -> String {
 }
 
 /// The spec without its drum tables.
-fn without_tables(mut spec: SynthKickSpec) -> SynthKickSpec {
+pub(super) fn without_tables(mut spec: SynthKickSpec) -> SynthKickSpec {
     for table in &mut spec.tables {
         table.level = 0.0;
     }
@@ -299,7 +361,7 @@ fn without_metal(mut spec: SynthKickSpec) -> SynthKickSpec {
 /// The spec's metal alone, its tables and the rest of the voice off: only band `band` sounding
 /// (none, `None`), and the tick only with `tick`. The metal stays on, so a softer reading's tables,
 /// put back with `with_tables`, keep their levels, decays and lines.
-fn metal_only(spec: SynthKickSpec, band: Option<usize>, tick: bool) -> SynthKickSpec {
+pub(super) fn metal_only(spec: SynthKickSpec, band: Option<usize>, tick: bool) -> SynthKickSpec {
     let mut spec = without_tables(silenced(spec));
     let m = &mut spec.metal;
     for (b, mb) in m.bands.iter_mut().enumerate() {
@@ -338,7 +400,7 @@ fn silenced(mut spec: SynthKickSpec) -> SynthKickSpec {
 }
 
 /// The tone reading `slot` plays: the softest's and the middle's own, else the hardest's.
-fn reading_tone(m: &Metal, slot: usize) -> MetalTone {
+pub(super) fn reading_tone(m: &Metal, slot: usize) -> MetalTone {
     match m.softer.get(slot).and_then(|s| s.tone) {
         Some(tone) => tone.clone(),
         None => MetalTone {
