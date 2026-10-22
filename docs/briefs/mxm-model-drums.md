@@ -265,7 +265,7 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 16 | Big Red Crash 17 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 17-inch crash with sizzles (Big Rusty's kit): its soft, middle and hard layers each read; its rivets' rattle (`Rattle`) fitted to the takes and its hiss cut where the take is at its floor | Owner: every hit approved (2026-10-12), with its rattle (2026-10-21) | **Available** |
 | 17 | Big Red Ride 22 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 22-inch ride on its bow (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 18 | Big Red Ride 22 bell | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 22-inch ride on its bell (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
-| 19 | Big Red Ride 19 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 19-inch ride with sizzles (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
+| 19 | Big Red Ride 19 sizzle | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a 19-inch ride with sizzles (Big Rusty's kit): its soft, middle and hard layers each read; its rivets' rattle (`Rattle`) fitted to the takes, then tuned by hand | Owner: every hit approved (2026-10-12), with its rattle (2026-10-22) | **Available** |
 | 20 | Big Red China 18 | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from an 18-inch china (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 21 | Big Red Stack | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from a stack of three cymbals (Big Rusty's kit): its soft, middle and hard layers each read | Owner: every hit approved (2026-10-12) | **Available** |
 | 22 | Big Red Crash 17 choke | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 17-inch crash's chokes (Big Rusty's kit), one strength: its hard reading at every velocity, velocity its level (`Model::struck_at`) | Owner: the crash under a hand "soft and generic washy" (2026-10-16); built from its chokes, approved (2026-10-19) | **Available** |
@@ -304,8 +304,11 @@ modes), **—** unavailable. Evidence and listening are separate fields and are 
 | 55 | Big Red Crash 17 sizzle brush | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 17-inch crash with sizzles struck with brushes (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand, its rivets' rattle (`Rattle`) fitted to the takes | Owner: every hit approved (2026-10-21) | **Available** |
 | 56 | Big Red Snare 14 edge | Snare | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch snare struck on its edge (Big Rusty's kit, its top microphone): its soft, middle and hard layers each read; then tuned by hand, its soft rebuilt from its middle | Owner: every hit approved (2026-10-21) | **Available** |
 | 57 | Big Red Tom 18 brush | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 18-inch tom struck with brushes (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-21) | **Available** |
+| 58 | Big Red Hi-hat quarter-open | Cymbal | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 14-inch hi-hat a quarter open (Big Rusty's kit): its soft, middle and hard layers each read; then tuned by hand. Its choke group closes it as the open hat's (`Model::close`) | Owner: every hit approved (2026-10-22) | **Available** |
+| 59 | Big Red Tom 18 rim click | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 18-inch tom's rim clicks (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-22) | **Available** |
+| 60 | Big Red Tom 15 brush | Tom | Live | 1–16 | W | Its tables, built when a slot first plays it | Built by the cymbal route from the 15-inch tom struck with brushes (Big Rusty's kit, its close microphone): its soft, middle and hard layers each read; then tuned by hand | Owner: every hit approved (2026-10-22) | **Available** |
 
-Later models take IDs 58 onward in the order they render. Every model built from Big Rusty's kit is
+Later models take IDs 61 onward in the order they render. Every model built from Big Rusty's kit is
 named "Big Red …" on the panel (the owner, 2026-10-21: "All the models from big rusty should be named
 Big Red. So I can remember where it came from"); a stored preset keeps its model by ID, never by name.
 
@@ -383,7 +386,7 @@ Big Red. So I can remember where it came from"); a stored preset keeps its model
 
 # Event and capability contracts
 
-## The kit's controls (models 6–57)
+## The kit's controls (models 6–60)
 
 | Control | Panel name | Moves (`Controls`) |
 |---|---|---|

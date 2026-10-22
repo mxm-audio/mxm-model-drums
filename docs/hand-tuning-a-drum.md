@@ -609,3 +609,25 @@ against take) and `attack_hi.py` (the strongest lines from 2 kHz in the first 60
 - **Noise in a brush's decay is the metal's mid bands ringing on.** The Tom 15 and Tom 18 brushes'
   highs sat under their takes' hiss floor, yet the owner heard "mid tone noise" in their decays: their
   640 Hz–2 kHz rang 5–6 dB over the takes from 300 ms, where the takes hold their bodies and hiss.
+
+## Levels between the strengths, 2026-10-22
+
+The owner heard the Tom 18 mallet click played fast at mixed levels: its middle reading was 27 dB
+louder than its takes put it against the hard, so a hit near the middle velocity peaked at
++19 dBFS and the player clipped. The review page matches every row's loudness to its take before
+the owner compares them, so a reading's level against the others is never heard there, and the
+edits that keep a reading's sound (give-backs, a table's level, a band's points, the tick) move it
+freely. Across the kit, 50 of 52 models had a reading more than 1 dB off; the worst 15 to 27 dB.
+
+- **The check:** each reading rendered through the engine at its own velocity (0.15 and 0.5, the
+  hard at 1), its body loudness (`drum_gate.body`) against the hard's, beside the same reading of
+  its takes: the layers the page compared (the base kit's 2026-10-12 pages: the first, a middle and
+  the last), four takes each. A healthy model sits within about 3 dB (the Tom 15 mallet).
+- **The fix:** one gain a reading, the model minus the take: every softer table level, every point
+  of the reading's band curves and its strike. The sound is the same but for that gain (−149 dB
+  against the old render); where the model also plays its noise bank, which no reading holds, the
+  bank's share moves (−73 to −99 dB on eight models; −16 to −19 dB on snares A and B, left as they
+  were, 1 to 5 dB off). Export with one fit, the newest: older ones write modules without the
+  rattle the engine now has.
+- Local helper: `target/hand/2026-10-22-levels/level_fix.py` (`measure`, `fix`, `verify`); run its
+  `measure` on any model before its export.

@@ -7,11 +7,13 @@ Parent: [`../AGENTS.md`](../AGENTS.md)
 The nice-plug CLAP shell for `mxm-model-drums`: sixteen MIDI-addressed slots of realistic drums that
 reach far past the real ones, each choosing a model from an append-only catalogue: the Ringing kick
 (model 1), the TWF snare (model 4, "Snare" on the panel), the Damped kick (model 5) and Big Rusty's
-kit (models 6–21: an open kick, two snares, four toms and nine cymbals, one control set; 22–57 its
+kit (models 6–21: an open kick, two snares, four toms and nine cymbals, one control set; 22–60 its
 articulations: three cymbals choked, the snare's sidestick, rimshot, rim click, mallet and brush, the
-toms' mallets, rim clicks and brushes, the hi-hat half open, its foot chick and splash and its
+toms' mallets, rim clicks and brushes, the hi-hat half and a quarter open, its foot chick and splash and its
 brushes, the rides' edges, mallets and brushes, the crashes' and china's mallets and brushes; each
-named "Big Red …" on the panel, the owner's name for where they came from, 2026-10-21). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
+named "Big Red …" on the panel, the owner's name for where they came from, 2026-10-21). **Only drum
+sounds go in: a pedal's own noise does not** (its click, its return, the hi-hat's chick return; the
+owner, 2026-10-22). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
 (signed by the owner on 2026-09-30); the version's plan is
 `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
 

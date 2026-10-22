@@ -243,6 +243,18 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
         id: ModelId::TOM_18_BRUSH,
         label: "Big Red Tom 18 brush",
     },
+    ModelSpec {
+        id: ModelId::HIHAT_QUARTER_OPEN,
+        label: "Big Red Hi-hat quarter-open",
+    },
+    ModelSpec {
+        id: ModelId::TOM_18_RIM_CLICK,
+        label: "Big Red Tom 18 rim click",
+    },
+    ModelSpec {
+        id: ModelId::TOM_15_BRUSH,
+        label: "Big Red Tom 15 brush",
+    },
 ];
 
 /// Init's kit (the owner, 2026-10-16: "please add the drums to the init", "so I dont have to do it
