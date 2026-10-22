@@ -263,6 +263,13 @@ CELL_CYCLES = 2.0
 SUB = 4
 # The loudness match's windows: the gate's body (`drum_gate.body`), 5 ms over the first second.
 BODY_S = 0.005
+# The take's hiss, read from its end backwards (`hiss_of`, the solve's `hiss`): Big Rusty's takes'
+# ends hold the 16-bit export's shaped dither, the same in every file.
+HISS_S = 0.5
+HISS_FRAME_S = 0.1
+HISS_GUARD_S = 0.01
+HISS_SURE = 2.0
+HISS_AHEAD_S = 0.5
 
 
 def bands_for(rate):
@@ -919,15 +926,40 @@ def read_named(path):
     return out
 
 
-def misses(m, take, rate):
-    """How far `m` (from its onset, matched to the take) stands from its take over the cells,
-    beyond `CELL_TOL_DB`: the root mean square of the excess over the cells the take sounds in, dB."""
+def hiss_of(take, rate):
+    """Each band's hiss in `take`, a power as the cells read it: the solve's (`solve.rs` `hiss`), its
+    last `HISS_S` read from the end backwards, less what it would fall in `HISS_AHEAD_S` more where
+    it still falls beyond `HISS_SURE` times its frames' own noise. {band index: power}."""
+    frame, frames = int(HISS_FRAME_S * rate), round(HISS_S / HISS_FRAME_S)
+    stop = len(take) - int(HISS_GUARD_S * rate)
+    start = stop - frames * frame
+    out = {}
+    for b, (lo, hi) in enumerate(bands_for(rate)):
+        if start < ATTACK_S * rate:
+            out[b] = 0.0
+            continue
+        lead = max(start - int(rate), 0)
+        y = band_pass(take[lead:stop], rate, lo, hi)[start - lead:]
+        p = (y[:frames * frame].reshape(frames, frame) ** 2).mean(axis=1)
+        t = np.arange(frames) * HISS_FRAME_S
+        slope = np.polyfit(t, 10 * np.log10(p + 1e-30), 1)[0]
+        noise = 10 / np.log(10) / np.sqrt(max((hi - lo) * HISS_FRAME_S, 1.0)) / np.sqrt(np.sum((t - t.mean()) ** 2))
+        fall = max(-slope - HISS_SURE * noise, 0.0)
+        out[b] = float(p.mean() * 10 ** (-fall * HISS_AHEAD_S / 10))
+    return out
+
+
+def misses(m, take, rate, hiss=True):
+    """How far `m` (from its onset, matched to the take, the take's hiss added unless `m` is another
+    take, which holds its own) stands from its take over the cells, beyond `CELL_TOL_DB`: the root
+    mean square of the excess over the cells the take sounds in, dB."""
     end = min(len(m), len(take)) / rate - 0.01
     mc, _ = cell_powers(m, rate, end)
     tc, _ = cell_powers(take, rate, end)
+    floor = hiss_of(take, rate) if hiss else {b: 0.0 for b in mc}
     ex = []
     for b in mc:
-        md, td = 10 * np.log10(mc[b] + 1e-30), 10 * np.log10(tc[b] + 1e-30)
+        md, td = 10 * np.log10(mc[b] + floor[b] + 1e-30), 10 * np.log10(tc[b] + 1e-30)
         on = td >= td.max() - CELL_SPAN_DB
         ex += list(np.maximum(np.abs(md - td) - CELL_TOL_DB, 0.0)[on])
     return float(np.sqrt(np.mean(np.square(ex)))) if ex else 0.0
@@ -1007,7 +1039,7 @@ def solve(args):
         if not takes or layer.slot not in after:
             continue
         o, rate = takes[0], layer.rate
-        two = misses(takes[1], o, rate) if len(takes) > 1 else 0.0
+        two = misses(takes[1], o, rate, hiss=False) if len(takes) > 1 else 0.0
         print(f"  layer {layer.layer}: misses {misses(model_of(layer, o), o, rate):.1f} dB as built, "
               f"{misses(model_of(after[layer.slot], o), o, rate):.1f} dB solved (two takes {two:.1f}); "
               f"the render against the solve's prediction: {predicted_against(solves[layer.slot], after[layer.slot], o)}")

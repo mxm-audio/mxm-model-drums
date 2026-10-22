@@ -817,6 +817,29 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
 - **Lines read where they sound.** A line's check reads the take within 10 dB of the line's own
   peak in each window, not at its written pitch: the Tom 18 mallet's body table, written 58.3 Hz,
   sounds at 62.6, 61.9 and 59.9 Hz over the three windows (its glide).
+- **The take's hiss is heard with the model** (the owner, 2026-10-22, on the Tom 18 mallet's soft
+  hit: "it has a weird rising noise in the end"; then: "the recording hiss is also cheating you.
+  Could you not do a fft analysis of the noise from the end of the samples (reverse) and find out
+  what is that hiss"). Big Rusty's takes are 16-bit FLAC, and their ends hold the export's shaped
+  dither: 1.1 steps RMS, 8-10 sample values in the last 0.3 s, the same in every file whatever the
+  drum's level (8-16 kHz -95 dBFS, 4-8 kHz -103, 2-4 kHz -110). The ride's 17 s takes hold it still
+  from 1.4 kHz up, its third-octaves -125, -116, -108, -99 dBFS at 1.6, 3.2, 6.4 and 12.8 kHz. A
+  soft hit peaking at -40 dBFS sinks into it 50 dB down. Compared without it, the solve raised late
+  band points to their +15 dB cap to meet it: the snare edge's soft hit in 13 places, the Tom 18
+  mallet's in 6 (its noise rising to 1.5 s), the rim click's in 4. The gate's rule (the model 10 dB
+  under, 2-16 kHz only, half a second after a take with 1.2 s of floor comes down to it) reached
+  none of them. Now each band's hiss, its last 0.5 s read backwards from the end, is added to the
+  model before the cells are compared, and none of those raises is left. A band still falling there,
+  beyond twice what its frames' own noise makes of a still band, is the drum's, and the hiss lies
+  under it by half a second's fall; stretched over 2 s, a noisy slope read 6 dB under the dither at
+  the Tom 18 mallet's 6 kHz. The page's misses read the same way: the snare edge's soft hit as built
+  read 40.1 dB counted against the dither, 6.7 heard with it.
+- **The Tom 18 mallet's soft strike is short of its thump.** Its take's strike is a 31-62 Hz thump,
+  -30 dB over its first 40 ms against -52 by 100-300 ms; the build's soft reading is 16 dB under it
+  there and 4 under in the ring. The build met its loudness with a 250 Hz table line 26 dB over the
+  take, which the solve cuts, so the solved hit's body loudness is 7 dB under its take's: matched
+  on the page, its ring and its 1-3 kHz stand 7 dB over the take's. The thump is the body table's
+  fast first stage, a shape the solve has no lever for yet.
 - **The softer strengths' loudness is the build's.** Held, the solve keeps each layer as loud as the
   build left it, and the build leaves some 10-34 dB over their takes (the Tom 18 mallet's middle 34,
   the sizzle crash brush's middle 20 and soft 10, the sizzle ride mallet's middle 18 and soft 13):

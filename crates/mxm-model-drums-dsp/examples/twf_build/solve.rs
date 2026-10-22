@@ -19,7 +19,8 @@
 //!   bells, dings and gongs; no lever rises more than `RAISE_CAP_DB`, a band's point more than
 //!   `POINT_RAISE_DB`; a softer reading's table line never over its table's strongest there;
 //! - a line may not stand over the take where it sounds by more than `LINE_TOL_DB` beyond the takes';
-//! - where the take is down to the recording's hiss, the model stands `FLOOR_UNDER_DB` under it;
+//! - the model is read with the take's hiss added (`hiss`, read from the take's end backwards): the
+//!   recording's floor is no target, and the model may sit under it;
 //! - the model is compared at the loudness match (the page's, the gate's: body loudness) of the
 //!   solve's start, held: let move, it made the loudest part a volume knob, and a pitched drum's
 //!   body, its pitch, was cut to lift everything else (the 18-inch tom mallet's 61 Hz, 20 dB, for its
@@ -104,12 +105,19 @@ const CHANGE_COST: f64 = 2.0;
 /// A band's tail past its last point falls at least this fast (the synth's `METAL_TAIL_DB_S`).
 const TAIL_DB_S: f64 = 6.0;
 
-/// The recording's hiss, as `tools/drum_gate.py` reads it (`hiss_bands`).
-const HISS_BANDS: [(f64, f64); 3] = [(2000.0, 4000.0), (4000.0, 8000.0), (8000.0, 16000.0)];
-const HISS_FLOOR_S: f64 = 1.2;
-const HISS_AFTER_S: f64 = 0.5;
-const HISS_FLAT_DB_S: f64 = 1.3;
-const FLOOR_UNDER_DB: f64 = 10.0;
+/// The recording's hiss, read from the take's end backwards (the owner, 2026-10-22: "do a fft
+/// analysis of the noise from the end of the samples (reverse) and find out what is that hiss"): each
+/// band's last `HISS_S`, short of the file's last `HISS_GUARD_S`, in `HISS_FRAME_S` frames, its level
+/// and how fast it still falls. Holding still, it is the recording's; still falling, beyond
+/// `HISS_SURE` times what its frames' own noise could make of a still band, it is the drum's, and
+/// the recording's lies under it by what it would fall in `HISS_AHEAD_S` more. The model is read
+/// with it added, as the take holds it (`hiss`). Stretched over 2 s, a band's fall read 6 dB under
+/// the export's dither at the 18-inch tom mallet's 6 kHz, which the ride's 17 s takes hold still.
+const HISS_S: f64 = 0.5;
+const HISS_FRAME_S: f64 = 0.1;
+const HISS_GUARD_S: f64 = 0.01;
+const HISS_SURE: f64 = 2.0;
+const HISS_AHEAD_S: f64 = 0.5;
 
 /// How many threads the grid's bands are read on: few, the machine stays usable (the owner,
 /// 2026-10-11: "stop running so much in parallel").
@@ -382,57 +390,57 @@ impl Spectrum {
     }
 }
 
-/// `drum_gate.hiss_bands` on the take alone: each hiss band the take comes down to its floor in,
-/// flat, and when.
-fn hiss_bands(o: &[f64], rate: f64) -> Vec<((f64, f64), f64)> {
-    let level = |a: f64, b: f64, lo: f64, hi: f64| {
-        let (bin, p, _, _) = hann_power(o, rate, a, b, 0);
-        let (k0, k1) = ((lo / bin).ceil() as usize, (hi / bin).ceil() as usize);
-        let sel = &p[k0.min(p.len())..k1.min(p.len())];
-        10.0 * (sel.iter().sum::<f64>() / sel.len().max(1) as f64 + 1e-30).log10()
-    };
-    let end = o.len() as f64 / rate;
-    let mut out = Vec::new();
-    if end < 1.0 {
-        return out;
+/// Each band's hiss in the take `o`, a power as the cells read it (`HISS_S`). Big Rusty's takes are
+/// 16-bit, and their ends hold the export's shaped dither, 1.1 steps RMS, rising to the top: the
+/// same in every file, 8-16 kHz at -95 dBFS, whether the strike peaks at -40 dBFS or at 0. Compared
+/// without it, the solve raised the snare edge soft hit's late points to their cap in 13 places and
+/// the 18-inch tom mallet's soft highs into a noise rising to the end (the owner, 2026-10-22: "it has
+/// a weird rising noise in the end"; "the recording hiss is also cheating you").
+fn hiss(o: &[f64], rate: f64, bands: &[(f64, f64)]) -> Vec<f64> {
+    let frame = (HISS_FRAME_S * rate) as usize;
+    let frames = (HISS_S / HISS_FRAME_S).round() as usize;
+    let stop = o.len().saturating_sub((HISS_GUARD_S * rate) as usize);
+    // A take too short to hold the stretch after its strike has none; each band is filtered from a
+    // second before the stretch, settled by then.
+    let from = stop.saturating_sub(frames * frame);
+    if frame == 0 || (from as f64) < ATTACK_S * rate {
+        return vec![0.0; bands.len()];
     }
-    for &(lo, hi) in &HISS_BANDS {
-        let floor = level(end - 0.5, end, lo, hi);
-        let mut down = None;
-        let mut t = 0.3;
-        while t < end - 0.2 {
-            if level(t, t + 0.2, lo, hi) - floor <= 3.0 {
-                down = Some(t);
-                break;
-            }
-            t += 0.1;
-        }
-        let Some(down) = down.filter(|&d| d <= end - HISS_FLOOR_S) else {
-            continue;
-        };
-        let ts: Vec<f64> = (0..)
-            .map(|i| end - HISS_FLOOR_S + 0.25 * i as f64)
-            .take_while(|&t| t <= end - 0.25 + 1e-9)
-            .collect();
-        if ts.len() >= 3 {
-            let ls: Vec<f64> = ts.iter().map(|&t| level(t, t + 0.25, lo, hi)).collect();
-            let (mt, ml) = (
-                ts.iter().sum::<f64>() / ts.len() as f64,
-                ls.iter().sum::<f64>() / ls.len() as f64,
-            );
-            let slope = ts
-                .iter()
-                .zip(&ls)
-                .map(|(t, l)| (t - mt) * (l - ml))
+    let lead = from.saturating_sub(rate as usize);
+    bands
+        .iter()
+        .map(|&(lo, hi)| {
+            let y = filtfilt(&band_pass(lo, hi, rate), &o[lead..stop]);
+            let tail = &y[from - lead..];
+            let db: Vec<f64> = tail
+                .chunks_exact(frame)
+                .map(|c| {
+                    10.0 * (c.iter().map(|v| v * v).sum::<f64>() / frame as f64 + 1e-30).log10()
+                })
+                .collect();
+            let k = db.len() as f64;
+            let (tm, dm) = ((k - 1.0) / 2.0, db.iter().sum::<f64>() / k);
+            // Seconds squared about the frames' middle.
+            let spread = (0..db.len())
+                .map(|i| ((i as f64 - tm) * HISS_FRAME_S).powi(2))
                 .sum::<f64>()
-                / ts.iter().map(|t| (t - mt).powi(2)).sum::<f64>().max(1e-12);
-            if slope < -HISS_FLAT_DB_S {
-                continue;
-            }
-        }
-        out.push(((lo, hi), down));
-    }
-    out
+                .max(1e-12);
+            let slope = db
+                .iter()
+                .enumerate()
+                .map(|(i, d)| (i as f64 - tm) * HISS_FRAME_S * (d - dm))
+                .sum::<f64>()
+                / spread;
+            // A still noise's frame `w` Hz wide reads within 10/ln 10 / √(w T) dB of its mean.
+            let noise = 10.0
+                / std::f64::consts::LN_10
+                / ((hi - lo) * HISS_FRAME_S).max(1.0).sqrt()
+                / spread.sqrt();
+            let fall = (-slope - HISS_SURE * noise).max(0.0);
+            let mean = tail.iter().map(|v| v * v).sum::<f64>() / tail.len().max(1) as f64;
+            mean * 10f64.powf(-fall * HISS_AHEAD_S / 10.0)
+        })
+        .collect()
 }
 
 // --- A band's envelope ------------------------------------------------------------------------
@@ -895,7 +903,8 @@ struct Layer {
     tol: Vec<Vec<f64>>,
     weight: Vec<Vec<f64>>,
     oneway: Vec<Vec<bool>>,
-    hiss: Vec<Option<Vec<bool>>>,
+    /// Each band's hiss in the take (`hiss`), added to the model where they are compared.
+    hiss: Vec<f64>,
     lines: Vec<LineCheck>,
     body_take: f64,
     body_n: usize,
@@ -1098,22 +1107,7 @@ impl Layer {
             oneway.push(td.iter().map(|&d| d < top - CELL_SPAN_DB).collect());
             take.push(td);
         }
-        let hiss_found = hiss_bands(o, rate);
-        let hiss = bands
-            .iter()
-            .zip(&wanted)
-            .map(|(g, &(blo, bhi))| {
-                hiss_found
-                    .iter()
-                    .find(|((hlo, hhi), _)| blo >= *hlo && bhi <= *hhi)
-                    .map(|(_, down)| {
-                        g.windows
-                            .iter()
-                            .map(|w| w.0 >= down + HISS_AFTER_S)
-                            .collect()
-                    })
-            })
-            .collect();
+        let hiss = hiss(o, rate, &wanted);
         // The lines: each line part's own power over the line windows (a sine's: its windowed mean
         // square), and the take's at its pitch.
         // Each line window of the take and the second take, read once.
@@ -1307,7 +1301,7 @@ impl Layer {
     }
 
     /// The objective, its gradient and each cell's model less take (dB), the model at the loudness
-    /// match of the solve's start.
+    /// match of the solve's start with the take's hiss added.
     fn evaluate(&self, x: &[f64]) -> (f64, Vec<f64>, Vec<Vec<f64>>) {
         let mut grad = vec![0.0; x.len()];
         let matched = self.match0.get().unwrap_or_else(|| {
@@ -1318,6 +1312,7 @@ impl Layer {
         let mut total = 0.0;
         let mut cells = Vec::new();
         let db = 10.0 / std::f64::consts::LN_10;
+        let scale = 10f64.powf(matched / 10.0);
         for (bi, g) in self.bands.iter().enumerate() {
             let gs = self.gains(x, &g.subs, &g.members);
             let mm = g.members.len();
@@ -1340,13 +1335,13 @@ impl Layer {
             let mut v = vec![0.0; ns];
             for (w, _) in g.windows.iter().enumerate() {
                 let pw = ps[w * SUB..(w + 1) * SUB].iter().sum::<f64>() / SUB as f64;
-                let raw = db * (pw + 1e-30).ln() + matched - self.take[bi][w];
-                d_cells.push(raw);
-                let hissed = self.hiss[bi].as_ref().is_some_and(|h| h[w]);
-                let d = if hissed { raw + FLOOR_UNDER_DB } else { raw };
+                // The model as the take holds it: matched, its hiss added.
+                let heard = pw * scale + self.hiss[bi];
+                let d = db * (heard + 1e-30).ln() - self.take[bi][w];
+                d_cells.push(d);
                 let tol = self.tol[bi][w];
                 let over = (d - tol).max(0.0);
-                let under = if self.oneway[bi][w] || hissed {
+                let under = if self.oneway[bi][w] {
                     0.0
                 } else {
                     (-d - tol).max(0.0)
@@ -1354,7 +1349,7 @@ impl Layer {
                 let wt = self.weight[bi][w];
                 total += wt * (robust(over) + robust(under));
                 let dphi = wt * (robust_slope(over) - robust_slope(under));
-                v[w * SUB..(w + 1) * SUB].fill(dphi * db / pw.max(1e-30) / SUB as f64);
+                v[w * SUB..(w + 1) * SUB].fill(dphi * db * scale / heard.max(1e-30) / SUB as f64);
             }
             cells.push(d_cells);
             let u: Vec<Vec<f64>> = (0..mm)
@@ -1607,8 +1602,8 @@ pub(crate) fn solve_patch(
         let (_, _, cells1) = layer.evaluate(&solution);
         let matched = layer.loudness(&solution);
         // Every cell before the solve and after, to set beside another ruler's (`MXM_SOLVE_DUMP`, a
-        // folder): each band's edges and windows, the take's level, its tolerance and the model's
-        // less the take's.
+        // folder): each band's edges and windows, the take's level, its hiss, its tolerance and the
+        // model's less the take's.
         if let Some(dir) = std::env::var_os("MXM_SOLVE_DUMP") {
             let bands: Vec<String> = layer
                 .bands
@@ -1617,13 +1612,15 @@ pub(crate) fn solve_patch(
                 .zip(&cells0)
                 .zip(&cells1)
                 .zip(&layer.tol)
-                .map(|((((g, take), d), d1), tol)| {
+                .zip(&layer.hiss)
+                .map(|(((((g, take), d), d1), tol), hiss)| {
                     format!(
-                        "{{\"lo\": {}, \"hi\": {}, \"windows\": {:?}, \"take\": {:?}, \"tol\": {:?}, \"d\": {:?}, \"d1\": {:?}, \"members\": {}}}",
+                        "{{\"lo\": {}, \"hi\": {}, \"windows\": {:?}, \"take\": {:?}, \"hiss\": {}, \"tol\": {:?}, \"d\": {:?}, \"d1\": {:?}, \"members\": {}}}",
                         g.lo,
                         g.hi,
                         g.windows.iter().map(|w| [w.0, w.1]).collect::<Vec<_>>(),
                         take,
+                        10.0 * (hiss + 1e-30).log10(),
                         tol,
                         d,
                         d1,
@@ -1652,12 +1649,10 @@ pub(crate) fn solve_patch(
                     .map(|(bi, ds)| {
                         ds.iter()
                             .enumerate()
-                            .map(|(w, &raw)| {
-                                let hissed = layer.hiss[bi].as_ref().is_some_and(|h| h[w]);
-                                let d = if hissed { raw + FLOOR_UNDER_DB } else { raw };
+                            .map(|(w, &d)| {
                                 let tol = layer.tol[bi][w];
                                 let over = (d - tol).max(0.0);
-                                let under = if layer.oneway[bi][w] || hissed {
+                                let under = if layer.oneway[bi][w] {
                                     0.0
                                 } else {
                                     (-d - tol).max(0.0)
