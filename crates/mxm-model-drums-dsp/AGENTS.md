@@ -81,6 +81,11 @@ One line each; what every module and example holds, and the costs measured, is i
   `step_search`'s result exactly: a build at `--ahead 1` and at the default writes the same patch.
   `metal.rs` beside it is the cymbal route (`--metal yes`), Big Rusty's drums' too: every layer
   read, and what is read held out of the step method ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
+  `stems.rs`: the fit's `stems`, each layer's parts rendered alone beside the whole (they sum to
+  it), sharing the whole's metal tables (`SynthKick::sharing_metal`). `solve.rs`: the fit's `solve`
+  and `build --metal yes --solve yes`, the build's levels fitted on its parts against its takes under
+  the hand's rules (its module comment), `edits.txt` beside the patch. A sound recorded at one or
+  two strengths builds from its loudest layer as the hardest.
 - `tools/drum_gate.py`: the checks a drum passes before the owner's review page, the part of the
   drum each failure comes from, and the page: a title, the drum menu and each hit, its pictures
   collapsed under it (the owner, 2026-10-16). `tools/drum_kit.py`: a kit's drums built and gated
@@ -90,6 +95,9 @@ One line each; what every module and example holds, and the costs measured, is i
   `tools/drum_hiss.py`: a build's ring cut where its take sits at its noise floor, band by band, as
   the gate reads the hiss; `--keep` leaves the readings of approved strengths as heard. A sizzle's
   rattle is read by `drum_gate.rattle` (`drum_hand.py rattle`) and set with `rattle:SLOT=R,J,T`.
+  `tools/drum_cells.py`: `notes`, the owner's notes as checks (`tools/drum_notes.tsv`: one strength,
+  one measure, one window and band each, read on the version he heard and the one he approved), and
+  `solve`, the Python solve he heard, the reference `solve.rs` ports.
 
 # Local Contracts
 
@@ -190,12 +198,16 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
 - **Making a drum sound real is fine-tuning, by [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md)
   §7, not fitting** (the owner, 2026-09-25). A corpus fit's score is not a verdict on the sound. Work
   §5's order: onset, sweep and rest pitch, decay, balance; read the owner's phrases through §7's tables.
-  **The build and the gate draft and check; they do not tune the sound** (the owner, 2026-10-13:
-  "Perhaps the automated way is the wrong way to go?", agreed). The build reads a first draft from
-  the recordings and `tools/drum_gate.py` catches gross faults (rest pitch, missing or extra lines,
-  the recording's hiss); the strike, the body and the balance are tuned by hand, one change at a
-  time against the recording, and where it is taste the owner hears two or three variants side by
-  side: [`docs/hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md), with `tools/drum_hand.py`.
+  **The build drafts and solves its levels, the gate checks, the hand tunes what is left** (the
+  owner, 2026-10-13: "Perhaps the automated way is the wrong way to go?", agreed; 2026-10-22, on the
+  solve: "It has improved immensely"). The build reads a first draft from the recordings and, with
+  `--solve yes` (`drum_kit.py`'s default), fits the levels a hand moved over and over on its parts;
+  `tools/drum_gate.py` catches gross faults; the strike's shape, the glides and the taste are tuned
+  by hand, one change at a time against the recording, and where it is taste the owner hears two or
+  three variants side by side: [`docs/hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md),
+  with `tools/drum_hand.py`. Measure and test where the owner listens, not whole drums (2026-10-22:
+  "Is it possible to make the measurements and test more targeted"): a change to a tool is read on
+  `drum_cells.py notes` and on the parts' prediction against a render.
   **Each method and finding is written there as it is found** (the owner, 2026-10-14: "remember to
   write all these methods and findings down"). Its rules, from Big Rusty's kit (approved
   2026-10-16): read an attack note as waveforms and half cycles, and a tail note as texture, before
@@ -203,6 +215,12 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   one mode of the drum is one part of the model, or parts whose phases are set; no tick where the
   take is silent; check a measure against a picture before trusting it. Why: [NOTES.md §
   Fine-tuning a drum](NOTES.md#fine-tuning-a-drum-in-full).
+- **Nothing approved is touched** (the owner, 2026-10-22: "You intend to overwrite already approved
+  drum models? That would be an insanely bad idea."): `target/approved/`, the exported models, the
+  plugin and his approved rows are read only, a yardstick; a tool's test renders them elsewhere.
+- **Heavy runs one at a time through the shared queue** (`target/hand/queue/`, its `run.sh`; the
+  owner, 2026-10-22: "keep the queue so we dont oversaturate the CPU, but do your other work apart
+  from that").
 - **Run the listener first** (`listen site <site>`, `listen compare --set`; mxm-tools'
   `crates/mxm-listening`) and read its reports before asking the owner what a sound does, and before
   a page goes to them.

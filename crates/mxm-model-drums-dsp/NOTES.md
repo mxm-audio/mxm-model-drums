@@ -752,3 +752,51 @@ each.
   - A constant that has to move from drum to drum is missing physics, not a setting.
   - Each recording's listening point (inside, batter side, front, under the wires) is a label of the
     recording, never absorbed into the drum's settings (§4.6).
+
+## The solve on the parts (2026-10-22)
+
+The owner, on the automatic build: "you must have found out a lot about how to measure samples and
+make new TWF models. Can you improve the automated model generation with all the new knowledge?";
+on the first plan, "My sense is that this method is VERY brute force. Is it possible to make the
+measurements and test more targeted"; on six drums solved, "It has improved immensely"; then "We are
+using a lot of CPU hours on this", and the solve moved from Python into the fit.
+
+- **Why levels.** Of 455 hand versions of Big Rusty's articulations, the changes made over and over
+  were levels: 311 of 332 changed exact-line trims lowered (median 10 dB; raised by the build to fill
+  the gate's "lacks", they were the bells and dings), softer readings' tables down by `stable`
+  (60 versions), the tick down (21 of 23), the hiss cut (about 62 runs), `late:` where a take rings
+  on, and whole curves brought to the take after a loud part moved the loudness match.
+- **The parts add up.** Rendered alone, a layer's parts summed to the whole within -77 to -130 dB of
+  its peak on four drums (the sizzle crash brush's rattle the loosest); a band's stem moved by its
+  envelope's ratio met its render within -100 dB; the grid's cells from the parts' products met the
+  whole's within 0.001 dB (median) where the take sounds. An exact line rendered alone by difference
+  did not work: a trim moves its band's calm start (`calm_starts`), and the difference was two
+  realisations of the band, 3 dB over it. Lines are projected from their band's stem instead.
+- **Line groups.** Fitted one by one, close lines under a fast band took opposite amplitudes (the
+  snare edge's soft bands 1 and 3: lines 7 and 2.5 dB over their bands), and the solve predicted its
+  late cells 130 dB louder than they rendered. Grouped by what the band's ring can part, they hold
+  their band's energy (+0.1 dB at most).
+- **The match held.** Free, the solve lowered nearly everything and let the loudness match lift it:
+  the snare edge's, the 18-inch tom mallet's hard and the 15-inch tom rim click's soft matches moved
+  30-43 dB, and their renders missed by more than the builds. Held (6 dB free), every layer of the
+  six drums came closer than its build.
+- **Rust against Python** (misses, the cells beyond 1.5 dB of the take, dB; build, Python, Rust): the
+  closed hi-hat brush's soft 14.5, 6.0, 4.9; the sizzle ride mallet's hard 4.2, 4.0, 2.7; the 15-inch
+  tom rim click's hard 4.9, 4.3, 2.0; the sizzle crash brush's middle 16.2, 7.2, 9.1; the snare edge's
+  middle 24.8, 18.5, 23.5; the 18-inch tom mallet's hard 18.4, 13.7, 16.9. The port counts every part
+  in every band over its strike's first 0.2 s (counted only where it rings, the 18-inch tom
+  mallet's strike read 6-13 dB weak at 22-224 Hz) and a miss past 20 dB in proportion (a cell no
+  level reaches pulled the whole sound up through the match). Per drum, 23-55 s all in (a 10 s
+  cymbal 48 s), against 2.5-5.5 min for stems written and solved in Python.
+- **The misses are no verdict.** The approved versions miss by as much as the old builds (the
+  18-inch tom mallet's 23.7, 24.0, 20.3 against 20.4, 31.4, 18.4): the owner hears particular
+  faults, which `drum_notes.tsv`'s checks read. Of 32 checks, 14 fail the version he noted and pass
+  the one he approved; the foot splash's double hit and the ride mallet's ping fail the approved one
+  too, and the rest are windows still to be set right.
+- **The gate's new checks, calibrated on 51 approved layers.** The sustain read as quarter-second
+  medians failed 21 of them (toms, brushes, the ride mallet, their quiet tails a little short);
+  weighed by energy it fails none, and the snare brush flutter (-32 dB) and release (-10 dB) still.
+  The low half cycles, the polarity (10 of 51 approved layers read upside down, inaudibly), the late
+  texture and the octaves under 50 Hz separated nothing and are not in the gate. The Ride 22 brush's
+  approved model rings 4-11 dB over its take's last level, which the gate reads as hiss: its takes
+  shimmer on, and it went up with an override.

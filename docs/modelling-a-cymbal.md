@@ -39,9 +39,13 @@ fixed an hour and a half after the lines were first compared one by one.
 1. **Look before building.** Each layer's spectrogram, soft, middle and hard: where clean lines
    stand over the noise, and how that changes with the strike. `listen describe` lists each span's
    lines and floor (`tone.ring_lines`, `tone.ring_floor`).
-2. **Build as read first** (`--passes 0`: the nine cymbals in about 20 minutes) and check it against
-   the takes (next section). A reading that is wrong cannot be searched right, and a stepped build
-   costs several times as long.
+2. **Build as read first, its levels solved** (`--passes 0 --solve yes`: about a minute a drum
+   for the solve on top of the reading) and check it against the takes (next section). A reading
+   that is wrong cannot be searched right, and a stepped build costs several times as long. The
+   solve (`examples/twf_build/solve.rs`) fits the levels a hand moved over and over, every layer's,
+   on the patch's parts rendered alone: the bands' curves, the exact lines' trims (never over +6 dB:
+   raised to fill "lacks", they were the bells), the tables' lines, the tick, the take's hiss kept
+   under, the loudness match held; `edits.txt` beside the patch names each change.
 3. **Then step it** (`--passes 2`). The step method moves only what the reading leaves: the
    tables' attacks, glides and phases, the animated filter and the click, the cymbal section's
    level, and the softer strikes' controls. The bands (`metal.tsv`, beside the patch) and the tables'
@@ -54,14 +58,17 @@ fixed an hour and a half after the lines were first compared one by one.
 
 ```bash
 # In crates/mxm-model-drums-dsp; the manifest is local, never committed
-cargo run --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum <cymbal> --metal yes --passes 0 --out <dir>
+cargo run --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum <cymbal> --metal yes --passes 0 --solve yes --out <dir>
+cargo run --release --example model_drums_kick_synth_fit -- <manifest.tsv> solve --drum <cymbal> --rung 14 --from <dir> --out <dir>
 cargo run --release --example model_drums_kick_synth_fit -- <manifest.tsv> build --drum <cymbal> --metal yes --passes 2 --out <dir>
 cargo run --release --example model_drums_kick_synth_fit -- <manifest.tsv> page --drum <cymbal> --rung 14 --from <dir> --site <site>
 ```
 
 For a kit, `tools/drum_kit.py <manifest.tsv> <kit.tsv> --out <dir> --site <site>` builds each drum
-as read, gates it (next section) and puts it on the page when it passes, one drum at a time at low
-priority; a drum that fails stays off with what fails and the part of it that makes the fault.
+as read with its levels solved (`--solve no` without), gates it (next section) and puts it on the
+page when it passes, one drum at a time at low priority; a drum that fails stays off with what
+fails and the part of it that makes the fault. A sound recorded at one or two strengths builds from
+its loudest layer as the hardest, which plays at every velocity.
 
 `--lines <lines.tsv>` reuses the lines an earlier build read. The build judges with the
 mxm-listening its `Cargo.lock` pins: a change to the listener reaches it only once mxm-tools is
@@ -95,14 +102,25 @@ On every hit, soft, middle and hard, each against its own layer's takes:
   louder than the take, at a pitch the take barely holds: the gate reads the strongest lines of
   either, 40–400 Hz at a second's resolution, where the spectrogram's windows and the octaves cannot
   part 66 Hz from 71.
-- **The strike's highs**, above 2 kHz over the first 3 ms: a click the octaves, read from 50 ms,
-  miss.
+- **The strike's highs**, above 2 kHz over the first 5 ms, high-passed first: a click the octaves,
+  read from 50 ms, miss.
+- **The strike's lines, both ways** (flagged): 300 Hz–8 kHz over 10–250 ms and 2–16 kHz over the
+  first 60 ms, beyond the second take's own. Every bell, ding, ping and gong the owner noted on
+  2026-10-19 to 10-21 was a line there, which the 40–400 Hz lines from 0.1 s never saw.
+- **The sustain**: the share of the energy over 250 Hz after 150 ms, model against take. A brush's
+  6 s flutter modelled as a 50 ms click passed every other check (2026-10-22).
 - **The bands over time**: each band's level against the take's at the strike (the first 60 ms),
   at 0.3–1.5 s and at 1.5–3 s (`tone.ring_octave` past the octaves' 0.7 s).
 - **The late ring**, which the listener's 1.6 s does not reach: the tables' lines against the take's
   from 2 s on, and the beat rate of each close pair.
+- **The recording's hiss**, band by band, where the take has sat at its floor for over a second and
+  stands flat there (falling under 1.3 dB/s): a sizzle's rivets ringing to the end of the file are
+  its ring, and cut as hiss they went silent where the take sounds to 10 s.
+- **Raised lines** (flagged): a reading's lines over +6 dB in the patch, the bells' cause.
 - **Each of the owner's last notes, with the measure that shows it**, for this version and the last,
-  under its hit on the page, so the owner checks a fix rather than hunting for it.
+  under its hit on the page, so the owner checks a fix rather than hunting for it. His notes as
+  checks: `tools/drum_cells.py notes` with `tools/drum_notes.tsv`, each failing the version he heard
+  and passing the one he approved, or its measure is blind.
 - **The yardstick**: each measure also read between two takes of the same hit, matched in body
   loudness, which is how far the drum differs from itself. Big Rusty's drums' takes differ by
   1–12 dB in their largest octave miss and 0–13 ringing lines; the kick's and snare's takes do not
@@ -111,8 +129,8 @@ On every hit, soft, middle and hard, each against its own layer's takes:
   these cymbals it rose on soft hits whose lines and bands came closer, and the owner's ear sided
   with the lines.
 
-The page is the fitting guide's §2 review format, served with `ab_serve.py`. No tool here writes it
-from a build's renders yet.
+The page is the fitting guide's §2 review format, written by `drum_gate.py` (`publish`) and
+served with `ab_serve.py`.
 
 ## What the build reads, and why
 
@@ -138,6 +156,8 @@ a page went to the owner without it, or nearly did:
 | A table rings no longer than its lines do late (`LATE_SHORTER`) | The kick's 72 Hz rang past 3 s at an 8 s T60 | the spectrogram |
 | The strike's lines in a table of their own while one is left (`STRIKE_SHARE`) | The snare's first swing came apart into noise | the strike up close |
 | Each layer met against its take in a render of the patch, matched over the ring: its tabled lines, its bands' exact lines by their own trims, which move each line alone (one still ringing over the take taken out), its rest pitch by the listener's rule (the lines at a wrong one down, at the take's up), then the strike's table to the take's lows over the strike and the tick to what is left of its highs; where the rest plays more highs than the take with the tick off, that strike softened: its tables' rise slowed and its bands' strike lowered, as the strike's hardness does (`MEET_*`, `LOWS_S`, `HIGHS_S`, `SOFTEN_*`) | Set from readings, each part right alone: the kick's 85.9 Hz, read with its 87.0 Hz neighbour, rang 7–13 dB over; its strike's table left the thump 6 dB weak, so matched in loudness the whole hit rang 7 dB loud; its tick, a peak reading, clicked 13 dB over; a lone exact line rang its band's power at 92.6 Hz, 30 dB over; by its read level, a line moved its band's others the other way; risen over 1 ms, the 18-inch tom's thump tables clicked its soft and middle hits 7–9 dB over, and risen slower, its bands' strike 4–6 dB | the gate's parts step |
+| The strike's table keeps the tail it was built with, and a softer reading's level for it is read in the strike | Read late, at pitches where other lines and noise sounded, seven articulations' 20 ms tables took slow tails: the sizzle ride mallet's 209 Hz a 5 % one at 13.9 s, 18 dB over its take | the owner's "ping", "too much body"; the hand's edits |
+| Every layer's levels solved on the patch's parts against its take (`solve.rs`): the bands' curves, the lines' trims capped at +6 dB, the tables' lines (a softer one never over its table's strongest), the tick, the hiss kept under, the loudness match held, on third-octave bands over doubling windows | Met one at a time, the parts moved each other through the loudness match; the build's raises to fill "lacks" stood 15–50 dB over and were heard as bells and gongs; 455 hand versions moved these levels again and again | the owner, 2026-10-22: "It has improved immensely" |
 
 What the owner's words meant, with the measure for each: mxm-drum-machine's
 [`docs/drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md)
