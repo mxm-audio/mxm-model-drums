@@ -817,23 +817,42 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
 - **Lines read where they sound.** A line's check reads the take within 10 dB of the line's own
   peak in each window, not at its written pitch: the Tom 18 mallet's body table, written 58.3 Hz,
   sounds at 62.6, 61.9 and 59.9 Hz over the three windows (its glide).
-- **The take's hiss is heard with the model** (the owner, 2026-10-22, on the Tom 18 mallet's soft
-  hit: "it has a weird rising noise in the end"; then: "the recording hiss is also cheating you.
-  Could you not do a fft analysis of the noise from the end of the samples (reverse) and find out
-  what is that hiss"). Big Rusty's takes are 16-bit FLAC, and their ends hold the export's shaped
-  dither: 1.1 steps RMS, 8-10 sample values in the last 0.3 s, the same in every file whatever the
-  drum's level (8-16 kHz -95 dBFS, 4-8 kHz -103, 2-4 kHz -110). The ride's 17 s takes hold it still
-  from 1.4 kHz up, its third-octaves -125, -116, -108, -99 dBFS at 1.6, 3.2, 6.4 and 12.8 kHz. A
-  soft hit peaking at -40 dBFS sinks into it 50 dB down. Compared without it, the solve raised late
-  band points to their +15 dB cap to meet it: the snare edge's soft hit in 13 places, the Tom 18
-  mallet's in 6 (its noise rising to 1.5 s), the rim click's in 4. The gate's rule (the model 10 dB
-  under, 2-16 kHz only, half a second after a take with 1.2 s of floor comes down to it) reached
-  none of them. Now each band's hiss, its last 0.5 s read backwards from the end, is added to the
-  model before the cells are compared, and none of those raises is left. A band still falling there,
-  beyond twice what its frames' own noise makes of a still band, is the drum's, and the hiss lies
-  under it by half a second's fall; stretched over 2 s, a noisy slope read 6 dB under the dither at
-  the Tom 18 mallet's 6 kHz. The page's misses read the same way: the snare edge's soft hit as built
-  read 40.1 dB counted against the dither, 6.7 heard with it.
+- **The take's hiss is taken out, and the soft tails fall** (the owner, 2026-10-22, on the Tom 18
+  mallet's soft hit: "it has a weird rising noise in the end"; "the recording hiss is also cheating
+  you. Could you not do a fft analysis of the noise from the end of the samples (reverse) and find
+  out what is that hiss"; on the sizzle crash brush's: "sound like the moise has seepd into the
+  model"; "It is a recurent problem with the soft notes"). Big Rusty's takes are 16-bit FLAC, and
+  their ends hold the export's shaped dither: 1.1 steps RMS, 8-10 sample values in the last 0.3 s,
+  the same in every file whatever the drum's level (8-16 kHz -95 dBFS, 4-8 kHz -103, 2-4 kHz -110).
+  The ride's 17 s takes hold it still from 1.4 kHz up, its third-octaves -125, -116, -108, -99 dBFS
+  at 1.6, 3.2, 6.4 and 12.8 kHz. A soft hit peaking at -40 dBFS sinks into it 50 dB down.
+  - Compared with the whole take, the solve raised late band points to their +15 dB cap to meet the
+    dither: the snare edge's soft hit in 13 places, the Tom 18 mallet's in 6, the rim click's in 4.
+    The gate's rule (the model 10 dB under, 2-16 kHz only, half a second after a take with 1.2 s of
+    floor comes down to it) reached none of them.
+  - Each band's hiss is its last 0.5 s, read backwards from the end. A band still falling there,
+    beyond twice what its frames' own noise makes of a still band, is the drum's, and the hiss lies
+    under it by half a second's fall; stretched over 2 s, a noisy slope read 6 dB under the dither
+    at the Tom 18 mallet's 6 kHz.
+  - Added to the model, the hiss stopped the raises, but a model at the hiss's own level read only
+    3 dB over the take, within its tolerance: the sizzle crash brush's soft 8 kHz held flat at the
+    dither to 4 s. Now the model is compared with the take less its hiss, and where the take stands
+    within 3 dB of its hiss (taken out of a cell that close, the hiss's own error read as a drum 5
+    dB under it), the model stands 10 dB under the hiss and under the drum's fall carried on from
+    its last two cells clear of it, no deeper than 40 dB under the hiss. A level line was not enough:
+    held 10 dB under it the model stood level, a noise all the same, where the approved soft tails
+    fall on; a fixed rate would not do, a quarter of the approved patches' late segments falling
+    slower than 6 dB a second (the rides', crashes' and open hi-hat's).
+  - Where the drum stands clear of the hiss, the model follows it, flat or not: the sizzle crash
+    brush's soft 1.4-4.5 kHz holds 2.5-13 dB over the hiss to 5 s, falling 1.5 dB a second, its
+    rivets, and the approved patch keeps it.
+- **A ring never rises late.** From its point at 0.5 s on, a band's curve may not rise. A cell's
+  mean cannot see a curve's shape inside it: lowered at 0.5 s and kept at 1.5 s, the Tom 18
+  mallet's soft hit swelled 6 dB at 1.5-2.3 kHz solved, and 13-15 dB at 0.6-1.5 kHz in the approved
+  patch, which the owner then heard too ("now i can actually hear tha rtom18mallet.soft.appr has it
+  too. So I should probably be unaproved"). Of the approved patches, 31 hold such swells, most small;
+  over 6 dB: the Tom 18 mallet's soft (two), the sizzle crash brush's soft and middle (four, its 8-12
+  kHz 24 dB), the snare brush's (four), the crash's (three), and eight more in six others.
 - **The Tom 18 mallet's soft strike is short of its thump.** Its take's strike is a 31-62 Hz thump,
   -30 dB over its first 40 ms against -52 by 100-300 ms; the build's soft reading is 16 dB under it
   there and 4 under in the ring. The build met its loudness with a 250 Hz table line 26 dB over the

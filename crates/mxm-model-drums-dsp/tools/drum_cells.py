@@ -263,13 +263,20 @@ CELL_CYCLES = 2.0
 SUB = 4
 # The loudness match's windows: the gate's body (`drum_gate.body`), 5 ms over the first second.
 BODY_S = 0.005
-# The take's hiss, read from its end backwards (`hiss_of`, the solve's `hiss`): Big Rusty's takes'
-# ends hold the 16-bit export's shaped dither, the same in every file.
+# The take's hiss, read from its end backwards (`hiss_of`, the solve's `hiss`) and taken out of its
+# cells: Big Rusty's takes' ends hold the 16-bit export's shaped dither, the same in every file.
 HISS_S = 0.5
 HISS_FRAME_S = 0.1
 HISS_GUARD_S = 0.01
 HISS_SURE = 2.0
 HISS_AHEAD_S = 0.5
+# Where the take holds next to nothing but its hiss, the model stands this far under it (the solve's
+# `HISS_UNDER_DB`).
+HISS_UNDER_DB = 10.0
+# A cell within this of its hiss holds next to nothing else (the solve's `HISS_CLEAR_DB`).
+HISS_CLEAR_DB = 3.0
+# The drum's fall under the hiss is carried on no deeper than this under it (`HISS_DEEP_DB`).
+HISS_DEEP_DB = 40.0
 
 
 def bands_for(rate):
@@ -950,18 +957,38 @@ def hiss_of(take, rate):
 
 
 def misses(m, take, rate, hiss=True):
-    """How far `m` (from its onset, matched to the take, the take's hiss added unless `m` is another
-    take, which holds its own) stands from its take over the cells, beyond `CELL_TOL_DB`: the root
-    mean square of the excess over the cells the take sounds in, dB."""
+    """How far `m` (from its onset, matched to the take) stands from its take over the cells, beyond
+    `CELL_TOL_DB`: the root mean square of the excess over the cells the take sounds in, dB. A model
+    is read against the drum's part of the take, its hiss out (`hiss_of`), and where that is lost in
+    the hiss, one way, against `HISS_UNDER_DB` under the hiss and the drum's fall carried on from its
+    last two cells clear of it (the solve's rule); another take, which holds its own hiss, against
+    the take whole (`hiss=False`)."""
     end = min(len(m), len(take)) / rate - 0.01
     mc, _ = cell_powers(m, rate, end)
-    tc, _ = cell_powers(take, rate, end)
+    tc, grid = cell_powers(take, rate, end)
     floor = hiss_of(take, rate) if hiss else {b: 0.0 for b in mc}
+    under = 10 ** (-HISS_UNDER_DB / 10)
     ex = []
     for b in mc:
-        md, td = 10 * np.log10(mc[b] + floor[b] + 1e-30), 10 * np.log10(tc[b] + 1e-30)
+        td = 10 * np.log10(tc[b] + 1e-30)
+        lost = tc[b] < 10 ** (HISS_CLEAR_DB / 10) * floor[b]
+        dd, clear = [], []
+        for p, l, (a, c) in zip(tc[b], lost, grid[b]):
+            mid = 0.5 * (a + c)
+            if not l:
+                dd.append(10 * np.log10(p - floor[b] + 1e-30))
+                if a >= ATTACK_S:
+                    clear.append((mid, dd[-1]))
+                continue
+            ref = 10 * np.log10(under * floor[b] + 1e-30)
+            if len(clear) >= 2 and clear[-1][1] < clear[-2][1]:
+                (t1, d1), (t2, d2) = clear[-2], clear[-1]
+                ref = min(ref, max(d2 + (d2 - d1) / max(t2 - t1, 1e-6) * (mid - t2), ref + HISS_UNDER_DB - HISS_DEEP_DB))
+            dd.append(ref)
+        d = 10 * np.log10(mc[b] + 1e-30) - np.array(dd)
+        miss = np.where(lost, np.maximum(d, 0.0), np.abs(d))
         on = td >= td.max() - CELL_SPAN_DB
-        ex += list(np.maximum(np.abs(md - td) - CELL_TOL_DB, 0.0)[on])
+        ex += list(np.maximum(miss - CELL_TOL_DB, 0.0)[on])
     return float(np.sqrt(np.mean(np.square(ex)))) if ex else 0.0
 
 

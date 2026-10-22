@@ -19,8 +19,10 @@
 //!   bells, dings and gongs; no lever rises more than `RAISE_CAP_DB`, a band's point more than
 //!   `POINT_RAISE_DB`; a softer reading's table line never over its table's strongest there;
 //! - a line may not stand over the take where it sounds by more than `LINE_TOL_DB` beyond the takes';
-//! - the model is read with the take's hiss added (`hiss`, read from the take's end backwards): the
-//!   recording's floor is no target, and the model may sit under it;
+//! - from its 0.5 s point on, a band's curve never rises (`RISE_FROM_S`): a struck ring only falls;
+//! - the model is compared with the drum's part of the take, its hiss taken out (`hiss`, read from
+//!   the take's end backwards), and where the take holds next to nothing but its hiss, stands
+//!   `HISS_UNDER_DB` under it: the recording's floor is no target;
 //! - the model is compared at the loudness match (the page's, the gate's: body loudness) of the
 //!   solve's start, held: let move, it made the loudest part a volume knob, and a pitched drum's
 //!   body, its pitch, was cut to lift everything else (the 18-inch tom mallet's 61 Hz, 20 dB, for its
@@ -104,20 +106,48 @@ const KEEP_DB: f64 = 1.0;
 const CHANGE_COST: f64 = 2.0;
 /// A band's tail past its last point falls at least this fast (the synth's `METAL_TAIL_DB_S`).
 const TAIL_DB_S: f64 = 6.0;
+/// From its point at `RISE_FROM_S` on, a band's curve never rises (each rise weighs `RISE_WEIGHT`
+/// times a cell's miss): a struck ring only falls. A cell's mean cannot see a curve's shape inside
+/// it, and lowered at 0.5 s and kept at 1.5 s, the 18-inch tom mallet's soft hit swelled 6 dB at
+/// 1.5-2.3 kHz as solved and 13-15 dB at 0.6-1.5 kHz in the approved patch, a noise rising to its
+/// end (the owner, 2026-10-22: "it has a weird rising noise in the end"; of the approved one: "now i
+/// can actually hear tha rtom18mallet.soft.appr has it too"). A point under `SILENT_DB` is silent.
+const RISE_FROM_S: f64 = 0.5;
+const RISE_WEIGHT: f64 = 4.0;
+const SILENT_DB: f64 = -150.0;
 
 /// The recording's hiss, read from the take's end backwards (the owner, 2026-10-22: "do a fft
 /// analysis of the noise from the end of the samples (reverse) and find out what is that hiss"): each
 /// band's last `HISS_S`, short of the file's last `HISS_GUARD_S`, in `HISS_FRAME_S` frames, its level
 /// and how fast it still falls. Holding still, it is the recording's; still falling, beyond
 /// `HISS_SURE` times what its frames' own noise could make of a still band, it is the drum's, and
-/// the recording's lies under it by what it would fall in `HISS_AHEAD_S` more. The model is read
-/// with it added, as the take holds it (`hiss`). Stretched over 2 s, a band's fall read 6 dB under
+/// the recording's lies under it by what it would fall in `HISS_AHEAD_S` more. It is taken out of
+/// the take's cells (`hiss`). Stretched over 2 s, a band's fall read 6 dB under
 /// the export's dither at the 18-inch tom mallet's 6 kHz, which the ride's 17 s takes hold still.
 const HISS_S: f64 = 0.5;
 const HISS_FRAME_S: f64 = 0.1;
 const HISS_GUARD_S: f64 = 0.01;
 const HISS_SURE: f64 = 2.0;
 const HISS_AHEAD_S: f64 = 0.5;
+/// Where the take holds its hiss and next to nothing else, the model stands this far under the hiss
+/// (`drum_gate.FLOOR_UNDER_DB`; the owner, 2026-10-13: "this sounds like you have recreated som
+/// recording hiss on the model"). Read with the hiss only added, a model at the hiss's own level
+/// missed by 3 dB, within its tolerance: the sizzle crash brush's soft highs held flat at the dither
+/// to 4 s (the owner, 2026-10-22: "sound like the moise has seepd into the model"; "It is a recurent
+/// problem with the soft notes"). Under the hiss the drum keeps falling as it fell just before it
+/// sank there: held under a level line, the model stood level a few dB under it, a
+/// noise all the same, where the approved soft tails fall on (the sizzle crash brush's 8 kHz 7 dB a
+/// second); a fixed rate would not do, a quarter of the approved patches' late segments falling
+/// slower than 6 dB a second, the rides', crashes' and open hi-hat's.
+const HISS_UNDER_DB: f64 = 10.0;
+/// A cell within this of its hiss holds next to nothing else. The hiss read at a file's end stands
+/// within a dB or two of the take's earlier floor, and taken out of a cell that close it leaves a
+/// "drum" of that error: the sizzle crash brush's soft 8 kHz, 1.6 dB over its hiss from 1.3 s, read
+/// as a drum 5 dB under the hiss, and the model was set there.
+const HISS_CLEAR_DB: f64 = 3.0;
+/// The drum's fall under the hiss is carried on no deeper than this under the hiss: a band that
+/// sank fast reached -206 to -285 dB by 5 s, a target no level reaches.
+const HISS_DEEP_DB: f64 = 40.0;
 
 /// How many threads the grid's bands are read on: few, the machine stays usable (the owner,
 /// 2026-10-11: "stop running so much in parallel").
@@ -903,7 +933,7 @@ struct Layer {
     tol: Vec<Vec<f64>>,
     weight: Vec<Vec<f64>>,
     oneway: Vec<Vec<bool>>,
-    /// Each band's hiss in the take (`hiss`), added to the model where they are compared.
+    /// Each band's hiss in the take (`hiss`), taken out of its cells.
     hiss: Vec<f64>,
     lines: Vec<LineCheck>,
     body_take: f64,
@@ -1071,6 +1101,9 @@ impl Layer {
         let mut tol = Vec::new();
         let mut weight = Vec::new();
         let mut oneway = Vec::new();
+        let hiss = hiss(o, rate, &wanted);
+        let under = 10f64.powf(-HISS_UNDER_DB / 10.0);
+        let clear_of = 10f64.powf(HISS_CLEAR_DB / 10.0);
         for (bi, g) in bands.iter().enumerate() {
             let td: Vec<f64> = tc[bi].iter().map(|p| 10.0 * (p + 1e-30).log10()).collect();
             let top = td.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -1104,10 +1137,42 @@ impl Layer {
                     })
                     .collect(),
             );
-            oneway.push(td.iter().map(|&d| d < top - CELL_SPAN_DB).collect());
-            take.push(td);
+            // The drum's part of each cell, the take less its hiss; where the take is within
+            // `HISS_CLEAR_DB` of its hiss, the model stands `HISS_UNDER_DB` under it, one way, and
+            // under the drum's fall carried on from its last two cells clear of it after the strike.
+            let lost: Vec<bool> = tc[bi].iter().map(|&p| p < clear_of * hiss[bi]).collect();
+            oneway.push(
+                td.iter()
+                    .zip(&lost)
+                    .map(|(&d, &l)| l || d < top - CELL_SPAN_DB)
+                    .collect(),
+            );
+            let mut clear: Vec<(f64, f64)> = Vec::new();
+            let drum: Vec<f64> = tc[bi]
+                .iter()
+                .zip(&lost)
+                .zip(&g.windows)
+                .map(|((&p, &l), w)| {
+                    let mid = 0.5 * (w.0 + w.1);
+                    if !l {
+                        let d = 10.0 * (p - hiss[bi] + 1e-30).log10();
+                        if w.0 >= ATTACK_S {
+                            clear.push((mid, d));
+                        }
+                        return d;
+                    }
+                    let floor = 10.0 * (under * hiss[bi] + 1e-30).log10();
+                    match clear.as_slice() {
+                        [.., (t1, d1), (t2, d2)] if d2 < d1 => floor.min(
+                            (d2 + (d2 - d1) / (t2 - t1).max(1e-6) * (mid - t2))
+                                .max(floor + HISS_UNDER_DB - HISS_DEEP_DB),
+                        ),
+                        _ => floor,
+                    }
+                })
+                .collect();
+            take.push(drum);
         }
-        let hiss = hiss(o, rate, &wanted);
         // The lines: each line part's own power over the line windows (a sine's: its windowed mean
         // square), and the take's at its pitch.
         // Each line window of the take and the second take, read once.
@@ -1300,8 +1365,8 @@ impl Layer {
         20.0 * (self.body_take / body2.sqrt().max(1e-30)).log10()
     }
 
-    /// The objective, its gradient and each cell's model less take (dB), the model at the loudness
-    /// match of the solve's start with the take's hiss added.
+    /// The objective, its gradient and each cell's model less take (dB, the take's hiss out), the
+    /// model at the loudness match of the solve's start.
     fn evaluate(&self, x: &[f64]) -> (f64, Vec<f64>, Vec<Vec<f64>>) {
         let mut grad = vec![0.0; x.len()];
         let matched = self.match0.get().unwrap_or_else(|| {
@@ -1312,7 +1377,6 @@ impl Layer {
         let mut total = 0.0;
         let mut cells = Vec::new();
         let db = 10.0 / std::f64::consts::LN_10;
-        let scale = 10f64.powf(matched / 10.0);
         for (bi, g) in self.bands.iter().enumerate() {
             let gs = self.gains(x, &g.subs, &g.members);
             let mm = g.members.len();
@@ -1335,9 +1399,7 @@ impl Layer {
             let mut v = vec![0.0; ns];
             for (w, _) in g.windows.iter().enumerate() {
                 let pw = ps[w * SUB..(w + 1) * SUB].iter().sum::<f64>() / SUB as f64;
-                // The model as the take holds it: matched, its hiss added.
-                let heard = pw * scale + self.hiss[bi];
-                let d = db * (heard + 1e-30).ln() - self.take[bi][w];
+                let d = db * (pw + 1e-30).ln() + matched - self.take[bi][w];
                 d_cells.push(d);
                 let tol = self.tol[bi][w];
                 let over = (d - tol).max(0.0);
@@ -1349,7 +1411,7 @@ impl Layer {
                 let wt = self.weight[bi][w];
                 total += wt * (robust(over) + robust(under));
                 let dphi = wt * (robust_slope(over) - robust_slope(under));
-                v[w * SUB..(w + 1) * SUB].fill(dphi * db * scale / heard.max(1e-30) / SUB as f64);
+                v[w * SUB..(w + 1) * SUB].fill(dphi * db / pw.max(1e-30) / SUB as f64);
             }
             cells.push(d_cells);
             let u: Vec<Vec<f64>> = (0..mm)
@@ -1372,6 +1434,26 @@ impl Layer {
                     gl,
                     LINE_WEIGHT * robust_slope(over) * db / mine.max(1e-30),
                 ));
+            }
+        }
+        // A ring never rises late.
+        for (curve, idx) in self.curves.iter().flatten() {
+            let at = |k: usize| curve.db[k] + idx[k].map_or(0.0, |i| x[i]);
+            for k in 1..METAL_KNOTS {
+                if curve.times[k - 1] < RISE_FROM_S - 1e-9 || curve.db[k] <= SILENT_DB {
+                    continue;
+                }
+                let rise = (at(k) - at(k - 1)).max(0.0);
+                if rise > 0.0 {
+                    total += RISE_WEIGHT * robust(rise);
+                    let slope = RISE_WEIGHT * robust_slope(rise);
+                    if let Some(i) = idx[k] {
+                        grad[i] += slope;
+                    }
+                    if let Some(i) = idx[k - 1] {
+                        grad[i] -= slope;
+                    }
+                }
             }
         }
         // Every change's small cost.
