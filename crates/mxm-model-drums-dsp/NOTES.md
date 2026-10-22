@@ -776,10 +776,11 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   snare edge's soft bands 1 and 3: lines 7 and 2.5 dB over their bands), and the solve predicted its
   late cells 130 dB louder than they rendered. Grouped by what the band's ring can part, they hold
   their band's energy (+0.1 dB at most).
-- **The match held.** Free, the solve lowered nearly everything and let the loudness match lift it:
-  the snare edge's, the 18-inch tom mallet's hard and the 15-inch tom rim click's soft matches moved
-  30-43 dB, and their renders missed by more than the builds. Held (6 dB free), every layer of the
-  six drums came closer than its build.
+- **The match fixed.** The model is compared at the loudness match of the solve's start, never
+  moved by it. Free, the solve lowered nearly everything and let the match lift it: the snare
+  edge's, the 18-inch tom mallet's hard and the 15-inch tom rim click's soft matches moved 30-43 dB,
+  and their renders missed by more than the builds. A few dB of freedom were enough to make the
+  loudest part a volume knob (below, *Pitched drums*).
 - **Rust against Python** (misses, the cells beyond 1.5 dB of the take, dB; build, Python, Rust): the
   closed hi-hat brush's soft 14.5, 6.0, 4.9; the sizzle ride mallet's hard 4.2, 4.0, 2.7; the 15-inch
   tom rim click's hard 4.9, 4.3, 2.0; the sizzle crash brush's middle 16.2, 7.2, 9.1; the snare edge's
@@ -788,6 +789,38 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   mallet's strike read 6-13 dB weak at 22-224 Hz) and a miss past 20 dB in proportion (a cell no
   level reaches pulled the whole sound up through the match). Per drum, 23-55 s all in (a 10 s
   cymbal 48 s), against 2.5-5.5 min for stems written and solved in Python.
+- **Pitched drums** (the owner, 2026-10-22: "it solves cymbals really well, but some of the drums
+  with more pitch are off. Like Tom 18, mallet and Tom 15, rim click soft and medium"; "Python and
+  rust has the same problem"). The 18-inch tom mallet's hard hit lost its 61 Hz body: the solve cut
+  its body table's line 20 dB and its 60.6 Hz exact line 34, its strongest line at 160-400 ms became
+  154 Hz, and the soft hit's fell to 59 and 52 Hz. Put back at the solution, the body line cost the
+  objective 9,098, nearly all at 9-18 kHz, nowhere near 58 Hz. Two things drove it:
+  - *the match as a volume knob*: a pitched drum's body is its loudest part and sets the match, so
+    cutting it lifted every band under the take (the highs) at the cost of one change; held to 1 dB
+    by a penalty the match still moved 3-5 dB. Fixed, it cannot;
+  - *the strike's click*: the body table starts near a cosine's peak (phase 1.52 rad) with a 1 ms
+    attack, and its first 2 ms stood 30-44 dB over the take at 4-18 kHz; its level was the only
+    lever on them. The approved patch keeps the click 20-32 dB over: the first `ONSET_S` = 5 ms are
+    left to the strike (2 ms only, the rim click's 2-5 ms raised its attack and sank its ring 5 dB).
+
+  With both, the hard hit's 61 Hz at 160-400 ms stands at -12 dB (the build's -10, the approved -9,
+  before -24) and every strength's strongest line is the take's 61-62 Hz; the rim click's hard and
+  middle hits sit within 1-2 dB of the approved at their lines. The cymbals' misses rise 0-1.5 dB:
+  the misses figure is body-matched, which a free match fits. A solve costs less (the Tom 18 mallet
+  20 s against 25): the match is no longer read at every step.
+- **The pitch slack.** A line within a semitone of a third-octave edge splits between two cells by
+  its pitch, which the solve cannot move: the Tom 18 mallet's body glides to 58 Hz where its take's
+  rings at 61-63, and its 45-56 Hz cell read 5 dB over (8 in the approved patch). Each cell's
+  tolerance adds how far its take's level moves with the band a semitone either way. Without it the
+  solve made 288 edits on the Tom 18 mallet against 267 and raised three soft lines to the +6 dB
+  cap; on the rim click 189 against 144.
+- **Lines read where they sound.** A line's check reads the take within 10 dB of the line's own
+  peak in each window, not at its written pitch: the Tom 18 mallet's body table, written 58.3 Hz,
+  sounds at 62.6, 61.9 and 59.9 Hz over the three windows (its glide).
+- **The softer strengths' loudness is the build's.** Held, the solve keeps each layer as loud as the
+  build left it, and the build leaves some 10-34 dB over their takes (the Tom 18 mallet's middle 34,
+  the sizzle crash brush's middle 20 and soft 10, the sizzle ride mallet's middle 18 and soft 13):
+  the build's loudness is still to be put right.
 - **The misses are no verdict.** The approved versions miss by as much as the old builds (the
   18-inch tom mallet's 23.7, 24.0, 20.3 against 20.4, 31.4, 18.4): the owner hears particular
   faults, which `drum_notes.tsv`'s checks read. Of 32 checks, 14 fail the version he noted and pass

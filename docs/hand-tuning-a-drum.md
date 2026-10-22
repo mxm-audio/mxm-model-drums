@@ -45,7 +45,8 @@ The levels this guide moved over and over are solved by the build (`build --solv
 each layer's take: lines raised to fill "lacks" come down to +6 dB at most, a softer reading's table
 line never stands over its table's strongest, the strike's cells weigh double, lines may not stand
 over the take's at their pitch, the curves follow the take where it rings and stay under its hiss
-where it is down, the page's loudness match is held. Its `edits.txt` names each change in this
+where it is down; it compares at the loudness the build gave each layer (the page's match held
+where it starts) and leaves the strike's first 5 ms alone. Its `edits.txt` names each change in this
 guide's words, so a hand starts from it. The owner on six drums solved so: "It has improved
 immensely". The gate reads the strike's lines both ways (the bells), a take's sustain and raised
 lines; `tools/drum_cells.py notes` reads the notes below as checks (`tools/drum_notes.tsv`).

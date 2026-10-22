@@ -10,15 +10,20 @@
 //! of cells, third-octave bands over windows doubling from the strike, against its take, and the
 //! levels are fitted together by a bounded quasi-Newton method (`fit`) with the lessons of the hand
 //! (`docs/hand-tuning-a-drum.md`) as its rules:
-//! - a cell counts beyond the takes' own difference there, plus `CELL_TOL_DB`; one quieter than its
-//!   band's loudest by `CELL_SPAN_DB` only where the model stands over it;
-//! - the strike's cells (to `ATTACK_S`) weigh `ATTACK_WEIGHT`: the attack wins;
+//! - a cell counts beyond the takes' own difference there, plus `CELL_TOL_DB`, plus what it owes to
+//!   where a line sits by its band's edge (`pitch_slack`); one quieter than its band's loudest by
+//!   `CELL_SPAN_DB` only where the model stands over it;
+//! - the onset's first `ONSET_S` are the strike's, left to the build and the hand; the strike's cells
+//!   after them (to `ATTACK_S`) weigh `ATTACK_WEIGHT`: the attack wins;
 //! - an exact line's trim never stands over `TRIM_CAP_DB`: lines raised to fill "lacks" were the
 //!   bells, dings and gongs; no lever rises more than `RAISE_CAP_DB`, a band's point more than
 //!   `POINT_RAISE_DB`; a softer reading's table line never over its table's strongest there;
-//! - a line may not stand over the take at its pitch by more than `LINE_TOL_DB` beyond the takes';
+//! - a line may not stand over the take where it sounds by more than `LINE_TOL_DB` beyond the takes';
 //! - where the take is down to the recording's hiss, the model stands `FLOOR_UNDER_DB` under it;
-//! - the loudness match (the page's, the gate's: body loudness) moves freely `MATCH_FREE_DB` only;
+//! - the model is compared at the loudness match (the page's, the gate's: body loudness) of the
+//!   solve's start, held: let move, it made the loudest part a volume knob, and a pitched drum's
+//!   body, its pitch, was cut to lift everything else (the 18-inch tom mallet's 61 Hz, 20 dB, for its
+//!   highs; the owner, 2026-10-22: "some of the drums with more pitch are off");
 //! - every change costs a little (`CHANGE_COST`), and the fit is done again with each change under
 //!   `KEEP_DB` held at none: few edits, each worth hearing.
 //!
@@ -56,8 +61,8 @@ const SKIRT_OCTAVES: f64 = 0.35;
 /// mallet's strike read 6-13 dB weak at 22-224 Hz (2026-10-22).
 const SPREAD_S: f64 = 0.2;
 /// A cell's or a line's miss past this, dB, counts in proportion rather than in square: a cell no
-/// level can reach (a band gone silent where its take still sounds) outweighed every other, and the
-/// loudness match lifted the whole sound to answer it (the snare edge, 2026-10-22).
+/// level can reach (a band gone silent where its take still sounds) outweighed every other (the snare
+/// edge, 2026-10-22).
 const ROBUST_DB: f64 = 20.0;
 
 const PART_CYCLES: f64 = 2.0;
@@ -66,6 +71,15 @@ const PART_RCOND: f64 = 1e-3;
 
 const CELL_TOL_DB: f64 = 1.5;
 const CELL_TOL_MAX_DB: f64 = 12.0;
+/// A band moved this far either way, a semitone, for `pitch_slack`.
+const PITCH_SLACK: f64 = 1.059_463_094_359_295_3;
+/// The onset's first `ONSET_S` are the strike's: a cell ending by then reads where the take's attack
+/// falls against the model's and the strike's shape (a table's phase and attack, the tick), which the
+/// build and the hand set, not a level. Counted, the 18-inch tom mallet's body table, starting near a
+/// cosine's peak, stood 30-44 dB over its take at 4-18 kHz in the first 2 ms, and the solve cut the
+/// body 19 dB for it; the approved patch keeps that click 20-32 dB over. Left out to 2 ms only, the
+/// 15-inch tom rim click's 2-5 ms raised its attack and sank its ring 5 dB (2026-10-22).
+const ONSET_S: f64 = 0.005;
 const CELL_SPAN_DB: f64 = 40.0;
 const ATTACK_S: f64 = 0.08;
 const ATTACK_WEIGHT: f64 = 2.0;
@@ -78,10 +92,14 @@ const LINE_TOL_DB: f64 = 6.0;
 const LINE_SPAN_DB: f64 = 40.0;
 const LINE_WINDOWS: [(f64, f64); 3] = [(0.0, 0.06), (0.01, 0.25), (0.1, 1.1)];
 const LINE_SUBS: usize = 8;
+/// A line is read where it sounds in each window, not at its written pitch: within `SOUNDS_DB` of
+/// its own peak, searched `SOUNDS_SEARCH` beyond its reach. A tom's table glides down to its pitch
+/// and a softer reading is tuned off the hardest's, so read at the written pitch a body line met the
+/// take's skirt and was cut.
+const SOUNDS_DB: f64 = 10.0;
+const SOUNDS_SEARCH: f64 = 1.41;
 const LINE_WEIGHT: f64 = 1.0;
 const KEEP_DB: f64 = 1.0;
-const MATCH_FREE_DB: f64 = 6.0;
-const MATCH_WEIGHT: f64 = 100.0;
 const CHANGE_COST: f64 = 2.0;
 /// A band's tail past its last point falls at least this fast (the synth's `METAL_TAIL_DB_S`).
 const TAIL_DB_S: f64 = 6.0;
@@ -266,6 +284,32 @@ fn cell_powers(x: &[f64], rate: f64, end: f64, bands: &[(f64, f64)]) -> Vec<Vec<
         .collect()
 }
 
+/// How far each of a band's cells in `x` moves with the band moved `PITCH_SLACK` up or down, dB: what
+/// a cell's level owes to where a line sits by its edge. The solve sets levels, not pitches, and a
+/// line a semitone off the take's splits between two cells otherwise: the 18-inch tom mallet's body
+/// glides to 58 Hz where the take's rings at 61-63, its 45-56 Hz cell read 5 dB over, and the solve
+/// cut the body 20 dB for it, its pitch gone (the owner, 2026-10-22: "some of the drums with more
+/// pitch are off"). Cut the same in the approved patch, that cell was 8 dB over.
+fn pitch_slack(x: &[f64], rate: f64, end: f64, (lo, hi): (f64, f64), level: &[f64]) -> Vec<f64> {
+    let n = ((end * rate) as usize + 1).min(x.len());
+    let wins = windows(lo, hi, end);
+    let moved = |f: f64| -> Vec<f64> {
+        let y = filtfilt(&band_pass(lo * f, (hi * f).min(0.45 * rate), rate), &x[..n]);
+        wins.iter()
+            .map(|&(a, b)| {
+                let (i, j) = span(a, b, rate, y.len());
+                10.0 * (y[i..j].iter().map(|v| v * v).sum::<f64>() / (j - i) as f64 + 1e-30).log10()
+            })
+            .collect()
+    };
+    let (up, down) = (moved(PITCH_SLACK), moved(1.0 / PITCH_SLACK));
+    level
+        .iter()
+        .zip(up.iter().zip(&down))
+        .map(|(m, (u, d))| (u - m).abs().max((d - m).abs()))
+        .collect()
+}
+
 /// A Hann window's power spectrum of `x` over `t0`-`t1` s, padded to a power of two `min_n` or
 /// longer: (bin width Hz, powers, the window's sum of squares, its length padded).
 fn hann_power(x: &[f64], rate: f64, t0: f64, t1: f64, min_n: usize) -> (f64, Vec<f64>, f64, usize) {
@@ -299,6 +343,29 @@ impl Spectrum {
     fn of(x: &[f64], rate: f64, t0: f64, t1: f64) -> Self {
         let (bin, power, w2, n) = hann_power(x, rate, t0, t1, 1 << 16);
         Self { bin, power, w2, n }
+    }
+
+    /// Where a line sounds between `lo` and `hi` Hz: its peak, and how far either side it stays within
+    /// `SOUNDS_DB` of it, Hz.
+    fn sounds(&self, lo: f64, hi: f64) -> (f64, f64) {
+        let p = &self.power;
+        let k0 = ((lo / self.bin) as usize).min(p.len() - 1);
+        let k1 = ((hi / self.bin).ceil() as usize).clamp(k0 + 1, p.len());
+        let top = (k0..k1)
+            .max_by(|&a, &b| p[a].total_cmp(&p[b]))
+            .unwrap_or(k0);
+        let floor = p[top] * 10f64.powf(-SOUNDS_DB / 10.0);
+        let (mut l, mut h) = (top, top);
+        while l > 0 && p[l - 1] >= floor {
+            l -= 1;
+        }
+        while h + 1 < p.len() && p[h + 1] >= floor {
+            h += 1;
+        }
+        (
+            top as f64 * self.bin,
+            (top - l).max(h - top) as f64 * self.bin,
+        )
     }
 
     /// The mean power within `res` Hz of `hz` (`drum_cells.narrow_power`): a sine's own.
@@ -998,20 +1065,34 @@ impl Layer {
         for (bi, g) in bands.iter().enumerate() {
             let td: Vec<f64> = tc[bi].iter().map(|p| 10.0 * (p + 1e-30).log10()).collect();
             let top = td.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            tol.push(match &t2 {
+            let slack = pitch_slack(o, rate, end, (g.lo, g.hi), &td);
+            let spread: Vec<f64> = match &t2 {
                 Some(t2) => t2[bi]
                     .iter()
                     .zip(&td)
-                    .map(|(p, d)| {
-                        ((10.0 * (p + 1e-30).log10() - d).abs() + CELL_TOL_DB).min(CELL_TOL_MAX_DB)
-                    })
+                    .map(|(p, d)| (10.0 * (p + 1e-30).log10() - d).abs())
                     .collect(),
-                None => vec![3.0; td.len()],
-            });
+                None => vec![3.0 - CELL_TOL_DB; td.len()],
+            };
+            tol.push(
+                spread
+                    .iter()
+                    .zip(&slack)
+                    .map(|(s, p)| (s + p + CELL_TOL_DB).min(CELL_TOL_MAX_DB))
+                    .collect(),
+            );
             weight.push(
                 g.windows
                     .iter()
-                    .map(|w| if w.0 < ATTACK_S { ATTACK_WEIGHT } else { 1.0 })
+                    .map(|w| {
+                        if w.1 <= ONSET_S + 1e-9 {
+                            0.0
+                        } else if w.0 < ATTACK_S {
+                            ATTACK_WEIGHT
+                        } else {
+                            1.0
+                        }
+                    })
                     .collect(),
             );
             oneway.push(td.iter().map(|&d| d < top - CELL_SPAN_DB).collect());
@@ -1078,8 +1159,27 @@ impl Layer {
                 if mine <= 0.0 {
                     continue;
                 }
-                let tk = spectra[wi].0.narrow(hz, res);
-                let tk2 = spectra[wi].1.as_ref().map_or(tk, |sp| sp.narrow(hz, res));
+                let (at, res) = match parts.reach(j, m, base) {
+                    Some((l, h)) => {
+                        let own = Spectrum::of(&parts.y[j], rate, a, c);
+                        let (at, wide) = own.sounds(l / SOUNDS_SEARCH, h * SOUNDS_SEARCH);
+                        (at, wide.max(res))
+                    }
+                    None => (hz, res),
+                };
+                let tk = spectra[wi].0.narrow(at, res);
+                let tk2 = spectra[wi].1.as_ref().map_or(tk, |sp| sp.narrow(at, res));
+                // Each line's check (`MXM_SOLVE_LINES`): where it sounds, its power, and the take's
+                // there and at its written pitch.
+                if std::env::var_os("MXM_SOLVE_LINES").is_some() {
+                    let d = |p: f64| 10.0 * (p + 1e-30).log10();
+                    println!(
+                        "    line {k:?} {a:.2}-{c:.2} s: {hz:.1} Hz, sounds {at:.1} ± {res:.1}; mine {:.1}, the take there {:.1}, at {hz:.1} {:.1}",
+                        d(mine),
+                        d(tk),
+                        d(spectra[wi].0.narrow(hz, half + (2.0 / (c - a)).max(1.5)))
+                    );
+                }
                 tops[wi] = tops[wi].max(mine);
                 which.push(wi);
                 lines.push(LineCheck {
@@ -1181,44 +1281,41 @@ impl Layer {
     }
 
     /// The objective, its gradient, each cell's model less take (dB) and the loudness match.
-    fn evaluate(&self, x: &[f64]) -> (f64, Vec<f64>, Vec<Vec<f64>>, f64) {
-        let mut grad = vec![0.0; x.len()];
+    /// The loudness match at `x`: the take's body loudness over the model's, dB (the page's, the
+    /// gate's: the 5 ms windows of the first second within 20 dB of the loudest).
+    fn loudness(&self, x: &[f64]) -> f64 {
         let body_times: Vec<f64> = (0..self.body_n)
             .map(|s| (s as f64 + 0.5) * BODY_S)
             .collect();
-        // The body: each 5 ms window's power, and each band's (C g) for its derivative.
         let mut body_p = vec![0.0; self.body_n];
-        let mut body_terms = Vec::new();
         for g in &self.bands {
             let gs = self.gains(x, &body_times, &g.members);
-            let mm = g.members.len();
-            let mut cg = vec![vec![0.0; self.body_n]; mm];
-            for s in 0..self.body_n {
+            for (s, p) in body_p.iter_mut().enumerate() {
                 let (active, c) = &g.body[s];
                 let ka = active.len();
-                for (pa, &p) in active.iter().enumerate() {
-                    let mut acc = 0.0;
+                for (pa, &a) in active.iter().enumerate() {
                     for (qa, &q) in active.iter().enumerate() {
-                        acc += c[pa * ka + qa] * gs[q][s];
+                        *p += gs[a][s] * c[pa * ka + qa] * gs[q][s];
                     }
-                    cg[p][s] = acc;
-                    body_p[s] += gs[p][s] * acc;
                 }
             }
-            body_terms.push((gs, cg));
         }
         let top = body_p.iter().copied().fold(0.0f64, f64::max);
-        let sel: Vec<bool> = body_p.iter().map(|&p| p >= 0.01 * top).collect();
-        let count = sel.iter().filter(|&&s| s).count().max(1);
-        let body2 = body_p
-            .iter()
-            .zip(&sel)
-            .filter(|(_, s)| **s)
-            .map(|(p, _)| p)
-            .sum::<f64>()
-            / count as f64;
-        let matched = 20.0 * (self.body_take / body2.sqrt().max(1e-30)).log10();
-        let (mut total, mut dmatch) = (0.0, 0.0);
+        let selected: Vec<f64> = body_p.into_iter().filter(|&p| p >= 0.01 * top).collect();
+        let body2 = selected.iter().sum::<f64>() / selected.len().max(1) as f64;
+        20.0 * (self.body_take / body2.sqrt().max(1e-30)).log10()
+    }
+
+    /// The objective, its gradient and each cell's model less take (dB), the model at the loudness
+    /// match of the solve's start.
+    fn evaluate(&self, x: &[f64]) -> (f64, Vec<f64>, Vec<Vec<f64>>) {
+        let mut grad = vec![0.0; x.len()];
+        let matched = self.match0.get().unwrap_or_else(|| {
+            let m = self.loudness(x);
+            self.match0.set(Some(m));
+            m
+        });
+        let mut total = 0.0;
         let mut cells = Vec::new();
         let db = 10.0 / std::f64::consts::LN_10;
         for (bi, g) in self.bands.iter().enumerate() {
@@ -1257,7 +1354,6 @@ impl Layer {
                 let wt = self.weight[bi][w];
                 total += wt * (robust(over) + robust(under));
                 let dphi = wt * (robust_slope(over) - robust_slope(under));
-                dmatch += dphi;
                 v[w * SUB..(w + 1) * SUB].fill(dphi * db / pw.max(1e-30) / SUB as f64);
             }
             cells.push(d_cells);
@@ -1276,7 +1372,6 @@ impl Layer {
             let over = (d - LINE_TOL_DB - l.tol).max(0.0);
             total += LINE_WEIGHT * robust(over);
             if over > 0.0 {
-                dmatch += LINE_WEIGHT * robust_slope(over);
                 line_terms.push((
                     i,
                     gl,
@@ -1284,30 +1379,11 @@ impl Layer {
                 ));
             }
         }
-        // The match held near where it was, and every change's small cost.
-        let m0 = self.match0.get().unwrap_or(matched);
-        self.match0.set(Some(m0));
-        let drift = matched - m0;
-        let over_match = (drift.abs() - MATCH_FREE_DB).max(0.0);
-        total += MATCH_WEIGHT * over_match * over_match;
-        dmatch += MATCH_WEIGHT * 2.0 * over_match * drift.signum();
+        // Every change's small cost.
         for (i, xi) in x.iter().enumerate() {
             let r = (xi * xi + 0.25).sqrt();
             total += CHANGE_COST * r;
             grad[i] += CHANGE_COST * xi / r;
-        }
-        // The match's share of every cell's and line's derivative: through the body's selected windows.
-        let mut vb = vec![0.0; self.body_n];
-        for s in 0..self.body_n {
-            if sel[s] {
-                vb[s] = -dmatch * db / body2.max(1e-30) / count as f64;
-            }
-        }
-        for (g, (gs, cg)) in self.bands.iter().zip(&body_terms) {
-            let u: Vec<Vec<f64>> = (0..g.members.len())
-                .map(|p| (0..self.body_n).map(|s| gs[p][s] * cg[p][s]).collect())
-                .collect();
-            self.spread(&mut grad, &body_times, &g.members, &u, &vb);
         }
         for (i, gl, coef) in line_terms {
             let l = &self.lines[i];
@@ -1325,7 +1401,7 @@ impl Layer {
                 &vec![coef; l.times.len()],
             );
         }
-        (total, grad, cells, matched)
+        (total, grad, cells)
     }
 }
 
@@ -1484,11 +1560,11 @@ pub(crate) fn solve_patch(
         let read = clock.elapsed().as_secs_f64() - rendered;
         let clock = std::time::Instant::now();
         let f = |y: &[f64]| {
-            let (v, g, _, _) = layer.evaluate(y);
+            let (v, g, _) = layer.evaluate(y);
             (v, g)
         };
         let x0 = vec![0.0; layer.levers.len()];
-        let (before, _, cells0, match0) = layer.evaluate(
+        let (before, _, cells0) = layer.evaluate(
             &layer
                 .lo
                 .iter()
@@ -1496,36 +1572,6 @@ pub(crate) fn solve_patch(
                 .map(|(a, b)| 0f64.clamp(*a, *b))
                 .collect::<Vec<_>>(),
         );
-        // The first reading of every cell, to set beside another ruler's (`MXM_SOLVE_DUMP`, a
-        // folder): each band's edges and windows, the take's level and the model's less it.
-        if let Some(dir) = std::env::var_os("MXM_SOLVE_DUMP") {
-            let bands: Vec<String> = layer
-                .bands
-                .iter()
-                .zip(&layer.take)
-                .zip(&cells0)
-                .map(|((g, take), d)| {
-                    format!(
-                        "{{\"lo\": {}, \"hi\": {}, \"windows\": {:?}, \"take\": {:?}, \"d\": {:?}, \"members\": {}}}",
-                        g.lo,
-                        g.hi,
-                        g.windows.iter().map(|w| [w.0, w.1]).collect::<Vec<_>>(),
-                        take,
-                        d,
-                        g.members.len()
-                    )
-                })
-                .collect();
-            let path = PathBuf::from(dir).join(format!("{}-L{}.json", drum, t.layer));
-            let _ = std::fs::write(
-                &path,
-                format!(
-                    "{{\"match\": {match0}, \"parts\": {}, \"bands\": [\n{}\n]}}\n",
-                    layer.parts.y.len(),
-                    bands.join(",\n")
-                ),
-            );
-        }
         let (first_fit, _) = fit(&f, &x0, &layer.lo, &layer.hi, 300);
         // Again, every change under `KEEP_DB` held at none.
         let held: Vec<bool> = first_fit
@@ -1557,7 +1603,101 @@ pub(crate) fn solve_patch(
                 clock.elapsed().as_secs_f64()
             );
         }
-        let (_, _, _, matched) = layer.evaluate(&solution);
+        let match0 = layer.match0.get().unwrap_or(0.0);
+        let (_, _, cells1) = layer.evaluate(&solution);
+        let matched = layer.loudness(&solution);
+        // Every cell before the solve and after, to set beside another ruler's (`MXM_SOLVE_DUMP`, a
+        // folder): each band's edges and windows, the take's level, its tolerance and the model's
+        // less the take's.
+        if let Some(dir) = std::env::var_os("MXM_SOLVE_DUMP") {
+            let bands: Vec<String> = layer
+                .bands
+                .iter()
+                .zip(&layer.take)
+                .zip(&cells0)
+                .zip(&cells1)
+                .zip(&layer.tol)
+                .map(|((((g, take), d), d1), tol)| {
+                    format!(
+                        "{{\"lo\": {}, \"hi\": {}, \"windows\": {:?}, \"take\": {:?}, \"tol\": {:?}, \"d\": {:?}, \"d1\": {:?}, \"members\": {}}}",
+                        g.lo,
+                        g.hi,
+                        g.windows.iter().map(|w| [w.0, w.1]).collect::<Vec<_>>(),
+                        take,
+                        tol,
+                        d,
+                        d1,
+                        g.members.len()
+                    )
+                })
+                .collect();
+            let path = PathBuf::from(dir).join(format!("{}-L{}.json", drum, t.layer));
+            let _ = std::fs::write(
+                &path,
+                format!(
+                    "{{\"match\": {match0}, \"match1\": {matched}, \"parts\": {}, \"bands\": [\n{}\n]}}\n",
+                    layer.parts.y.len(),
+                    bands.join(",\n")
+                ),
+            );
+        }
+        // Why a lever sits where it does (`MXM_SOLVE_WHY`, levers as `Table(2, 1);Trim([8])`): the
+        // objective's change, band by band and the rest, with it put back at none.
+        if let Ok(why) = std::env::var("MXM_SOLVE_WHY") {
+            let by_band = |y: &[f64]| -> (f64, Vec<f64>) {
+                let (total, _, cells) = layer.evaluate(y);
+                let bands: Vec<f64> = cells
+                    .iter()
+                    .enumerate()
+                    .map(|(bi, ds)| {
+                        ds.iter()
+                            .enumerate()
+                            .map(|(w, &raw)| {
+                                let hissed = layer.hiss[bi].as_ref().is_some_and(|h| h[w]);
+                                let d = if hissed { raw + FLOOR_UNDER_DB } else { raw };
+                                let tol = layer.tol[bi][w];
+                                let over = (d - tol).max(0.0);
+                                let under = if layer.oneway[bi][w] || hissed {
+                                    0.0
+                                } else {
+                                    (-d - tol).max(0.0)
+                                };
+                                layer.weight[bi][w] * (robust(over) + robust(under))
+                            })
+                            .sum()
+                    })
+                    .collect();
+                (total, bands)
+            };
+            let (t1, b1) = by_band(&solution);
+            for (i, lever) in layer.levers.iter().enumerate() {
+                let name = format!("{lever:?}");
+                if !why.split(';').any(|w| w == name) {
+                    continue;
+                }
+                let mut back = solution.clone();
+                back[i] = 0.0f64.clamp(layer.lo[i], layer.hi[i]);
+                let (t2, b2) = by_band(&back);
+                let mut rows: Vec<(usize, f64)> =
+                    b2.iter().zip(&b1).map(|(a, b)| a - b).enumerate().collect();
+                rows.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+                println!(
+                    "    {name} at {:+.1} dB, back to none: objective {:+.0} ({:+.0} the bands, {:+.0} the rest); {}",
+                    solution[i],
+                    t2 - t1,
+                    b2.iter().sum::<f64>() - b1.iter().sum::<f64>(),
+                    (t2 - b2.iter().sum::<f64>()) - (t1 - b1.iter().sum::<f64>()),
+                    rows.iter()
+                        .take(8)
+                        .map(|(bi, d)| format!(
+                            "{:.0}-{:.0} Hz {d:+.0}",
+                            layer.bands[*bi].lo, layer.bands[*bi].hi
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+        }
         let moved = solution.iter().filter(|v| v.abs() >= 0.3).count();
         println!(
             "  layer {}: {moved} of {} levers moved, objective {before:.0} -> {after:.0}, the loudness match {match0:+.1} -> {matched:+.1} dB",
