@@ -863,6 +863,39 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   - Where the drum stands clear of the hiss, the model follows it, flat or not: the sizzle crash
     brush's soft 1.4-4.5 kHz holds 2.5-13 dB over the hiss to 5 s, falling 1.5 dB a second, its
     rivets, and the approved patch keeps it.
+  - **The end holds only the dither; the recording's noise is read where the drum sounds** (the
+    owner, 2026-10-23: "Your low solves are still suffering from recording noise"). The takes fade
+    out over their last two fifths or so (the Tom 18 mallet's 2.1 s from about 1.2 s, the sizzle
+    crash brush's 6.8 s from about 4 s), and the recording's noise fades under the dither with them:
+    the Tom 18 mallet's soft take holds still at -110 to -113 dBFS at 300 Hz-1.1 kHz from 0.4 s,
+    where its end read -135 to -141. The model copied that plateau as drum: flat at 500 Hz-2 kHz for
+    a second, 4-7 dB over the take's noise as the page plays it, and the sizzle crash brush's soft
+    1-4 kHz flat at its noise to 2.4 s. Each band's noise is now read where it first holds still
+    after the strike (0.6 s within twice its frames' own noise, and 3 dB a second at most;
+    `recording_noise`, `drum_cells.recording_noise`), and stands for the hiss where more. A still
+    stretch is noise only under -95 dBFS: the 16-bit takes' noise stands at -96 to -118 in every
+    third octave where it shows (the Tom 18 mallet, the sizzle crash brush, the snare edge, the
+    15-inch tom rim click), and the slow rings that also hold still stand over it (the sizzle ride's
+    -45 to -88, the crash's hard -52 to -78); a gap over the end reading could not part them (the
+    crash's soft noise 21-28 dB over its end, the ride's top-band wash 21-33). A drum's noise is the
+    quietest of its strengths', one chain recording them all: the Tom 18 mallet's hard hit holds
+    still at -94 to -102 at 450 Hz-3.6 kHz, 8-19 dB over its soft's, the kit ringing on. Solved so,
+    the Tom 18 mallet's soft 500 Hz-2 kHz falls from -100 to -120 under the take's noise, the crash's
+    soft 1-4 kHz to -107 to -119; `drum_screen.py` passes every hit it passed before but the Tom 18
+    mallet's soft (13 % off to 17 %): its 40-320 Hz stand over 10 dB over the take in the first 0.4
+    s, where the page lifts it 6.6 dB over the level it was solved at (below).
+- **The page hears the body's level, the solve its cells'.** Compared at the loudest cells' level
+  and left free within each cell's tolerance (up to 12 dB where two takes differ), a solve can end
+  with its body loudness several dB off that level, and the page, the gate and `drum_screen.py`
+  match the body: the sizzle crash brush's middle hit was compared 3.8 dB down and matched 2.7 dB
+  up, its early cells short within their tolerance, and on the page every band of its ring stood
+  6-10 dB over the take (the screen: "too loud by 11 dB over 0-2095 ms, 143-2874 Hz"); the Tom 18
+  mallet's hard hit 2.8 dB the other way. Holding the body's loudness to the compared level (a
+  penalty on the difference beyond 1 dB) brought the crash's middle to 0 % off and its soft and the
+  Tom 18 mallet's soft down, but the solve met it with whichever part was cheapest: the snare edge's
+  middle raised its 250 Hz strike 8 dB over the take, and matched on the page, everything else sank
+  4-8 dB under (12 % off to 25 %). Not in the solve; the level a solve ends at against the page's
+  is still open.
 - **A ring never rises late.** From its point at 0.5 s on, a band's curve may not rise. A cell's
   mean cannot see a curve's shape inside it: lowered at 0.5 s and kept at 1.5 s, the Tom 18
   mallet's soft hit swelled 6 dB at 1.5-2.3 kHz solved, and 13-15 dB at 0.6-1.5 kHz in the approved

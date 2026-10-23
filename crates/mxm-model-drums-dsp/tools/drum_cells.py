@@ -279,6 +279,12 @@ HISS_CLEAR_DB = 3.0
 HISS_DEEP_DB = 40.0
 # The fall under the hiss is carried on no faster than this, dB a second (`HISS_FALL_DB_S`).
 HISS_FALL_DB_S = 20.0
+# The recording's noise while the drum sounds, where a band first holds still after the strike, under
+# a ceiling (dBFS): the takes fade out, their ends holding only the dither (the solve's `NOISE_*`).
+NOISE_FROM_S = 0.1
+NOISE_FLAT_S = 0.6
+NOISE_FLAT_DB_S = 3.0
+NOISE_CEILING_DB = -95.0
 
 
 def bands_for(rate):
@@ -958,17 +964,57 @@ def hiss_of(take, rate):
     return out
 
 
-def misses(m, take, rate, hiss=True):
+def recording_noise(take, rate):
+    """Each band's recording noise in `take`, a power, where it first holds still after the strike
+    under `NOISE_CEILING_DB` (the solve's `recording_noise`); None where it never does."""
+    frame, span = int(HISS_FRAME_S * rate), round(NOISE_FLAT_S / HISS_FRAME_S)
+    stop = len(take) - int(HISS_GUARD_S * rate)
+    first = round(NOISE_FROM_S / HISS_FRAME_S)
+    t = np.arange(span) * HISS_FRAME_S
+    spread = np.sum((t - t.mean()) ** 2)
+    out = {}
+    for b, (lo, hi) in enumerate(bands_for(rate)):
+        out[b] = None
+        n = stop // frame
+        if n < first + span:
+            continue
+        p = (band_pass(take[:stop], rate, lo, hi)[:n * frame].reshape(n, frame) ** 2).mean(axis=1)
+        db = 10 * np.log10(p + 1e-30)
+        allow = min(HISS_SURE * 10 / np.log(10) / np.sqrt(max((hi - lo) * HISS_FRAME_S, 1.0)) / np.sqrt(spread),
+                    NOISE_FLAT_DB_S)
+        for k in range(first, n - span + 1):
+            d = db[k:k + span]
+            slope = np.sum((t - t.mean()) * (d - d.mean())) / spread
+            mean = p[k:k + span].mean()
+            if abs(slope) <= allow and 10 * np.log10(mean + 1e-30) <= NOISE_CEILING_DB:
+                out[b] = float(mean)
+                break
+    return out
+
+
+def drum_noise(firsts, rate):
+    """A drum's recording noise, each band's quietest over its strengths' first takes."""
+    out = {}
+    for x in firsts:
+        for b, v in recording_noise(x, rate).items():
+            if v is not None:
+                out[b] = v if out.get(b) is None else min(out[b], v)
+    return out
+
+
+def misses(m, take, rate, hiss=True, noise=None):
     """How far `m` (from its onset, matched to the take) stands from its take over the cells, beyond
     `CELL_TOL_DB`: the root mean square of the excess over the cells the take sounds in, dB. A model
     is read against the drum's part of the take, its hiss out (`hiss_of`), and where that is lost in
     the hiss, one way, against `HISS_UNDER_DB` under the hiss and the drum's fall carried on from its
     last two cells clear of it (the solve's rule); another take, which holds its own hiss, against
-    the take whole (`hiss=False`)."""
+    the take whole (`hiss=False`). `noise`, the drum's (`drum_noise`), stands for the hiss where more."""
     end = min(len(m), len(take)) / rate - 0.01
     mc, _ = cell_powers(m, rate, end)
     tc, grid = cell_powers(take, rate, end)
     floor = hiss_of(take, rate) if hiss else {b: 0.0 for b in mc}
+    if hiss and noise:
+        floor = {b: max(v, noise.get(b) or 0.0) for b, v in floor.items()}
     under = 10 ** (-HISS_UNDER_DB / 10)
     ex = []
     for b in mc:
@@ -1064,14 +1110,16 @@ def solve(args):
     (dst / "solve.json").write_text(json.dumps(solved), encoding="utf-8")
     print(f"{len(edits)} edits -> {dst / 'edits.txt'}")
     after = {l.slot: l for l in render(args.fit, args.manifest, args.drum, dst, dst / "_stems", parts=False)}
+    firsts = [t[0] for t in (takes_of(rows, l, args.drum, l.rate) for l in layers) if t]
+    noise = drum_noise(firsts, layers[0].rate) if layers else {}
     for layer in sorted(layers, key=lambda l: l.slot):
         takes = takes_of(rows, layer, args.drum, layer.rate)
         if not takes or layer.slot not in after:
             continue
         o, rate = takes[0], layer.rate
         two = misses(takes[1], o, rate, hiss=False) if len(takes) > 1 else 0.0
-        print(f"  layer {layer.layer}: misses {misses(model_of(layer, o), o, rate):.1f} dB as built, "
-              f"{misses(model_of(after[layer.slot], o), o, rate):.1f} dB solved (two takes {two:.1f}); "
+        print(f"  layer {layer.layer}: misses {misses(model_of(layer, o), o, rate, noise=noise):.1f} dB as built, "
+              f"{misses(model_of(after[layer.slot], o), o, rate, noise=noise):.1f} dB solved (two takes {two:.1f}); "
               f"the render against the solve's prediction: {predicted_against(solves[layer.slot], after[layer.slot], o)}")
     return 0
 

@@ -21,8 +21,9 @@
 //! - a line may not stand over the take where it sounds by more than `LINE_TOL_DB` beyond the takes';
 //! - from its 0.5 s point on, a band's curve never rises (`RISE_FROM_S`): a struck ring only falls;
 //! - the model is compared with the drum's part of the take, its hiss taken out (`hiss`, read from
-//!   the take's end backwards), and where the take holds next to nothing but its hiss, stands
-//!   `HISS_UNDER_DB` under it: the recording's floor is no target;
+//!   the take's end backwards, or the drum's `recording_noise` where the drum sounds, if more), and
+//!   where the take holds next to nothing but its hiss, stands `HISS_UNDER_DB` under it: the
+//!   recording's floor is no target;
 //! - the model is compared at one level, read at the solve's start and held: the median over the
 //!   take's loudest cells of take less model (`MATCH_SPAN_DB`), so no one part sets it. Let move,
 //!   the match made the loudest part a volume knob, and a pitched drum's body, its pitch, was cut to
@@ -170,6 +171,24 @@ const HISS_DEEP_DB: f64 = 40.0;
 /// approved patch holds them 15-20 dB under it, falling about 10 dB a second (the owner,
 /// 2026-10-22: "the decay is a bit too fast").
 const HISS_FALL_DB_S: f64 = 20.0;
+/// The recording's noise while the drum sounds, read where a band first holds still after the
+/// strike: the takes fade out over their last two fifths or so, and their ends hold only the
+/// dither, the noise faded under it (the owner, 2026-10-23: "Your low solves are still suffering
+/// from recording noise"). The 18-inch tom mallet's soft 300 Hz-1.1 kHz read -135 to -141 dBFS at
+/// its end and holds still at -110 to -113 from 0.4 s; the model copied that plateau as drum, flat
+/// for a second. A stretch of `NOISE_FLAT_S` from `NOISE_FROM_S` holds still when its slope is
+/// within `HISS_SURE` times what its frames' own noise could make of a still band, and never over
+/// `NOISE_FLAT_DB_S`.
+const NOISE_FROM_S: f64 = 0.1;
+const NOISE_FLAT_S: f64 = 0.6;
+const NOISE_FLAT_DB_S: f64 = 3.0;
+/// A still stretch is the recording's noise only under this, dBFS a band (the 16-bit takes' own
+/// scale): their noise stands at -96 to -118 dBFS in every third octave where it shows (the 18-inch
+/// tom mallet, the sizzle crash brush, the snare edge, the 15-inch tom rim click), where the slow
+/// rings that also hold still stand over it (the sizzle ride's -45 to -88, the crash's hard -52 to
+/// -78). A drum's noise is the quietest of its strengths' (one chain recorded them all), so a hard
+/// hit's kit ringing on at -94 to -102 is not taken for it.
+const NOISE_CEILING_DB: f64 = -95.0;
 
 /// How many threads the grid's bands are read on: few, the machine stays usable (the owner,
 /// 2026-10-11: "stop running so much in parallel").
@@ -491,6 +510,51 @@ fn hiss(o: &[f64], rate: f64, bands: &[(f64, f64)]) -> Vec<f64> {
             let fall = (-slope - HISS_SURE * noise).max(0.0);
             let mean = tail.iter().map(|v| v * v).sum::<f64>() / tail.len().max(1) as f64;
             mean * 10f64.powf(-fall * HISS_AHEAD_S / 10.0)
+        })
+        .collect()
+}
+
+/// Each band's recording noise in the take `o`, a power, where it first holds still after the
+/// strike under `NOISE_CEILING_DB` (`NOISE_FROM_S`); none where it never does.
+fn recording_noise(o: &[f64], rate: f64, bands: &[(f64, f64)]) -> Vec<Option<f64>> {
+    let frame = (HISS_FRAME_S * rate) as usize;
+    let span = (NOISE_FLAT_S / HISS_FRAME_S).round() as usize;
+    let stop = o.len().saturating_sub((HISS_GUARD_S * rate) as usize);
+    let first = (NOISE_FROM_S / HISS_FRAME_S).round() as usize;
+    if frame == 0 || stop / frame < first + span {
+        return vec![None; bands.len()];
+    }
+    let tm = (span as f64 - 1.0) / 2.0;
+    let spread = (0..span)
+        .map(|i| ((i as f64 - tm) * HISS_FRAME_S).powi(2))
+        .sum::<f64>();
+    bands
+        .iter()
+        .map(|&(lo, hi)| {
+            let y = filtfilt(&band_pass(lo, hi, rate), &o[..stop]);
+            let p: Vec<f64> = y
+                .chunks_exact(frame)
+                .map(|c| c.iter().map(|v| v * v).sum::<f64>() / frame as f64)
+                .collect();
+            let db: Vec<f64> = p.iter().map(|v| 10.0 * (v + 1e-30).log10()).collect();
+            let allow = (HISS_SURE * 10.0
+                / std::f64::consts::LN_10
+                / ((hi - lo) * HISS_FRAME_S).max(1.0).sqrt()
+                / spread.sqrt())
+            .min(NOISE_FLAT_DB_S);
+            (first..=db.len() - span).find_map(|k| {
+                let d = &db[k..k + span];
+                let dm = d.iter().sum::<f64>() / span as f64;
+                let slope = d
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| (i as f64 - tm) * HISS_FRAME_S * (v - dm))
+                    .sum::<f64>()
+                    / spread;
+                let mean = p[k..k + span].iter().sum::<f64>() / span as f64;
+                (slope.abs() <= allow && 10.0 * (mean + 1e-30).log10() <= NOISE_CEILING_DB)
+                    .then_some(mean)
+            })
         })
         .collect()
 }
@@ -973,6 +1037,7 @@ impl Layer {
         slot: usize,
         rate: f64,
         takes: &[Vec<f64>],
+        noise: &[Option<f64>],
     ) -> Self {
         let o = &takes[0];
         let end0 = (o.len() as f64 / rate).min((r.whole.len() - r.lead) as f64 / rate) - 0.01;
@@ -997,7 +1062,8 @@ impl Layer {
             })
             .collect();
         let clock = std::time::Instant::now();
-        let bands: Vec<GridBand> = {
+        // Each band, and its place among the grid's.
+        let (place, bands): (Vec<usize>, Vec<GridBand>) = {
             let jobs: Vec<(usize, Vec<(usize, bool)>)> =
                 member_lists.into_iter().enumerate().collect();
             let chunk = jobs.len().div_ceil(THREADS).max(1);
@@ -1026,7 +1092,10 @@ impl Layer {
                     .collect()
             });
             found.sort_by_key(|f| f.0);
-            found.into_iter().filter_map(|f| f.1).collect()
+            found
+                .into_iter()
+                .filter_map(|(b, g)| g.map(|g| (b, g)))
+                .unzip()
         };
         if std::env::var_os("MXM_SOLVE_TIMES").is_some() {
             println!(
@@ -1123,7 +1192,12 @@ impl Layer {
         let mut tol = Vec::new();
         let mut weight = Vec::new();
         let mut oneway = Vec::new();
-        let hiss = hiss(o, rate, &wanted);
+        // The hiss read at the take's end, or the recording's noise where the drum sounds, if more.
+        let hiss: Vec<f64> = hiss(o, rate, &wanted)
+            .into_iter()
+            .zip(&place)
+            .map(|(end, &b)| noise.get(b).copied().flatten().map_or(end, |n| n.max(end)))
+            .collect();
         let under = 10f64.powf(-HISS_UNDER_DB / 10.0);
         let clear_of = 10f64.powf(HISS_CLEAR_DB / 10.0);
         for (bi, g) in bands.iter().enumerate() {
@@ -1692,6 +1766,24 @@ pub(crate) fn solve_patch(
     let mut edits = Vec::new();
     let mut hard_tables: Vec<((usize, usize), f64)> = Vec::new();
     let mut solved = Vec::new();
+    // The recording's noise, a band's quietest over every strength (`NOISE_CEILING_DB`), by rate.
+    let mut noises: Vec<(u32, Vec<Option<f64>>)> = Vec::new();
+    for t in &targets {
+        let rate = f64::from(t.rate);
+        let first: Vec<f64> = t.first.samples.iter().map(|&s| f64::from(s)).collect();
+        let read = recording_noise(&first[onset(&first)..], rate, &grid_bands(rate));
+        match noises.iter_mut().find(|(r, _)| *r == t.rate) {
+            Some((_, quietest)) => {
+                for (q, n) in quietest.iter_mut().zip(read) {
+                    *q = match (*q, n) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                }
+            }
+            None => noises.push((t.rate, read)),
+        }
+    }
     for t in targets {
         let rate = f64::from(t.rate);
         let v = at[t.slot];
@@ -1714,7 +1806,12 @@ pub(crate) fn solve_patch(
         let r = render_layer(problem, &x0, t, v, seconds, true, Some(m0));
         let rendered = clock.elapsed().as_secs_f64();
         let base = spec_of(problem, &x0, Some(&m0));
-        let layer = Layer::new(&r, &m0, &base, &x0, slot, rate, &takes);
+        let noise = noises
+            .iter()
+            .find(|(r, _)| *r == t.rate)
+            .map(|(_, n)| n.as_slice())
+            .unwrap_or_default();
+        let layer = Layer::new(&r, &m0, &base, &x0, slot, rate, &takes, noise);
         let read = clock.elapsed().as_secs_f64() - rendered;
         let clock = std::time::Instant::now();
         let f = |y: &[f64]| {
