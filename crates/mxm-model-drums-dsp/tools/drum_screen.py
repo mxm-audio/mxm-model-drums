@@ -78,7 +78,8 @@ def cells(x, rate, frames):
             lo, hi = BANDS[b] / 2 ** (1 / 6), BANDS[b] * 2 ** (1 / 6)
             sel = (f >= lo) & (f < hi)
             e = p[sel].sum(axis=0)[:frames] if sel.any() else np.zeros(frames)
-            e = uniform_filter1d(np.pad(e, (0, max(0, frames - len(e)))), SMOOTH_FRAMES)
+            # a running mean's rounding dips a hair under zero, and a NaN cell passes every test
+            e = np.maximum(uniform_filter1d(np.pad(e, (0, max(0, frames - len(e)))), SMOOTH_FRAMES), 0.0)
             out[b] = 10 * np.log10(e + 1e-30)
     return out
 
