@@ -753,7 +753,10 @@ each.
   - Each recording's listening point (inside, batter side, front, under the wires) is a label of the
     recording, never absorbed into the drum's settings (§4.6).
 
-## The solve on the parts (2026-10-22)
+## The twf-resolver: the solve on the parts (2026-10-22)
+
+Named by the owner, 2026-10-23: "call it the twf-resolver" (`examples/twf_build/solve.rs`, the fit's
+`solve`, `build --solve yes`).
 
 The owner, on the automatic build: "you must have found out a lot about how to measure samples and
 make new TWF models. Can you improve the automated model generation with all the new knowledge?";
@@ -921,10 +924,34 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   the body down again. Read over the whole band at once it stood 4 dB over, its short mids hiding the
   click. The solve cut the Tom 18 mallet's hard tick 18.9 dB (36 % off to 7, passing), the closed
   hi-hat brush's three 5-9 dB (10 % off to 7 at its soft), the crash's middle 7.6.
-- **The Tom 18 mallet's middle strike is short of its body.** Its 127-640 Hz stand 10-14 dB under
-  the take over the first 50 ms (the screen: 31 % off; the approved patch's the same, 22 %). The
-  parts that sound there are the build's middle reading's, whose table lines read erratically (the
-  285 Hz line 71 dB over the hard's balance); still to be put right in the build.
+- **Held out, the solve did as well** (the owner, 2026-10-23: "perhaps you have overfitted the solver
+  for them? Perhaps add more drums to test?"). Its rules set on six drums, frozen, it solved six it
+  was never tuned on (the snare brush, Tom 22 brush, open hi-hat brush, ride brush, foot splash, crash
+  mallet): 17 of their 18 hits passed `drum_screen.py`, as 17 of the six's 18 did; their page builds
+  failed 4 (68 % off at the worst), and the solve stood closer than the approved patch on 11. The
+  one failing, the snare brush's middle (15 %), held its 1.4-7 kHz 13-25 dB short from 0.6 s, its
+  build's band points at -200 at 1.5 s where its take still sounds; built without the meet (below),
+  3 %. A second set of eight after (the Tom 15 mallet, Tom 18 brush, Tom 22 mallet, snare mallet,
+  ride mallet, crash brush, sizzle crash mallet, foot chick; without the meet, and with the silent
+  points brought back, below): 22 of 24 hits passed, mean 4.7 % off (their page builds 6.7 %, the
+  approved 3.7 %). The Tom 22 mallet's soft and hard fail (18, 21 %), as its build did: its 28-90 Hz
+  fundamental 15-25 dB short from 0.1 to 1.6 s, a decay, which no lever moves.
+- **Silent points where the take still sounds: still open.** Brought back at the take's own fall
+  past the point before (where the take stands 6 dB over its hiss and noise), each with its lever,
+  they helped the snare brush (hard 5 to 1 % off), the hi-hats and the ride brush, and hurt the
+  snare edge's middle (5 to 14 %, its 45-90 Hz loud over 50-90 ms) and the Tom 15 rim click's soft
+  (2 to 4 %); on the twelve, 2.8 % off on average either way. Not in.
+- **The build sets no levels when the solve follows** (the owner, 2026-10-23: "should it not be the
+  default. Seems better, and faster"). The meet set each layer's levels against its take in its own
+  renders, by trial; the solve sets them all on the parts at once. Built with the meet and without
+  it, the lines reused, both solved, on the twelve drums: 1 of 36 hits failing the screen with it,
+  mean 3.8 % off, 101-164 s a drum; none without it, 2.8 %, 44-121 s. The meet had thrown the Tom 18
+  mallet's middle: a table line it raised (285 Hz, 71 dB over the hard's balance) stood the body
+  34 dB off its take before the solve began, and solved from there its 127-640 Hz stayed 10-14 dB
+  short over the first 50 ms (31 % off, the approved patch 22 %); from the levels as read, 4 %.
+  Worse without it: the Tom 18 mallet's soft (6 to 11 %) and hard (7 to 12 %), still passing. A
+  fresh build's time is mostly the reading of its lines (22 s to 10 min a drum on 2026-10-16), the
+  meet 20-75 s of it.
 - **A ring never rises late.** From its point at 0.5 s on, a band's curve may not rise. A cell's
   mean cannot see a curve's shape inside it: lowered at 0.5 s and kept at 1.5 s, the Tom 18
   mallet's soft hit swelled 6 dB at 1.5-2.3 kHz solved, and 13-15 dB at 0.6-1.5 kHz in the approved
@@ -939,9 +966,10 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   on the page, its ring and its 1-3 kHz stand 7 dB over the take's. The thump is the body table's
   fast first stage, a shape the solve has no lever for yet.
 - **The softer strengths' loudness is the build's.** Held, the solve keeps each layer as loud as the
-  build left it, and the build leaves some 10-34 dB over their takes (the Tom 18 mallet's middle 34,
-  the sizzle crash brush's middle 20 and soft 10, the sizzle ride mallet's middle 18 and soft 13):
-  the build's loudness is still to be put right.
+  build left it. Met, eight of the twelve drums' softer layers started 10-34 dB off their takes'
+  body (the Tom 18 mallet's middle 34, the hi-hat brush's soft 22, the sizzle crash brush's middle
+  19, the snare brush's middle 19, the foot splash's middle 16); as read, all but the sizzle ride
+  mallet's middle (13) and the snare edge's soft (9) start within 9 dB.
 - **The misses are no verdict.** The approved versions miss by as much as the old builds (the
   18-inch tom mallet's 23.7, 24.0, 20.3 against 20.4, 31.4, 18.4): the owner hears particular
   faults, which `drum_notes.tsv`'s checks read. Of 32 checks, 14 fail the version he noted and pass

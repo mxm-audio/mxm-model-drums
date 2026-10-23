@@ -18,9 +18,10 @@ each drum. Each drum's build goes to `<builds dir>/<drum>`, its log beside it; i
 What waits, with what each waiting drum still fails, is kept in `<site>/waiting.json` across runs;
 the page itself shows only the drums (the owner, 2026-10-16: "I dont need all the text in the start")
 
-The build meets each layer against its take in its own renders (`twf_build::metal`), so what the
-gate still fails is either a check the build does not meet, or what the voice cannot play: read the
-part the gate names before changing anything.
+The build reads the takes and the twf-resolver sets every level against them on the parts
+(`twf_build::solve`); with `--solve no` the build meets each layer against its take in its own
+renders instead (`twf_build::metal`). What the gate still fails is either a check neither meets, or
+what the voice cannot play: read the part the gate names before changing anything.
 """
 
 import argparse

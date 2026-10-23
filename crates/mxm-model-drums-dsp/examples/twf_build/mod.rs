@@ -37,7 +37,8 @@ pub(super) use stems::{PARTS as STEM_PARTS, write_stems};
 /// reading them again costs minutes, and the steps after it are what is being worked on.
 pub(super) static LINES: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// The metal build's levels solved on its parts after it (`build --solve yes`, `solve::solve_patch`):
-/// the listener's judgements of the build as read and built are skipped, the solve judging instead.
+/// the levels stay as read, the meet skipped, and the listener's judgements of the build as read and
+/// built are skipped, the solve judging instead.
 pub(super) static SOLVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// The lines as read, one a row (`hz amp t60 phase attack`), the lead first; a `glide k tau` row when

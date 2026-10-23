@@ -1731,7 +1731,11 @@ pub(crate) fn build_metal(
         put_table(&mut x, n + 1, g, glides, 1.0, true);
     }
     // Each layer met against its take in a render of the patch, matched to the take over the ring
-    // (`RING_MATCH_S`); the hardest first, the softer readings' tables being relative to its.
+    // (`RING_MATCH_S`); the hardest first, the softer readings' tables being relative to its. Not
+    // when its levels are solved after it (`SOLVE`): the solve sets them all on the parts at once,
+    // and from the levels as read it came closer than from the met ones on the twelve drums tried,
+    // in half the time (2026-10-23, `NOTES.md`); met, the 18-inch tom mallet's middle body stood
+    // 34 dB off its take before the solve began.
     //
     // Its tabled lines first, each moved by how far the render's stands from the take's, both read
     // as the drum gate reads them (`MEET_AT_S`), `MEET_PASSES` times: set from the lines' readings,
@@ -1749,7 +1753,9 @@ pub(crate) fn build_metal(
     // 13 dB over its take (the owner, 2026-10-12: "a little too much click, or the click has too
     // much HF signal").
     let at = problem.velocities(&x);
-    let mut order: Vec<&Target> = targets.iter().collect();
+    clock("the bands read");
+    let meet = !SOLVE.get().copied().unwrap_or(false);
+    let mut order: Vec<&Target> = targets.iter().filter(|_| meet).collect();
     order.sort_by_key(|t| std::cmp::Reverse(t.slot));
     for t in order {
         if t.slot < 2 && m.softer[t.slot].velocity <= 0.0 {
@@ -2313,7 +2319,7 @@ pub(crate) fn build_metal(
     }
     // Each layer's rest pitch once every layer is met: a later layer's steps may reach an earlier
     // one's strike.
-    for t in targets.iter() {
+    for t in targets.iter().filter(|_| meet) {
         if t.slot < 2 && m.softer[t.slot].velocity <= 0.0 {
             continue;
         }

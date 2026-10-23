@@ -82,8 +82,8 @@ One line each; what every module and example holds, and the costs measured, is i
   `metal.rs` beside it is the cymbal route (`--metal yes`), Big Rusty's drums' too: every layer
   read, and what is read held out of the step method ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
   `stems.rs`: the fit's `stems`, each layer's parts rendered alone beside the whole (they sum to
-  it), sharing the whole's metal tables (`SynthKick::sharing_metal`). `solve.rs`: the fit's `solve`
-  and `build --metal yes --solve yes`, the build's levels fitted on its parts against its takes under
+  it), sharing the whole's metal tables (`SynthKick::sharing_metal`). `solve.rs`: the twf-resolver, the fit's
+  `solve` and `build --metal yes --solve yes`, the build's levels fitted on its parts against its takes under
   the hand's rules (its module comment), `edits.txt` beside the patch. A sound recorded at one or
   two strengths builds from its loudest layer as the hardest.
 - `tools/drum_gate.py`: the checks a drum passes before the owner's review page, the part of the
@@ -205,7 +205,8 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   **The build drafts and solves its levels, the gate checks, the hand tunes what is left** (the
   owner, 2026-10-13: "Perhaps the automated way is the wrong way to go?", agreed; 2026-10-22, on the
   solve: "It has improved immensely"). The build reads a first draft from the recordings and, with
-  `--solve yes` (`drum_kit.py`'s default), fits the levels a hand moved over and over on its parts;
+  `--solve yes` (`drum_kit.py`'s default), its twf-resolver fits the levels a hand moved over and
+  over on its parts, from the levels as read;
   `tools/drum_gate.py` catches gross faults; the strike's shape, the glides and the taste are tuned
   by hand, one change at a time against the recording, and where it is taste the owner hears two or
   three variants side by side: [`docs/hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md),

@@ -1,5 +1,6 @@
-//! `solve`: a patch's levels fitted to its takes on its parts, the build's last step (`build --solve
-//! yes`) or alone (`solve --from DIR`). The owner heard it on Big Rusty's drums ("It has improved
+//! The twf-resolver (the owner's name for it, 2026-10-23), the fit's `solve`: a patch's levels fitted
+//! to its takes on its parts, the build's last step (`build --solve yes`) or alone (`solve --from
+//! DIR`). The owner heard it on Big Rusty's drums ("It has improved
 //! immensely", 2026-10-22) as `tools/drum_cells.py solve`, and asked for it here, where it costs a
 //! drum seconds rather than minutes ("We are using a lot of CPU hours on this").
 //!

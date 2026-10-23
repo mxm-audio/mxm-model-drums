@@ -40,10 +40,11 @@ difference, in the order it matters:
 
 ## What the build now does by itself (2026-10-22)
 
-The levels this guide moved over and over are solved by the build (`build --solve yes`,
-`drum_kit.py`'s default; `examples/twf_build/solve.rs`), on the patch's parts rendered alone against
-each layer's take: lines raised to fill "lacks" come down to +6 dB at most, a softer reading's table
-line never stands over its table's strongest, the strike's cells weigh double, lines may not stand
+The levels this guide moved over and over are solved by the build's twf-resolver (`build --solve
+yes`, `drum_kit.py`'s default; `examples/twf_build/solve.rs`), on the patch's parts rendered alone
+against each layer's take, from the levels as read (no trial renders before it): lines raised to
+fill "lacks" come down to +6 dB at most, a softer reading's table line never stands over its
+table's strongest, the strike's cells weigh double, lines may not stand
 over the take's at their pitch, the curves follow the take where it rings and never rise after
 0.5 s, and the take's hiss (read from its end: Big Rusty's is the 16-bit export's dither; or the
 recording's noise where the drum sounds, if more: the takes fade out, and their ends hold the dither
