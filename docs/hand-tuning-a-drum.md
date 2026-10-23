@@ -632,3 +632,19 @@ freely. Across the kit, 50 of 52 models had a reading more than 1 dB off; the wo
   rattle the engine now has.
 - Local helper: `target/hand/2026-10-22-levels/level_fix.py` (`measure`, `fix`, `verify`); run its
   `measure` on any model before its export.
+
+## The screen for obvious differences, 2026-10-22
+
+The owner: "Some of the sounds you make me evaluate/compare are very obviously different from the
+originals. I dont understand why you dont catch that." The gate reads named qualities (pitch,
+strike, lines, hiss) and passed hits whose whole body sat 15-30 dB off in places. `tools/drum_screen.py`
+reads everything at once: model and take, onset-cut and matched in body loudness, every 5 ms in
+third octaves from 40 Hz to 16 kHz (each band's window long enough for it, its energy over 20 ms),
+the cells within 60 dB of the take's loudest, and model minus take where the take stands 10 dB over
+its own hiss (the hiss is cut on purpose). A hit is off where over 15 % of it, by loudness, is
+10 dB away and well over two takes' own difference, or one patch carries over 15 % of its loudness.
+Set on his verdicts: none of the 114 hits he approved fails it (the worst, 13 % and a 12 % patch);
+22 of the 159 others do, among them every sound noted as weak (the snare brush release, 80 %).
+On the page that day it flagged four rows, each to one place: the kick tom-holder click's soft
+missing 640-2560 Hz in its first 50 ms, the damped kick's middle 15 dB too loud under 160 Hz.
+
