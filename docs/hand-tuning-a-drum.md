@@ -635,18 +635,40 @@ freely. Across the kit, 50 of 52 models had a reading more than 1 dB off; the wo
 - Local helper: `target/hand/2026-10-22-levels/level_fix.py` (`measure`, `fix`, `verify`); run its
   `measure` on any model before its export.
 
-## The screen for obvious differences, 2026-10-22
+## The screen for obvious differences, 2026-10-22 and 23
 
 The owner: "Some of the sounds you make me evaluate/compare are very obviously different from the
 originals. I dont understand why you dont catch that." The gate reads named qualities (pitch,
-strike, lines, hiss) and passed hits whose whole body sat 15-30 dB off in places. `tools/drum_screen.py`
-reads everything at once: model and take, onset-cut and matched in body loudness, every 5 ms in
-third octaves from 40 Hz to 16 kHz (each band's window long enough for it, its energy over 20 ms),
-the cells within 60 dB of the take's loudest, and model minus take where the take stands 10 dB over
-its own hiss (the hiss is cut on purpose). A hit is off where over 15 % of it, by loudness, is
-10 dB away and well over two takes' own difference, or one patch carries over 15 % of its loudness.
-Set on his verdicts: none of the 114 hits he approved fails it (the worst, 13 % and a 12 % patch);
-22 of the 159 others do, among them every sound noted as weak (the snare brush release, 80 %).
-On the page that day it flagged four rows, each to one place: the kick tom-holder click's soft
+strike, lines, hiss) and passed hits whose whole body sat 15-30 dB off in places. The screen reads
+everything at once. It is the listener's (`listen screen`, mxm-tools' `src/screen.rs`; the owner,
+2026-10-23: "Should this method not be part of the listener?"), and `tools/drum_screen.py` runs it
+over a site: model and take from their onsets, matched in body loudness, every 5 ms in third
+octaves from 20 Hz to 16 kHz (each band's window long enough for it, its energy over 20 ms),
+A-weighted, the cells within 60 dB of the take's loudest, each take's noise taken out. A hit is off
+where over 15 % of it, by loudness, is 10 dB away and well over two takes' own difference, one
+patch carries over 15 % of its loudness, or its tail (the gate's sustain, the noise out of it)
+stands 8 dB short past the takes'.
+
+- **The original is the standard, its noise aside** (the owner, 2026-10-23: "Remember that the
+  approved ones are not the gold standard. The original one is."). The thresholds sit under where
+  the models the owner sent back on 2026-10-22 stood (20-80 %, the snare brush release 80 %); an
+  approved model the screen flags differs from its take and is looked at again: the 18-inch tom
+  mallet's middle (22 %: its strike's 127-508 Hz 11-16 dB under the take for 50 ms).
+- **A take's noise is no part of the drum** (the owner, 2026-10-23: "Many of the drums have a
+  noise floor that is interfering ... Noise does not change tone or spectrum but the real sound
+  does"). Big Rusty's takes fade out over their last ~40 % and end in the export's dither alone,
+  the noise faded under it, so each band's noise is read where it first holds still after the
+  strike under -95 dB of a third octave's mean power in the recording's scale (the solve's
+  `recording_noise`, newdawn-9a77); a gate file's gain back to that scale is read from its end,
+  where the dither's 8-16 kHz stands at -95 dB in every take. Read from the end alone, the soft
+  damped kick's off patch spread from 18 Hz to 18 kHz, and the snare edge's approved soft read 20 %.
+- **A-weighted**: by power alone the snares' 18-90 Hz (the room, the other drums) decided their
+  share; the first version had counted the highs 3-12 dB more by its spectrogram's scaling.
+- **Of the gate's checks, the sustain alone separates the obvious** (the soft damped kick 14 dB
+  short, every snare brush release 10 dB): the rest pitch and the missing lines come from the
+  listener's believed modes, which can call a line missing that stands 2-4 dB under the take
+  (the coated snare rim's middle, 307, 395 and 416 Hz).
+
+On the page on 2026-10-22 it flagged four rows, each to one place: the kick tom-holder click's soft
 missing 640-2560 Hz in its first 50 ms, the damped kick's middle 15 dB too loud under 160 Hz.
 

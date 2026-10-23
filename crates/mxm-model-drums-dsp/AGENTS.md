@@ -98,9 +98,10 @@ One line each; what every module and example holds, and the costs measured, is i
   `tools/drum_cells.py`: `notes`, the owner's notes as checks (`tools/drum_notes.tsv`: one strength,
   one measure, one window and band each, read on the version he heard and the one he approved), and
   `solve`, the Python solve he heard, the reference `solve.rs` ports.
-  `tools/drum_screen.py`: a screen for hits obviously unlike their takes (the owner, 2026-10-22):
-  model against take every 5 ms in third octaves, the take's hiss excused, the share heard 10 dB
-  off and its largest patch, against two takes' own difference; set on his verdicts.
+  `tools/drum_screen.py`: the listener's screen (`listen screen`, mxm-tools) over a site's hits,
+  for a model obviously unlike its take: A-weighted third octaves every 5 ms, each take's noise
+  taken out (Big Rusty's where it first holds still, the file's gain read from its end's dither),
+  the share 10 dB off, its largest patch and the tail, against two takes' own difference.
 
 # Local Contracts
 
@@ -245,7 +246,12 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   you make a script to go through for each drum that guides you through it?"): every check, each
   against two of the drum's own takes, a verdict per hit, and the pictures it lists looked at, **and
   `tools/drum_screen.py`, which no hit on the page may fail** (the owner, 2026-10-22: "Some of the
-  sounds you make me evaluate/compare are very obviously different from the originals"). A
+  sounds you make me evaluate/compare are very obviously different from the originals"). **A hit
+  the gate fails stays off the page**, never overridden (the owner, 2026-10-23); a failure the
+  take itself contradicts is the gate's to mend, with that measurement. **The original recording
+  is the standard, its noise aside, never a model approved before** (the owner, 2026-10-23: "the
+  approved ones are not the gold standard. The original one is."): no threshold is set so an
+  approved model passes, and one a check flags is looked at again. A
   note that comes back means a measure is blind: add the one that shows it to the gate
   ([`modelling-a-cymbal.md`](../../docs/modelling-a-cymbal.md)).
 - **A fix goes on the rows the owner marked, never beside them** (the owner, 2026-10-18: "I said a
