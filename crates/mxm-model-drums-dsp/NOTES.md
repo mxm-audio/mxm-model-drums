@@ -949,8 +949,11 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   mallet's middle: a table line it raised (285 Hz, 71 dB over the hard's balance) stood the body
   34 dB off its take before the solve began, and solved from there its 127-640 Hz stayed 10-14 dB
   short over the first 50 ms (31 % off, the approved patch 22 %); from the levels as read, 4 %.
-  Worse without it: the Tom 18 mallet's soft (6 to 11 %) and hard (7 to 12 %), still passing. A
-  fresh build's time is mostly the reading of its lines (22 s to 10 min a drum on 2026-10-16), the
+  Worse without it: the Tom 18 mallet's soft (6 to 11 %) and hard (7 to 12 %), still passing.
+  `drum_gate.py` on the same builds fails 19 of the 36 hits without the meet and 23 with it: on both,
+  what the solve has no check for, the strike's highs (clicks, or dull with the meet), the rest
+  pitch (9 and 8 hits, 6 on both, the same hit often read at a different wrong pitch on each) and
+  the soft tails over the recording's hiss. A fresh build's time is mostly the reading of its lines (22 s to 10 min a drum on 2026-10-16), the
   meet 20-75 s of it.
 - **A ring never rises late.** From its point at 0.5 s on, a band's curve may not rise. A cell's
   mean cannot see a curve's shape inside it: lowered at 0.5 s and kept at 1.5 s, the Tom 18
