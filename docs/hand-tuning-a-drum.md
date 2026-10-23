@@ -165,7 +165,12 @@ body loudness, as the gate does. `--fit` (or `$MXM_DRUMS_FIT`) is the fit's exec
 - **The rest pitch is the listener's rule**: the lowest believed mode within 12 dB of the strongest,
   160–400 ms. Its modes start above the kick's 31 Hz, and it can read a strong 31 Hz line's skirt
   as a mode of its own (at 43 or 66 Hz on the kick): `rest` says which, and a line under its range
-  that stands over its take's is the first suspect.
+  that stands over its take's is the first suspect. Its modes are decaying ones only, read per
+  half-octave band: lines 1–3 Hz apart that beat, or a line in its band's noise, go unfound, and a
+  line found at +12 dB was not at +10. A wrong rest is more often another line ringing over the
+  take's in 160–400 ms than the take's own line missing: read both sides' modes (`modes.sh`) and
+  each suspect's envelope (`line_env.py`), and try the fix on the render (`try_rest.py`) before a
+  rebuild (the sidestick, below).
 
 ## Big Rusty's kick, 2026-10-14
 
@@ -672,3 +677,46 @@ stands 8 dB short past the takes'.
 On the page on 2026-10-22 it flagged four rows, each to one place: the kick tom-holder click's soft
 missing 640-2560 Hz in its first 50 ms, the damped kick's middle 15 dB too loud under 160 Hz.
 
+
+## The held snare articulations, 2026-10-23
+
+A gate failure keeps a hit off the page, with no override (the owner, 2026-10-23). Four snare
+articulations came off for it. Three went back with the gate and the screen passing at every
+strength, no override: the tambourine rimshot (rows 178–180, screen 1.8–5.9 %), the shell click
+(172–174, 2.1–8.7 %) and the tambourine (175–177, 1.1–2.9 %); the concert tom sidestick's soft
+still fails on its rest pitch and stays off (below). Versions and readings under
+`target/hand/2026-10-22-big-red/`, one queue job a round. What held:
+
+- **A line the listener calls missing is raised by what the model measures, not by its deficit.**
+  The deficit is read against the listener's level floor: raised by it, the rimshot's hard 346 and
+  372 Hz stood 11–13 dB over the take and the tambourine's soft 245 Hz became its rest pitch. The
+  next round trimmed each by its measured excess (`lines_fix.py`: take, second take and model per
+  window, in dB against the take's top, with the slot's nearest exact line; `ring_fix.py`: the
+  listener's ringing-line findings with the exact lines within 8 Hz).
+- **The build's meet left lines under 120 Hz 15–26 dB over the takes**, on the tambourine and the
+  rimshot, by their trims: set back to 0, they sat at the takes' level, and the tambourine's middle
+  no longer rested at 58 Hz. newdawn-9a77's resolver drops the meet where the solve follows.
+- **A line moved between bands renormalizes both.** The shell click's 1055 Hz line moved out of
+  band 7 lifted that band's other lines, and its curve came down 6–8 dB at 60 and 170 ms.
+- **The sidestick's soft rested at 51, 76, 387, 239 and 233 Hz over ten versions** while its 153 Hz line
+  stood within 2–5 dB of the take's in a 2 Hz band from 20 to 500 ms. The take's 160–400 ms holds
+  one mode, 153 Hz at −52 dB; the model's held whatever else rang over the take there: 387 Hz, then
+  its 241 Hz line, 10–13 dB over the take's at 140–220 ms. Its beating clusters (329/332/335,
+  360/363/364, 194/196 Hz, where the take rings one line each) were thinned to one line each.
+  Cutting the 241 Hz line 8 dB moved the render's rest to 154 Hz (`try_rest.py`), the build's to
+  233 Hz: its 230 Hz line, which stands under the take's. Its 135, 154, 173 and 233 Hz lines now sit
+  within about 5 dB of the take's, its peak within 0.5 dB and its body in 60–400 ms within 1 dB; with
+  the take's own 117–179 or 100–480 Hz swapped in (`swap_band.py`) it rests at 165 or 692 Hz. Where
+  the levels match, what the listener finds is not a level the model has wrong, so it stopped there.
+- **A soft reading's bands cut lift its lines.** The page matches body loudness, so the sidestick
+  soft's bands cut 4–12 dB raised its 195, 230, 241 and 331 Hz lines 10–12 dB over the take and its
+  screen to 35 %; it started again from the version before.
+- **Flags the gate leaves on them**, differences from the takes the screen passes: the shell click's
+  strike lines at 2.7–4.0 kHz 15–17 dB over the take (two takes' worst +3 to +6); the rimshot's
+  middle and the tambourine's hard 50–100 Hz octave 22 and 16 dB over at 50 ms (two takes +6, +4);
+  the rimshot's hard take rattles at 5–10 kHz every 60–80 ms after 200 ms, the tambourine's jingles,
+  which the model lacks.
+- Local helpers in `target/hand/`: `lines_fix.py`, `ring_fix.py`, `lines_at.py` (levels at given
+  lines per window), `line_env.py` (narrow-band envelopes, take, second take and model), `modes.sh`
+  (the listener's rest pitch and modes, model and take), `try_rest.py` (gains per frequency on a
+  render, its rest pitch read) and `swap_band.py` (a band of the take in place of the model's).
