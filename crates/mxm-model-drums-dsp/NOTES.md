@@ -895,7 +895,36 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   Tom 18 mallet's soft down, but the solve met it with whichever part was cheapest: the snare edge's
   middle raised its 250 Hz strike 8 dB over the take, and matched on the page, everything else sank
   4-8 dB under (12 % off to 25 %). Not in the solve; the level a solve ends at against the page's
-  is still open.
+  is still open (up to 6 dB on the crash's middle, the snare edge's middle and the Tom 18 mallet's
+  soft, which pass the screen all the same since the two rules below).
+- **A cell is right anywhere between its two takes; bleed only adds** (the owner, 2026-10-23:
+  "rtom18mallet.hard.noise is clearly most off", the listener's screen 40 % off; "all of the tom
+  are somewhat off"). A cell's tolerance was the two takes' difference either way around the first,
+  capped at 12 dB. The Tom 18 mallet's first hard take holds 22-56 Hz at -77 to -86 dBFS from 0.6
+  to 1.6 s, another drum's rumble; its second falls to -100 to -115. Held to the first, the solve
+  raised the low band's 1.5 s point toward the rumble, the 60.5 Hz line on that band rang 18-23 dB
+  over both takes after 0.64 s, and it cut the line 17 dB for it (back, the 56-71 Hz cells cost 249
+  more): the body 5-7 dB short at 160-640 ms, its fundamental falling from 20 ms where the take's
+  holds -9 to -11 dB for 100 ms. Now a cell may stand from the quieter take to the louder, each
+  `CELL_TOL_DB` and its pitch slack beyond, uncapped; and where the second take is down to the hiss
+  (the second hard take's 22-45 Hz late, at its noise), only the model's excess counts. Solved so,
+  the line stays (-2.7 dB) and the low band comes down after it instead (-16.6 dB at 0.5 s, -12.1 at
+  1.5 s), as the approved patch has it (-6 and -22); the crash's middle passed the screen (27 % off
+  to 12) and the Tom 18 mallet's soft (18 to 14), nothing worse.
+- **The tick is judged in the strike's first 5 ms, octave by octave.** The tick is a spike 0.07 ms
+  wide, inside `ONSET_S`, which the cells leave out; judged by the cells after it, where only its
+  filters' ringing reaches, it rose to its +6 dB cap on the Tom 18 mallet's hard hit: its first 5 ms
+  stood 22 dB over the take at 2.5-5 kHz and 35 at 5-10 kHz (the old build's 12 and 26; the approved
+  patch cut the tick 11 dB, to 2 and 14 over). Now each octave from 300 Hz of the first 5 ms, the
+  tick at its lever and every other part as built, is held to the take's within the takes'
+  difference; only the tick's lever answers it, so the body table's own onset click cannot pull
+  the body down again. Read over the whole band at once it stood 4 dB over, its short mids hiding the
+  click. The solve cut the Tom 18 mallet's hard tick 18.9 dB (36 % off to 7, passing), the closed
+  hi-hat brush's three 5-9 dB (10 % off to 7 at its soft), the crash's middle 7.6.
+- **The Tom 18 mallet's middle strike is short of its body.** Its 127-640 Hz stand 10-14 dB under
+  the take over the first 50 ms (the screen: 31 % off; the approved patch's the same, 22 %). The
+  parts that sound there are the build's middle reading's, whose table lines read erratically (the
+  285 Hz line 71 dB over the hard's balance); still to be put right in the build.
 - **A ring never rises late.** From its point at 0.5 s on, a band's curve may not rise. A cell's
   mean cannot see a curve's shape inside it: lowered at 0.5 s and kept at 1.5 s, the Tom 18
   mallet's soft hit swelled 6 dB at 1.5-2.3 kHz solved, and 13-15 dB at 0.6-1.5 kHz in the approved

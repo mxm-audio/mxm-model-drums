@@ -10,9 +10,10 @@
 //! of cells, third-octave bands over windows doubling from the strike, against its take, and the
 //! levels are fitted together by a bounded quasi-Newton method (`fit`) with the lessons of the hand
 //! (`docs/hand-tuning-a-drum.md`) as its rules:
-//! - a cell counts beyond the takes' own difference there, plus `CELL_TOL_DB`, plus what it owes to
-//!   where a line sits by its band's edge (`pitch_slack`); one quieter than its band's loudest by
-//!   `CELL_SPAN_DB` only where the model stands over it;
+//! - a cell counts where the model stands outside its two takes, beyond `CELL_TOL_DB` and what it
+//!   owes to where a line sits by its band's edge (`pitch_slack`): bleed only adds, so the quieter
+//!   take bounds the drum from below; one quieter than its band's loudest by `CELL_SPAN_DB` only
+//!   where the model stands over it;
 //! - the onset's first `ONSET_S` are the strike's, left to the build and the hand; the strike's cells
 //!   after them (to `ATTACK_S`) weigh `ATTACK_WEIGHT`: the attack wins;
 //! - an exact line's trim never stands over `TRIM_CAP_DB`: lines raised to fill "lacks" were the
@@ -43,7 +44,7 @@ use super::stems::{Rendered, reading_tone, render_layer, spec_of};
 use super::*;
 use mxm_model_drums_dsp::synth_kick::{
     METAL_BANDS, METAL_EXACT, METAL_EXACT_GONE_DB, METAL_KNOT_S, METAL_KNOTS, Metal, MetalTone,
-    OVERTONES, metal_period_s,
+    OVERTONES, TICK_CUT_HZ, metal_period_s,
 };
 use std::f64::consts::PI;
 
@@ -74,8 +75,17 @@ const PART_CYCLES: f64 = 2.0;
 const RING_SPAN_DB: f64 = 30.0;
 const PART_RCOND: f64 = 1e-3;
 
+/// A cell is right anywhere between its two takes, and this far beyond them (with `pitch_slack`). Read
+/// as their difference either way around the first take, capped at 12 dB, a cell where one take
+/// carried another drum's bleed held the model to it: the 18-inch tom mallet's first hard take holds
+/// 22-56 Hz at -77 to -86 dBFS from 0.6 to 1.6 s, its second falls to -100 to -115, and the solve
+/// raised the low band's 1.5 s point toward the rumble, rang the fundamental on 18-23 dB over both
+/// takes, and cut the 60.5 Hz line 17 dB for it, the body 5-7 dB short at 160-640 ms (the owner,
+/// 2026-10-23: "rtom18mallet.hard.noise is clearly most off"; `drum_screen.py`: 34 % off). Where the
+/// quieter take is down to its hiss, the cell counts one way: the second hard take's 22-45 Hz from
+/// 0.6 s is its noise, and held over it the low band could not come down after 0.5 s, where its
+/// curve stays within 5 dB to 1.5 s and the 60.5 Hz line on it rang 17-23 dB over the takes.
 const CELL_TOL_DB: f64 = 1.5;
-const CELL_TOL_MAX_DB: f64 = 12.0;
 /// A band moved this far either way, a semitone, for `pitch_slack`.
 const PITCH_SLACK: f64 = 1.059_463_094_359_295_3;
 /// The onset's first `ONSET_S` are the strike's: a cell ending by then reads where the take's attack
@@ -104,6 +114,17 @@ const POINT_RAISE_DB: f64 = 15.0;
 /// has a slight high pitched ringing").
 const LOWER_DB: f64 = 80.0;
 const TICK_RAISE_DB: f64 = 6.0;
+/// The tick, a spike 0.07 ms wide, sounds within `ONSET_S`, which the cells leave out, and is judged
+/// there alone (`TickCheck`): the strike in its first `ONSET_S`, octave by octave from `TICK_CUT_HZ`,
+/// the tick at its lever's level and every other part as built, against the take's within the two
+/// takes' difference and `CELL_TOL_DB`, each dB beyond weighing `ATTACK_WEIGHT` cells'. Read over
+/// the whole band at once, the 18-inch tom's hard strike stood 4 dB over its take, its mids short
+/// hiding the click's 22-35 dB. Judged by the cells after it,
+/// where only its filters' ringing reaches, the 18-inch tom mallet's hard tick rose to its cap, its
+/// strike 22 dB over the take at 2.5-5 kHz and 35 at 5-10 kHz in the first 5 ms, where the hand had
+/// cut it 11 dB to 2 and 14 over (the owner, 2026-10-23: "rtom18mallet.hard.noise is clearly most
+/// off"; `drum_screen.py`: too loud at 1.3-13 kHz over its first 100 ms). Only the tick's lever
+/// answers it: counted for every part, the body table's own onset click cut the body (`ONSET_S`).
 /// How far a line may stand over the take where it sounds, beyond the takes' own difference: let
 /// stand 6 dB over, the closed hi-hat brush's soft hit kept a 1673 Hz line 9 dB over its take, 21
 /// over its band, through its strike (the owner, 2026-10-22: "a sound of hitting a cymbals cup in
@@ -1003,6 +1024,33 @@ struct LineCheck {
     tol: f64,
 }
 
+/// The tick judged in the strike's first `ONSET_S`, octave by octave from `TICK_CUT_HZ`
+/// (`TICK_RAISE_DB`): the tick's lever, and in each octave the other parts' power as built, the
+/// tick's own and their cross power, the take's, and the takes' difference.
+struct TickCheck {
+    lever: usize,
+    octaves: Vec<TickOctave>,
+}
+
+struct TickOctave {
+    hz: f64,
+    others: f64,
+    cross: f64,
+    tick: f64,
+    take: f64,
+    tol: f64,
+}
+
+impl TickOctave {
+    /// The model less the take here, dB, the tick at gain `g` and the model at `matched`.
+    fn miss(&self, g: f64, matched: f64) -> f64 {
+        10.0 * ((self.others + 2.0 * g * self.cross + g * g * self.tick).max(1e-30)
+            / (self.take + 1e-30))
+            .log10()
+            + matched
+    }
+}
+
 /// One layer's solve: its parts, grid, levers and the take's cells.
 struct Layer {
     parts: Parts,
@@ -1016,12 +1064,15 @@ struct Layer {
     /// Each metal band's curve and its points' levers.
     curves: Vec<Option<(Curve, [Option<usize>; METAL_KNOTS])>>,
     take: Vec<Vec<f64>>,
+    /// How far each cell may stand over its take, and under it (`CELL_TOL_DB`).
     tol: Vec<Vec<f64>>,
+    tol_under: Vec<Vec<f64>>,
     weight: Vec<Vec<f64>>,
     oneway: Vec<Vec<bool>>,
     /// Each band's hiss in the take (`hiss`), taken out of its cells.
     hiss: Vec<f64>,
     lines: Vec<LineCheck>,
+    tick: Option<TickCheck>,
     body_take: f64,
     body_n: usize,
     match0: std::cell::Cell<Option<f64>>,
@@ -1190,6 +1241,7 @@ impl Layer {
         let t2 = takes.get(1).map(|t| cell_powers(t, rate, end, &wanted));
         let mut take = Vec::new();
         let mut tol = Vec::new();
+        let mut tol_under = Vec::new();
         let mut weight = Vec::new();
         let mut oneway = Vec::new();
         // The hiss read at the take's end, or the recording's noise where the drum sounds, if more.
@@ -1204,19 +1256,34 @@ impl Layer {
             let td: Vec<f64> = tc[bi].iter().map(|p| 10.0 * (p + 1e-30).log10()).collect();
             let top = td.iter().copied().fold(f64::NEG_INFINITY, f64::max);
             let slack = pitch_slack(o, rate, end, (g.lo, g.hi), &td);
-            let spread: Vec<f64> = match &t2 {
+            // The second take less the first, dB; with none, 1.5 dB either way.
+            let apart: Vec<f64> = match &t2 {
                 Some(t2) => t2[bi]
                     .iter()
                     .zip(&td)
-                    .map(|(p, d)| (10.0 * (p + 1e-30).log10() - d).abs())
+                    .map(|(p, d)| 10.0 * (p + 1e-30).log10() - d)
                     .collect(),
-                None => vec![3.0 - CELL_TOL_DB; td.len()],
+                None => vec![f64::NAN; td.len()],
+            };
+            let side = |a: f64, sign: f64| {
+                if a.is_nan() {
+                    3.0 - CELL_TOL_DB
+                } else {
+                    (sign * a).max(0.0)
+                }
             };
             tol.push(
-                spread
+                apart
                     .iter()
                     .zip(&slack)
-                    .map(|(s, p)| (s + p + CELL_TOL_DB).min(CELL_TOL_MAX_DB))
+                    .map(|(&a, p)| side(a, 1.0) + p + CELL_TOL_DB)
+                    .collect(),
+            );
+            tol_under.push(
+                apart
+                    .iter()
+                    .zip(&slack)
+                    .map(|(&a, p)| side(a, -1.0) + p + CELL_TOL_DB)
                     .collect(),
             );
             weight.push(
@@ -1236,11 +1303,17 @@ impl Layer {
             // The drum's part of each cell, the take less its hiss; where the take is within
             // `HISS_CLEAR_DB` of its hiss, the model stands `HISS_UNDER_DB` under it, one way, and
             // under the drum's fall carried on from its last two cells clear of it after the strike.
+            // Where the second take is down to the hiss, the drum may be anything under it there:
+            // only the model's excess counts.
             let lost: Vec<bool> = tc[bi].iter().map(|&p| p < clear_of * hiss[bi]).collect();
+            let lost2: Vec<bool> = match &t2 {
+                Some(t2) => t2[bi].iter().map(|&p| p < clear_of * hiss[bi]).collect(),
+                None => vec![false; td.len()],
+            };
             oneway.push(
                 td.iter()
-                    .zip(&lost)
-                    .map(|(&d, &l)| l || d < top - CELL_SPAN_DB)
+                    .zip(lost.iter().zip(&lost2))
+                    .map(|(&d, (&l, &l2))| l || l2 || d < top - CELL_SPAN_DB)
                     .collect(),
             );
             let mut clear: Vec<(f64, f64)> = Vec::new();
@@ -1282,6 +1355,52 @@ impl Layer {
                 )
             })
             .collect();
+        // The tick in the strike's first moments, octave by octave over its cut, the other parts as
+        // built.
+        let tick = parts
+            .kind
+            .iter()
+            .position(|k| matches!(k, Kind::Tick))
+            .and_then(|j| own[j].map(|lever| (j, lever)))
+            .map(|(j, lever)| {
+                let n0 = ((ONSET_S * rate) as usize).max(1);
+                let settle = n0 + (0.01 * rate) as usize;
+                let others: Vec<f64> = (0..settle.min(parts.n))
+                    .map(|s| {
+                        (0..parts.y.len())
+                            .filter(|&k| k != j)
+                            .map(|k| parts.y[k].get(s).copied().unwrap_or(0.0))
+                            .sum()
+                    })
+                    .collect();
+                let mut octaves = Vec::new();
+                let mut lo = TICK_CUT_HZ;
+                while lo < 0.45 * rate / 1.5 {
+                    let hi = (2.0 * lo).min(0.45 * rate);
+                    let bp = band_pass(lo, hi, rate);
+                    let high = |x: &[f64]| {
+                        let mut y = filtfilt(&bp, &x[..settle.min(x.len())]);
+                        y.truncate(n0);
+                        y
+                    };
+                    let power = |y: &[f64]| y.iter().map(|v| v * v).sum::<f64>() / n0 as f64;
+                    let (o_hp, t_hp) = (high(&others), high(&parts.y[j]));
+                    let take = power(&high(o));
+                    let tol = takes.get(1).map_or(3.0 - CELL_TOL_DB, |t| {
+                        (10.0 * ((power(&high(t)) + 1e-30) / (take + 1e-30)).log10()).abs()
+                    }) + CELL_TOL_DB;
+                    octaves.push(TickOctave {
+                        hz: lo,
+                        others: power(&o_hp),
+                        cross: o_hp.iter().zip(&t_hp).map(|(a, b)| a * b).sum::<f64>() / n0 as f64,
+                        tick: power(&t_hp),
+                        take,
+                        tol,
+                    });
+                    lo = hi;
+                }
+                TickCheck { lever, octaves }
+            });
         let mut lines: Vec<LineCheck> = Vec::new();
         let mut tops = [0.0f64; LINE_WINDOWS.len()];
         let mut which = Vec::new();
@@ -1367,10 +1486,12 @@ impl Layer {
             curves,
             take,
             tol,
+            tol_under,
             weight,
             oneway,
             hiss,
             lines,
+            tick,
             body_n,
             match0: std::cell::Cell::new(None),
         }
@@ -1556,12 +1677,11 @@ impl Layer {
                 let pw = ps[w * SUB..(w + 1) * SUB].iter().sum::<f64>() / SUB as f64;
                 let d = db * (pw + 1e-30).ln() + matched - self.take[bi][w];
                 d_cells.push(d);
-                let tol = self.tol[bi][w];
-                let over = (d - tol).max(0.0);
+                let over = (d - self.tol[bi][w]).max(0.0);
                 let under = if self.oneway[bi][w] {
                     0.0
                 } else {
-                    (-d - tol).max(0.0)
+                    (-d - self.tol_under[bi][w]).max(0.0)
                 };
                 let wt = self.weight[bi][w];
                 total += wt * (robust(over) + robust(under));
@@ -1589,6 +1709,22 @@ impl Layer {
                     gl,
                     LINE_WEIGHT * robust_slope(over) * db / mine.max(1e-30),
                 ));
+            }
+        }
+        // The tick in the strike's first moments, octave by octave.
+        if let Some(t) = &self.tick {
+            let g = 10f64.powf(x[t.lever] / 20.0);
+            for o in &t.octaves {
+                let p = (o.others + 2.0 * g * o.cross + g * g * o.tick).max(1e-30);
+                let d = o.miss(g, matched);
+                let over = (d - o.tol).max(0.0);
+                let under = (-d - o.tol).max(0.0);
+                total += ATTACK_WEIGHT * (robust(over) + robust(under));
+                let slope = ATTACK_WEIGHT * (robust_slope(over) - robust_slope(under));
+                // d p / d x: the tick's gain moves by ln 10 / 20 a dB.
+                let dp =
+                    (2.0 * g * o.cross + 2.0 * g * g * o.tick) * std::f64::consts::LN_10 / 20.0;
+                grad[t.lever] += slope * db / p * dp;
             }
         }
         // A ring never rises late.
@@ -1872,17 +2008,18 @@ pub(crate) fn solve_patch(
                 .zip(&layer.take)
                 .zip(&cells0)
                 .zip(&cells1)
-                .zip(&layer.tol)
+                .zip(layer.tol.iter().zip(&layer.tol_under))
                 .zip(&layer.hiss)
-                .map(|(((((g, take), d), d1), tol), hiss)| {
+                .map(|(((((g, take), d), d1), (tol, tol_under)), hiss)| {
                     format!(
-                        "{{\"lo\": {}, \"hi\": {}, \"windows\": {:?}, \"take\": {:?}, \"hiss\": {}, \"tol\": {:?}, \"d\": {:?}, \"d1\": {:?}, \"members\": {}}}",
+                        "{{\"lo\": {}, \"hi\": {}, \"windows\": {:?}, \"take\": {:?}, \"hiss\": {}, \"tol\": {:?}, \"tol_under\": {:?}, \"d\": {:?}, \"d1\": {:?}, \"members\": {}}}",
                         g.lo,
                         g.hi,
                         g.windows.iter().map(|w| [w.0, w.1]).collect::<Vec<_>>(),
                         take,
                         10.0 * (hiss + 1e-30).log10(),
                         tol,
+                        tol_under,
                         d,
                         d1,
                         g.members.len()
@@ -1911,12 +2048,11 @@ pub(crate) fn solve_patch(
                         ds.iter()
                             .enumerate()
                             .map(|(w, &d)| {
-                                let tol = layer.tol[bi][w];
-                                let over = (d - tol).max(0.0);
+                                let over = (d - layer.tol[bi][w]).max(0.0);
                                 let under = if layer.oneway[bi][w] {
                                     0.0
                                 } else {
-                                    (-d - tol).max(0.0)
+                                    (-d - layer.tol_under[bi][w]).max(0.0)
                                 };
                                 layer.weight[bi][w] * (robust(over) + robust(under))
                             })
@@ -1960,6 +2096,25 @@ pub(crate) fn solve_patch(
             t.layer,
             layer.levers.len()
         );
+        if let Some(c) = &layer.tick {
+            let (g0, g1) = (1.0, 10f64.powf(solution[c.lever] / 20.0));
+            println!(
+                "    the strike's first {:.0} ms against the take's, from {TICK_CUT_HZ:.0} Hz by octaves (dB, before -> after, within): {}; the tick {:+.1} dB",
+                ONSET_S * 1000.0,
+                c.octaves
+                    .iter()
+                    .map(|o| format!(
+                        "{:.0} Hz {:+.0} -> {:+.0} ({:.0})",
+                        o.hz,
+                        o.miss(g0, match0),
+                        o.miss(g1, match0),
+                        o.tol
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                solution[c.lever]
+            );
+        }
         // The edits, applied to the patch and written as a hand would.
         for (lever, &dv) in layer.levers.iter().zip(&solution) {
             let dv = if let Lever::Table(n, k) = lever {

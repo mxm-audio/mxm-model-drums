@@ -50,7 +50,9 @@ recording's noise where the drum sounds, if more: the takes fade out, and their 
 alone) is taken out before the two are compared: where the take is down to it, the model stands 10 dB under it and
 falls on as the drum fell before; lines stand at most 3 dB over the take's, and a level may come
 down 80 dB; it compares at one level, the median over the take's loudest cells of take less
-model, read at the start and held, and leaves the strike's first 5 ms alone. Its `edits.txt` names each change in this
+model, read at the start and held, and leaves the strike's first 5 ms to the tick, judged there
+octave by octave; a cell is right anywhere between the two takes (bleed only adds), and only its
+excess counts where the quieter take is down to its hiss. Its `edits.txt` names each change in this
 guide's words, so a hand starts from it. The owner on six drums solved so: "It has improved
 immensely". The gate reads the strike's lines both ways (the bells), a take's sustain and raised
 lines; `tools/drum_cells.py notes` reads the notes below as checks (`tools/drum_notes.tsv`).
