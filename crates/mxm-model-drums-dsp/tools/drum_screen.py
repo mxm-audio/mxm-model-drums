@@ -14,11 +14,12 @@ where the dither's 8-16 kHz stands at `DITHER_DB` in every Big Rusty take. A hit
 takes' own, one patch carries over 15 % of its loudness, or its tail is 8 dB short past the takes'
 own. The original is the standard, never a model approved before (the owner, 2026-10-23).
 
-    python drum_screen.py <site or gate dir> [--only drum,drum] [--ids 154,155] [--json OUT]
+    python drum_screen.py <site or gate dir> [--only drum,drum] [--ids 154,155] [--json OUT] [--map DIR]
 
 A site is read through its `gate/<drum>/NNN-{model,take}-{cand,ref}.wav` (NNN the drum's hit, soft,
 middle, hard): the model against the first take, the second take against it the yardstick. `--ids`
-keeps the page rows asked for. `--listen EXE` names the listener (default as the gate's,
+keeps the page rows asked for. `--map DIR` writes each hit's map, `<drum>-NNN.tsv`: per third octave
+and 50 ms, the share of the loudness off there, signed over or under the take. `--listen EXE` names the listener (default as the gate's,
 `$MXM_WORKSPACE/tools/mxm-tools/target/release/listen.exe`). Local only: the audio holds the
 recordings.
 """
@@ -61,14 +62,15 @@ def gain_db(path):
     return 10 * np.log10(np.mean(y ** 2) + 1e-30) - DITHER_DB
 
 
-def screen(listen, take, model, second, work, noise):
+def screen(listen, take, model, second, work, noise, map_to=None):
     """The listener's screen of `model` against `take`, `second` the yardstick, Big Rusty's noise read
     where it holds still when `noise`: its JSON."""
     out = Path(work) / "screen.json"
     more = (["--noise-under", str(NOISE_CEILING_DB), "--gain", f"{gain_db(take):.2f}",
              "--take-gain", f"{gain_db(second):.2f}"] if noise else [])
     run = subprocess.run([str(listen), "screen", str(take), str(model), "--take", str(second),
-                          "--json", str(out), *more], capture_output=True, text=True, encoding="utf-8")
+                          "--json", str(out), *more, *(["--map", str(map_to)] if map_to else [])],
+                         capture_output=True, text=True, encoding="utf-8")
     if run.returncode != 0:
         raise SystemExit(f"listen screen failed on {model}: {run.stderr.strip()}")
     return json.loads(out.read_text(encoding="utf-8"))
@@ -81,6 +83,7 @@ def main():
     ap.add_argument("--ids", help="these page rows, a,b (a site's gate.json names them)")
     ap.add_argument("--json", type=Path, help="write the readings here")
     ap.add_argument("--listen", type=Path, default=g.LISTEN)
+    ap.add_argument("--map", type=Path, help="write each hit's map here")
     a = ap.parse_args()
     if not a.listen.exists():
         raise SystemExit(f"no listener at {a.listen}: cargo build -p mxm-listening --release --bin listen "
@@ -108,7 +111,10 @@ def main():
                 tc, mr = d / f"{n}-take-cand.wav", d / f"{n}-model-ref.wav"
                 if not (tc.exists() and mr.exists()):
                     continue
-                s = screen(a.listen, mr, mc, tc, work, noise=d.name.startswith("r"))
+                if a.map:
+                    a.map.mkdir(parents=True, exist_ok=True)
+                s = screen(a.listen, mr, mc, tc, work, noise=d.name.startswith("r"),
+                           map_to=a.map / f"{d.name}-{n}.tsv" if a.map else None)
                 m, t, why = s["model"], s["takes"] or {}, s["off"]
                 out.append({"drum": d.name, "hit": n, "row": row, **s})
                 tail = "-" if m["tail_db"] is None else f"{m['tail_db']:+.0f}"
