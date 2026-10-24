@@ -183,6 +183,12 @@ body loudness, as the gate does. `--fit` (or `$MXM_DRUMS_FIT`) is the fit's exec
   take's in 160–400 ms than the take's own line missing: read both sides' modes (`modes.sh`) and
   each suspect's envelope (`line_env.py`), and try the fix on the render (`try_rest.py`) before a
   rebuild (the sidestick, below).
+- **The gate holds the listener's rest to its lines** (the owner, 2026-10-24). Where the listener
+  reads the model's rest more than 3 % off the take's, the hit fails only where the take's line
+  stands 6 dB under the take's in the model (a line within 2 % of its pitch counts) or the model's
+  own line 6 dB over the take's there, each in a narrow band over 160–400 ms and past the two takes'
+  own (`drum_gate.rest_lines`); otherwise the gate flags the reading with both lines' levels. A rest
+  failure is then a line to move by the dB it names, not a reading to chase.
 
 ## Big Rusty's kick, 2026-10-14
 

@@ -21,7 +21,9 @@ judged against how far the drum's own recordings differ from each other.
    - the recording's hiss: the model's highs where the take is down to its floor, against that floor
      (`FLOOR_UNDER_DB`; on its own, not against the takes, which carry the same hiss).
 4. The verdict per hit (`MARGINS`): a measure past the takes' own by its margin fails; the rest
-   pitch counts only where the two takes agree on one. The drum passes when every hit does.
+   pitch counts only where the two takes agree on one, and where the listener reads the model's off
+   the take's, only by the two lines themselves (`rest_lines`): the take's line missing from the
+   model or the model's own over the take's there. The drum passes when every hit does.
    Where a hit rings a line louder than the take or strikes too bright or dull, the drum's parts
    are rendered alone (`Parts`: the bands, each table, the tick) and each is read at that pitch
    against the whole: the part a fix goes to, and its line.
@@ -374,6 +376,48 @@ def strike_highs(m, o, rate):
     return highs(m) - highs(o)
 
 
+# The rest pitch read on its lines (the owner, 2026-10-24). The listener's rest pitch is the lowest of
+# the 160-400 ms modes its ESPRIT keeps, which flips with a few dB on a line: the sidestick's soft read
+# 51, 76, 387, 239 and 233 Hz over ten versions while its take's 153 Hz line stood within 5 dB of the
+# take's in each, and of the twelve resolver builds' rest failures, half came back at another wrong
+# pitch on a second build whose levels were close. Where the listener reads the model's rest off the
+# take's, the two lines are read in both instead, each in a narrow band about it (`REST_BAND` of its
+# pitch each side, at least `REST_BAND_HZ`; a line `REST_DETUNE` off it is still it), body-matched,
+# over the listener's window `REST_S`: the hit fails where the take's line stands `REST_DB` under the
+# take's in the model, or the model rings the other line `REST_DB` over the take's there, each past the
+# two takes' own.
+REST_S = (0.16, 0.40)
+REST_BAND = 0.01
+REST_BAND_HZ = 1.0
+REST_DETUNE = 0.02
+REST_DB = 6.0
+
+
+def line_level(x, hz, rate, detune=0.0):
+    """`x`'s level at `hz` over `REST_S`, dB: a narrow band about it (second order, both ways) over the
+    first second, its mean power there; the loudest of such bands from `hz` off by up to `detune`."""
+    seg = x[:int(1.0 * rate)]
+    a, b = int(REST_S[0] * rate), int(REST_S[1] * rate)
+    best = -300.0
+    for c in hz * (1 + np.linspace(-detune, detune, 1 + 2 * int(round(detune / 0.005)))):
+        w = max(REST_BAND * c, REST_BAND_HZ)
+        y = sosfiltfilt(butter(2, [c - w, c + w], btype="band", fs=rate, output="sos"), seg)
+        best = max(best, 10 * np.log10(np.mean(y[a:b] ** 2) + 1e-30))
+    return float(best)
+
+
+def rest_lines(m, o, rate, rest):
+    """Where the listener reads `m`'s rest pitch off `o`'s, `rest` (the take's Hz, `m`'s Hz): the take's
+    line in `m` against `o` (the model's line within `REST_DETUNE` of it) and `m`'s own line against
+    `o` at that pitch, dB; None where the listener reads the same rest in both."""
+    if rest is None:
+        return None
+    ref, got = rest
+    return {"ref": ref, "got": got,
+            "under": line_level(m, ref, rate, REST_DETUNE) - line_level(o, ref, rate),
+            "over": line_level(m, got, rate) - line_level(o, got, rate, REST_DETUNE)}
+
+
 # --- Where a fault comes from ------------------------------------------------------------------
 
 class Parts:
@@ -569,7 +613,21 @@ def verdict(model, takes):
     if takes["rest"] is None and model["rest"] is not None:
         ref, got = model["rest"]
         if abs(got / ref - 1) > MARGINS["pitch"]:
-            fails.append(f"rings at {got:.0f} Hz where the take rests at {ref:.0f} Hz")
+            lines, own = model["rest_lines"], takes.get("rest_lines") or {"under": 0.0, "over": 0.0}
+            said = f"rests at {got:.0f} Hz where the take rests at {ref:.0f} Hz"
+            wrong = []
+            if lines["under"] < -(REST_DB + max(0.0, -own["under"])):
+                wrong.append(f"{said}: the take's {ref:.0f} Hz line stands {lines['under']:+.0f} dB against the "
+                             f"take's in it, 160-400 ms (two takes {own['under']:+.0f})")
+            if lines["over"] > REST_DB + max(0.0, own["over"]):
+                wrong.append(f"{said}: its {got:.0f} Hz line stands {lines['over']:+.0f} dB against the take's "
+                             f"there, 160-400 ms (two takes {own['over']:+.0f})")
+            fails += wrong
+            if not wrong:
+                flags.append(f"the listener reads its rest at {got:.0f} Hz where the take rests at {ref:.0f} Hz; "
+                             f"on the lines, the take's {ref:.0f} Hz stands {lines['under']:+.0f} dB in it and its "
+                             f"{got:.0f} Hz {lines['over']:+.0f} dB against the take's (two takes "
+                             f"{own['under']:+.0f}, {own['over']:+.0f})")
     if model.get("hiss") is not None and model["hiss"] > -FLOOR_UNDER_DB:
         fails.append(f"rings the recording's hiss: its highs where the take is down to its floor stand "
                      f"{model['hiss']:+.0f} dB against it (at most {-FLOOR_UNDER_DB:.0f})")
@@ -651,9 +709,12 @@ def measures_html(model, takes):
     lines = (f"Ringing lines the take has and the model lacks: {len(model['missing'])} (two takes "
              f"differ by {len(takes['missing'])}).")
     louder = ", ".join(f"{hz:.0f} Hz {d:+.0f} dB" for hz, d in model["louder"]) or "none"
+    lines = model.get("rest_lines")
     pitch = ("Rings at the take&rsquo;s pitch." if model["rest"] is None
-             else f"Rings at {model['rest'][1]:.0f} Hz where the take rests at {model['rest'][0]:.0f} Hz"
-             + (" (two takes disagree on a pitch here)." if takes["rest"] else "."))
+             else f"The listener reads its rest at {model['rest'][1]:.0f} Hz where the take rests at "
+             f"{model['rest'][0]:.0f} Hz" + (" (two takes disagree on a pitch here)" if takes["rest"] else "")
+             + (f"; on the lines, the take&rsquo;s stands {lines['under']:+.0f} dB in it and its own "
+                f"{lines['over']:+.0f} dB against the take&rsquo;s." if lines else "."))
     hiss_text = ("" if model.get("hiss") is None else
                  f" Its highs where the recording is down to its hiss: {model['hiss']:+.0f} dB against it.")
     if model.get("sustain") is not None:
@@ -746,7 +807,7 @@ def raised(build, drum, slot):
 
 
 NO_TAKE = {"missing": [], "rest": None, "top": [], "louder": [], "strike_db": 0.0, "octave": (0.0, 0, 0),
-           "hiss": None, "sustain": None, "attack": []}
+           "hiss": None, "sustain": None, "attack": [], "rest_lines": None}
 
 
 def judge(fit, listen, manifest, build, drum, work, label, say=print):
@@ -773,9 +834,13 @@ def judge(fit, listen, manifest, build, drum, work, label, say=print):
         gain = body(o, rate) / body(whole[start:], rate)
         m = whole[start:] * gain
         model = measure(m, o, rate, listen, work, f"{j + 1:03d}-model")
+        model["rest_lines"] = rest_lines(m, o, rate, model["rest"])
         if second is not None:
             t2 = from_onset(second)
-            yard = measure(t2 * body(o, rate) / body(t2, rate), o, rate, listen, work, f"{j + 1:03d}-take")
+            t2 = t2 * body(o, rate) / body(t2, rate)
+            yard = measure(t2, o, rate, listen, work, f"{j + 1:03d}-take")
+            # The second take read at the model's two pitches: how far the drum differs from itself there.
+            yard["rest_lines"] = rest_lines(t2, o, rate, model["rest"])
         else:
             yard = NO_TAKE
         fails, flags = verdict(model, yard)

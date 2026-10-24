@@ -985,3 +985,25 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   texture and the octaves under 50 Hz separated nothing and are not in the gate. The Ride 22 brush's
   approved model rings 4-11 dB over its take's last level, which the gate reads as hiss: its takes
   shimmer on, and it went up with an override.
+- **The rest pitch is read on its lines** (the owner, 2026-10-24: "yes"). The listener's rest is the
+  lowest ESPRIT mode within 12 dB of the strongest over 160-400 ms, and a few dB on one line moves
+  it: the concert tom sidestick's soft read 51, 76, 387, 239 and 233 Hz over ten versions while its
+  take's 153 Hz line stood within 5 dB of the take's in each, and half of the twelve resolver builds'
+  rest failures came back at another wrong pitch on a second build whose levels were close. Of the
+  815 gated hits on disk on 2026-10-24 (the hand sites and the resolver's meet, nomeet, sz and s49
+  gates), the listener failed 89 on the rest, 82 renders; read on the lines, 27 of them fail at 6
+  dB (33 at 4, 17 at 8, 12 at 10). Among them the shell click (724 Hz read 1050: its take's line
+  9 dB under, its own 15 over), the percussion stage builds (13-36 dB under) and the resolver's sz
+  Tom 15 mallet (9.5 under, 8.9 over). Of the 11 approved hits the listener failed, the lines pass
+  nine. The Tom 22 brush's middle (its line at 43.5 Hz against the take's 46: 9 dB under) and the
+  sizzle ride brush's soft (the take's strongest line, 323 Hz, missing: 22 dB under) still fail, as
+  they do on the page now: they are looked at again, the threshold is not set to pass them.
+  Re-gated with their days' fits (job 509a): the concert tom sidestick's v10 passes every strength,
+  its soft flagged (the take's 153 Hz line level with the take's in it, its 233 Hz 11 dB under the
+  take's there); the rimshot's v13 soft, which went up over "rings at 304 Hz where the take rests at
+  1019 Hz", passes (the take's 1019 Hz line 8 dB over the take's in it). The Tom 22 brush's v1,
+  heard on 2026-10-19 as "far off, and model too high pitched", still fails its middle (9 dB under);
+  its hard, which went up over "rings at 72 Hz where the take rests at 44 Hz", now passes, its 44 Hz
+  line 2 dB under the take's and its 72 Hz 3 dB under, and the screen passes it (7.6 % off). The
+  listener's reading held it by chance: the pitch the owner heard is its strike's 539 Hz
+  (`drum_notes.tsv` `t22brush-539`, `t22brush-hard-mid`), which only `drum_cells.py notes` reads.
