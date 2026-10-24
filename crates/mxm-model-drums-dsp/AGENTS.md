@@ -214,7 +214,12 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   "Is it possible to make the measurements and test more targeted"): a change to a tool is read on
   `drum_cells.py notes` and on the parts' prediction against a render.
   **Each method and finding is written there as it is found** (the owner, 2026-10-14: "remember to
-  write all these methods and findings down"). Its rules, from Big Rusty's kit (approved
+  write all these methods and findings down"). **Every step tried on a drum is logged** (the owner,
+  2026-10-23): a folder per drum, `target/hand/<drum>/` (its versions `v1`, `v2`, …, its
+  `log.md`, its `readings/<day>/`; each day's shared work in `target/hand/days/<day>/`), each version's
+  `version.txt` naming its parent, edits and reason (`drum_hand.py patch|stretch --why` writes both),
+  then what each read and whether it was kept, and the tries on a render that made no version
+  (the guide's loop, step 1). Its rules, from Big Rusty's kit (approved
   2026-10-16): read an attack note as waveforms and half cycles, and a tail note as texture, before
   band levels; after changing a loud part, read every band and layer (the page matches loudness);
   one mode of the drum is one part of the model, or parts whose phases are set; no tick where the

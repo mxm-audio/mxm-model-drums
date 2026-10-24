@@ -9,6 +9,11 @@ Variants (each a copy of a build, <from> to <to>, `_render` left behind):
     stretch <from> <to> <drum> [--bands 9-13] [--stretch 2] [--peak 0] [--tick-db DB]
                                                 bands' curve points stretched in time, the curve kept
                                                 from its 7 ms point on, the new second point a click
+Each takes --why "<reason>" and writes how it was made, its parent, edits and reason, to
+<to>/version.txt, and the same as an entry in its drum's log, where what the version read and whether
+it was kept go after it (the owner, 2026-10-23). A drum's versions live in its own folder,
+target/hand/<drum>/v1, v2, ... (`patch <drum>/v9 <drum>/v10 <drum>`), its log there as log.md; a
+version made anywhere else logs to <drum>.md beside it.
 
 Readings (each renders <build> through the fit's `page` into <build>/_render first, at low
 priority, unless it is there; `--render` renders again):
@@ -60,6 +65,7 @@ Local only: the renders hold the recordings, third-party and research-only.
 """
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -88,6 +94,28 @@ def copy_build(src, dst):
         shutil.rmtree(dst)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("_render"))
     return dst
+
+
+def record(src, dst, drum, edits, why):
+    """How a version was made, in it (`version.txt`: one `key<TAB>value` a line, an `edit` line each)
+    and as an entry in its drum's log (`log.md` in the drum's folder, `<drum>.md` beside a version
+    made elsewhere), so every version names its parent and every step tried on a drum is in one place
+    (the owner, 2026-10-23)."""
+    try:
+        parent = os.path.relpath(src, dst.parent)
+    except ValueError:  # another drive
+        parent = str(Path(src).resolve())
+    when = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    rows = [("from", parent), ("drum", drum), ("made", when), ("why", why or "")] + [("edit", e) for e in edits]
+    (dst / "version.txt").write_text("".join(f"{k}\t{v}\n" for k, v in rows), encoding="utf-8", newline="\n")
+    log = dst.parent / ("log.md" if dst.parent.name == drum else f"{drum}.md")
+    head = "" if log.exists() else (
+        f"# {drum}\n\nEach version as `drum_hand.py` made it, then what it read and whether it was kept; "
+        "tries on a render that made no version between them.\n")
+    entry = (f"\n## {dst.name}, from {parent} ({when})\n\n" + (f"{why}\n\n" if why else "")
+             + "".join(f"- `{e}`\n" for e in edits or ["(no edits)"]))
+    with log.open("a", encoding="utf-8", newline="\n") as f:
+        f.write(head + entry)
 
 
 def read_rows(path):
@@ -206,6 +234,7 @@ def cmd_patch(a):
         edit(named, metal, e)
     write_rows(named_p, named)
     write_rows(metal_p, metal)
+    record(a.src, dst, a.drum, a.edits, a.why)
     print("wrote", dst)
 
 
@@ -245,6 +274,8 @@ def cmd_stretch(a):
         elif a.tick_db is not None and r[0] == "softer":
             r[3] = str(float(r[3]) * 10 ** (a.tick_db / 20))
     write_rows(path, rows)
+    record(a.src, dst, a.drum, [f"stretch --bands {a.bands} --stretch {a.stretch} --peak {a.peak}"
+                                + ("" if a.tick_db is None else f" --tick-db {a.tick_db}")], a.why)
     print("wrote", dst)
 
 
@@ -486,8 +517,10 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("patch")
     p.add_argument("src"), p.add_argument("dst"), p.add_argument("drum"), p.add_argument("edits", nargs="*")
+    p.add_argument("--why", default="")
     p = sub.add_parser("stretch")
     p.add_argument("src"), p.add_argument("dst"), p.add_argument("drum")
+    p.add_argument("--why", default="")
     p.add_argument("--bands", default="9-13")
     p.add_argument("--stretch", type=float, default=2.0)
     p.add_argument("--peak", type=float, default=0.0)

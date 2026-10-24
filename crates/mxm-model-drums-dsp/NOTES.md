@@ -464,7 +464,7 @@ each.
   strength every time and lets velocity set only the level, 16 dB down at the softest (the built
   chokes' softest layer, their takes 16 dB down). The crash and sizzle crash chokes built from their
   own takes read their soft and middle layers as those takes 16 and 8 dB down, the tone the hard
-  reading's (`target/hand/2026-10-16-chokes/one_strength.py`), and play struck at 1, the velocity
+  reading's (`target/hand/days/2026-10-16-chokes/one_strength.py`), and play struck at 1, the velocity
   the build gives its hard reading.
 - **A sizzle cymbal rattles** (2026-10-19). The owner, on the sizzle ride mallet and sizzle crash
   brush: "high frequency sizzle that goes in and out on the original. Like 1hs amplitude

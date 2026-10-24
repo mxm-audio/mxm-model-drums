@@ -34,7 +34,7 @@ difference, in the order it matters:
    map read the late wash as ring. Each was found by looking at the waveform and then reading the
    measure's own code.
 5. **One change at a time, kept or dropped on the reading, written down when found.** The kick took
-   21 versions in an afternoon, each a named edit of the last (`target/hand/<date>/`); the owner
+   21 versions in an afternoon, each a named edit of the last (`target/hand/<drum>/`); the owner
    asked for the methods and findings written down as they come (2026-10-14), and this guide is
    that record.
 
@@ -64,10 +64,21 @@ a sizzle's rattle (`rattle:`, fitted by simulation), and everything that is tast
 ## The loop
 
 1. **Start from the version the owner heard and noted.** Copy its build with no edits:
-   `drum_hand.py patch <build> <dir>/v0 <drum>`. Every later version is a `patch` of the one before,
+   `drum_hand.py patch <build> <drum>/v<next> <drum> --why "..."` from `target/hand/`. Every later version is a `patch` of the one before,
    so each step is one set of named edits, and any version can be rebuilt from its parent.
-   Keep the versions that reach the page, and each one's edits and reason, under
-   `target/hand/<date>/` (local, like every build): a session's scratch folder does not last.
+   **A folder per drum** (the owner, 2026-10-23: "restructure it per drum"): its versions in
+   `target/hand/<drum>/v1`, `v2`, … numbered in the order made, its log `log.md` and its readings
+   (`readings/<day>/`) beside them, local like every build; a session's scratch folder does not last.
+   What a day's work shared, its fit, manifest, test site and scripts, is in `target/hand/days/<day>/`;
+   `target/hand/moved.tsv` gives each version's place before, under the day it was made, which the
+   jobs in `queue/done/` and the notes below still name.
+   **Every step tried on a drum goes in its log** (the owner, 2026-10-23: "do you keep a detailed log
+   of the steps you try? Fore each drum?"). `patch` and `stretch` take `--why "<reason>"` and write
+   the version's parent, edits and reason to its `version.txt` and as an entry in the drum's
+   `log.md`; under each entry go what the version read (gate and screen per strength)
+   and whether it was kept or dropped, and the tries on a render that made no version (`try_rest.py`,
+   `swap_band.py`, an envelope), with what they showed. Big Red's held snares'
+   logs (`target/hand/rsnctside/log.md`, `rsntamb`, `rsntambrim`, `rsnsc`) show the form.
 2. **Read the note through mxm-drum-machine's `docs/drum-model-fitting.md` §7** and pick the
    reading that would show it. A note about the attack, punch or "something in the low end" is read
    in the time domain first (`waves`, `halves`), not in band levels: a band map cannot part a 50 Hz
@@ -257,7 +268,8 @@ is."
 The rimshot, rim click, sidestick and edge, after the owner: "you can use the already approved drums
 as a basis. They will probably have some shared tonality". Each was gated twice, from the approved
 Snare 14 A and B and from its own build (`drum_kit.py`), then tuned from the closer start. Versions
-and edits under `target/hand/2026-10-16-artic/`.
+and edits in each drum's folder (`target/hand/rsnrim/`, `rsnrc`, `rsnside`, `rsnedge`), the day's
+scripts in `target/hand/days/2026-10-16-artic/`.
 
 - **Where the approved snare fits.** For the edge, the approved A's hard hit passed against the
   edge's takes as it stood, its softer hits only the snare's body lines 11 dB high. For the rim
@@ -330,12 +342,12 @@ and edits under `target/hand/2026-10-16-artic/`.
   middle hit's lines right in one step.
 - **A choke is built from its own takes** where its patch from the free cymbal is too washy: the
   takes are one strength, so its soft and middle layers are the same takes 16 and 8 dB down (local,
-  `target/hand/2026-10-16-chokes/`), and velocity moves its level, not its tone.
+  `target/hand/days/2026-10-16-chokes/`), and velocity moves its level, not its tone.
 
 ## The owner's second notes on the articulations, 2026-10-17
 
 The owner's notes of the night before, one or two strengths of a sound each, worked the next
-morning (versions under `target/hand/2026-10-16-*`). What held:
+morning (versions in each drum's folder, made under `target/hand/days/2026-10-16-*`). What held:
 
 - **Change only the strengths with a note.** Each reading has its own band curves, exact lines,
   tick and (for the softer two) table levels and decays, so an approved strength stays exactly as
@@ -390,7 +402,7 @@ morning (versions under `target/hand/2026-10-16-*`). What held:
 Before the owner heard them: the flags the gate raised on the brushes and mallets, each traced to
 its part with the gate's sources (which part plays the flagged line, and how loud against the
 whole) and `target/hand/near.py` (every table overtone and exact line near a frequency, with each
-reading's table level and decay). Versions under `target/hand/2026-10-16-artic3` and `-artic4`.
+reading's table level and decay). Versions in each drum's folder, the days' scripts in `target/hand/days/2026-10-16-artic3` and `-artic4`.
 
 - **"The bands, its line at X Hz" is an exact line** when its band has no partials: a band's lines
   are its scattered partials and the exact lines that fall in it. A band with neither is all noise,
@@ -446,7 +458,7 @@ on every sizzle cymbal, the ones approved "good enough" too.
   it by hand. Its first guess from a take: R its kicks a second, J its rise, T = 2·scatter²/(R·J²)
   (shot noise's variance), then read back with `drum_hand.py rattle`.
 - **Fitted by simulation, not by renders.** One render's reading is one draw: at 0.3–0.6 kicks a
-  second its 3.5 s may hold none. `target/hand/2026-10-19-rattle/fit_rattle.py` cuts the model's
+  second its 3.5 s may hold none. `target/hand/days/2026-10-19-rattle/fit_rattle.py` cuts the model's
   render without a rattle into the metal's bands, plays the rattle on their frame powers as the
   synth does, and averages the gate's reading over 16 strikes, so each strength's R, J and T match
   its take's kicks, rise and scatter on average; a render then confirms it (within the take's own
@@ -467,7 +479,7 @@ on every sizzle cymbal, the ones approved "good enough" too.
 sound in the attack", "sounds more like a gong than a crash", "too pitched gong sound in the
 attack", "much deeper gong" (the sizzle brushes, mallets and edge). The gate passed every one: its
 louder lines are 40–400 Hz over 0.1–1.1 s. The attack's lines, 300 Hz–8 kHz over 10–250 ms, model
-against take (`target/hand/2026-10-19-rattle/attack_lines.py`), named each.
+against take (`target/hand/days/2026-10-19-rattle/attack_lines.py`), named each.
 
 - **The cowbell is a line the take plays weak, standing alone.** The sizzle crash brush's soft and
   middle: 396 Hz 14–20 dB over the take, a table's overtone the build's soft reading had raised
@@ -492,7 +504,7 @@ against take (`target/hand/2026-10-19-rattle/attack_lines.py`), named each.
 The forty-two rows he marked on 2026-10-19 (twenty drums), worked after the machine's reboot
 that night. Each noted drum's page version was copied as `v0` and every version's edits and
 readings sit in a numbered job under `target/hand/queue/` (`run.sh` runs them one at a time, the
-logs in `done/`); the work under `target/hand/2026-10-20-notes/` and `-2026-10-19-rattle/`, the local
+logs in `done/`); the days' work under `target/hand/days/2026-10-20-notes/` and `-2026-10-19-rattle/`, the local
 helpers beside them in `target/hand/` (`tables.py`, `near.py`, `pairs.py`, `trims.py`,
 `bands_to_take.py --up`, `wobble.py`, `swells.py`, `onset2.py`, `approved_off.py`). What held:
 
@@ -549,8 +561,8 @@ helpers beside them in `target/hand/` (`tables.py`, `near.py`, `pairs.py`, `trim
 
 Eighteen rows on thirteen drums; he approved every other row, and the twelve drums then approved
 whole went into the plugin (models 37–48) with the sizzle crash's rattle (model 16); his second look
-that evening approved twelve more rows, seven more drums whole (models 49–55). The work is in
-`target/hand/2026-10-21-notes/` (its `jobs.py` writes a queue job for each version, and one for
+that evening approved twelve more rows, seven more drums whole (models 49–55). The day's work is in
+`target/hand/days/2026-10-21-notes/` (its `jobs.py` writes a queue job for each version, and one for
 each gate onto his rows), the export in `-2026-10-21-export/`. New helpers beside them in
 `target/hand/`: `match_page.py` (a build's renders against the page's audio, the strengths he
 approved held at −110 dB or further), `octaves.py` (octaves from 10 Hz in four windows, model
@@ -638,7 +650,7 @@ freely. Across the kit, 50 of 52 models had a reading more than 1 dB off; the wo
   bank's share moves (−73 to −99 dB on eight models; −16 to −19 dB on snares A and B, left as they
   were, 1 to 5 dB off). Export with one fit, the newest: older ones write modules without the
   rattle the engine now has.
-- Local helper: `target/hand/2026-10-22-levels/level_fix.py` (`measure`, `fix`, `verify`); run its
+- Local helper: `target/hand/days/2026-10-22-levels/level_fix.py` (`measure`, `fix`, `verify`); run its
   `measure` on any model before its export.
 
 ## The screen for obvious differences, 2026-10-22 and 23
@@ -685,8 +697,8 @@ A gate failure keeps a hit off the page, with no override (the owner, 2026-10-23
 articulations came off for it. Three went back with the gate and the screen passing at every
 strength, no override: the tambourine rimshot (rows 178–180, screen 1.8–5.9 %), the shell click
 (172–174, 2.1–8.7 %) and the tambourine (175–177, 1.1–2.9 %); the concert tom sidestick's soft
-still fails on its rest pitch and stays off (below). Versions and readings under
-`target/hand/2026-10-22-big-red/`, one queue job a round. What held:
+still fails on its rest pitch and stays off (below). Versions, readings and
+each one's log in `target/hand/<drum>/`, one queue job a round. What held:
 
 - **A line the listener calls missing is raised by what the model measures, not by its deficit.**
   The deficit is read against the listener's level floor: raised by it, the rimshot's hard 346 and
