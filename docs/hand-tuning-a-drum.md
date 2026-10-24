@@ -322,6 +322,9 @@ scripts in `target/hand/days/2026-10-16-artic/`.
   gate now reads the hiss band by band (2–4, 4–8, 8–16 kHz), each where the take's own band has sat
   at its floor for over a second: read as one 2–16 kHz band, the crash choke's takes were "down" at
   1 s by their highs while their 2–3.5 kHz rang to 2.4 s, and a model ringing with them failed.
+  Each window's level is its bins' power over the window's sum of squares (the owner, 2026-10-24):
+  read as the bins' power alone, a 200 ms window stood 4.2 dB under the 0.5 s floor of the same
+  noise, so a take was "down" while still about 7 dB over its floor.
 - **The approved cymbals were further than the builds** for the hi-hat's openings and splash and the
   ride edges: 13–21 of the takes' lines missing, low lines 10–40 dB over, the strike 11–22 dB too
   bright. Openness and the edge change the cymbal's whole ring, not one part of it.

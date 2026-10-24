@@ -1007,3 +1007,15 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   line 2 dB under the take's and its 72 Hz 3 dB under, and the screen passes it (7.6 % off). The
   listener's reading held it by chance: the pitch the owner heard is its strike's 539 Hz
   (`drum_notes.tsv` `t22brush-539`, `t22brush-hard-mid`), which only `drum_cells.py notes` reads.
+- **The hiss windows read the same noise at the same level** (the owner, 2026-10-24: "yes"; found by
+  newdawn-9a77). `hiss_bands` read a Hann window's mean bin power, which grows with the window: on
+  white noise its 200 ms windows read 4.2 dB under the 0.5 s floor, 0.3 dB once divided by the
+  window's sum of squares, as the solve's `hann_power` already reads. A take was "down" while still
+  about 7 dB over its floor, and half a second on a model had to stand 6 dB under the floor's power:
+  one ringing with its take had to fall about 13 dB in that half second. Of the 668 distinct gated
+  renders on disk, 113 failed the hiss as read before and 97 after: 17 pass, mostly cymbals and
+  hi-hats ringing down with their takes (the hi-hat return -7 to -27 dB, the hi-hat splash -8 to
+  -31, the resolver's crash brush -7 to -9 to -11 to -14; on the page the China mallet's soft, the
+  sizzle crash bell's and bow's middles), and one fails (a sizzle crash mallet soft test build,
+  -10.8 to -7.9). The sizzle crash brush's approved soft, heard on 2026-10-22 as "the moise has
+  seepd into the model", fails either way, +0.6 before and +4.0 after.

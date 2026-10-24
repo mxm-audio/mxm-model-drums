@@ -274,10 +274,15 @@ def hiss_bands(m, o, rate):
     still falling over its last `HISS_FLOOR_S` faster than `HISS_FLAT_DB_S`: a sizzle's rivets fall a
     little to the end of its file, within 3 dB of their last level for seconds, and cut as its hiss
     the sizzle ride mallet's model went silent from 2.5 s where its take rings to 10 s (2026-10-20).
-    A model's ring passes through the floor's level on its way down."""
+    A model's ring passes through the floor's level on its way down. A window's level is its mean bin
+    power over the window's sum of squares, the same for a noise read over 0.2 s or 0.5 s (the owner,
+    2026-10-24: "yes"): a bin's power alone grows with the window, and the 200 ms windows read white
+    noise 4.2 dB under the 0.5 s floor of the same noise, so the take was "down" while still about 7 dB
+    over its floor and a model ringing with it failed."""
     def level(x, a, b, lo, hi):
         seg = x[int(a * rate):int(b * rate)]
-        s = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+        w = np.hanning(len(seg))
+        s = np.abs(np.fft.rfft(seg * w)) ** 2 / np.sum(w ** 2)
         f = np.fft.rfftfreq(len(seg), 1 / rate)
         return 10 * np.log10(s[(f >= lo) & (f < hi)].mean() + 1e-30)
     end = min(len(m), len(o)) / rate
