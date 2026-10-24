@@ -278,16 +278,18 @@ def hiss_bands(m, o, rate):
     power over the window's sum of squares, the same for a noise read over 0.2 s or 0.5 s (the owner,
     2026-10-24: "yes"): a bin's power alone grows with the window, and the 200 ms windows read white
     noise 4.2 dB under the 0.5 s floor of the same noise, so the take was "down" while still about 7 dB
-    over its floor and a model ringing with it failed."""
+    over its floor and a model ringing with it failed. The take is read to its own end, the model to
+    its own (2026-10-24): the long cymbals' models render 10 s where their takes run 17-21 s, and read
+    at the shorter one's end, the sizzle ride mallet's floor was its ring, 20-23 dB over its hiss."""
     def level(x, a, b, lo, hi):
         seg = x[int(a * rate):int(b * rate)]
         w = np.hanning(len(seg))
         s = np.abs(np.fft.rfft(seg * w)) ** 2 / np.sum(w ** 2)
         f = np.fft.rfftfreq(len(seg), 1 / rate)
         return 10 * np.log10(s[(f >= lo) & (f < hi)].mean() + 1e-30)
-    end = min(len(m), len(o)) / rate
+    end, m_end = len(o) / rate, len(m) / rate
     out = {}
-    if end < 1.0:
+    if min(end, m_end) < 1.0:
         return out
     for lo, hi in HISS_BANDS:
         floor = level(o, end - 0.5, end, lo, hi)
@@ -297,7 +299,7 @@ def hiss_bands(m, o, rate):
         ts = np.arange(end - HISS_FLOOR_S, end - 0.25 + 1e-9, 0.25)
         if len(ts) >= 3 and np.polyfit(ts, [level(o, t, t + 0.25, lo, hi) for t in ts], 1)[0] < -HISS_FLAT_DB_S:
             continue
-        there = [level(m, t, t + 0.2, lo, hi) - floor for t in np.arange(down + HISS_AFTER_S, end - 0.2, 0.1)]
+        there = [level(m, t, t + 0.2, lo, hi) - floor for t in np.arange(down + HISS_AFTER_S, m_end - 0.2, 0.1)]
         if there:
             out[(lo, hi)] = (max(there), float(down))
     return out
@@ -305,7 +307,7 @@ def hiss_bands(m, o, rate):
 
 def hiss(m, o, rate):
     """`hiss_bands`' worst band, dB over the take's floor; None where no band of the take comes down
-    to its floor."""
+    to its floor while the model sounds."""
     bands = hiss_bands(m, o, rate)
     return max((db for db, _ in bands.values()), default=None)
 

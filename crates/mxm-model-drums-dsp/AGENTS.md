@@ -212,7 +212,10 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   three variants side by side: [`docs/hand-tuning-a-drum.md`](../../docs/hand-tuning-a-drum.md),
   with `tools/drum_hand.py`. Measure and test where the owner listens, not whole drums (2026-10-22:
   "Is it possible to make the measurements and test more targeted"): a change to a tool is read on
-  `drum_cells.py notes` and on the parts' prediction against a render.
+  `drum_cells.py notes` and on the parts' prediction against a render. **A new method, tool change
+  or build goes first on a select set** (what it is meant to fix and a control or two), and only if
+  that passes to the other sounds, one at a time, each result read before the next (the owner,
+  2026-10-24: "so bad results can be checked earlier and a new direction can be tried").
   **Each method and finding is written there as it is found** (the owner, 2026-10-14: "remember to
   write all these methods and findings down"). **Every step tried on a drum is logged** (the owner,
   2026-10-23): a folder per drum, `target/hand/<drum>/` (its versions `v1`, `v2`, …, its

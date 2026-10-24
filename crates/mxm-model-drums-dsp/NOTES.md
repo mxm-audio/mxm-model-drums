@@ -1019,3 +1019,13 @@ using a lot of CPU hours on this", and the solve moved from Python into the fit.
   sizzle crash bell's and bow's middles), and one fails (a sizzle crash mallet soft test build,
   -10.8 to -7.9). The sizzle crash brush's approved soft, heard on 2026-10-22 as "the moise has
   seepd into the model", fails either way, +0.6 before and +4.0 after.
+- **The take's hiss floor is read at its own end** (the owner, 2026-10-24: "yes"; found by this
+  session and newdawn-9a77 at once). `hiss_bands` read both files to the shorter one's end, and the
+  long cymbals' models render 10 s where their takes run 17-21 s: the sizzle ride mallet's soft
+  take at 9.5-10 s still rang 20-23 dB over its own file end (2-4 kHz -75 against -101, 4-8 kHz -72
+  against -95, 8-16 kHz -67 against -90, normalized levels), falling under the 1.3 dB/s the flat test
+  allows, so its models were held 10 dB under its ring and failed in every build and on the page
+  (+4 to +9 dB). Read to the take's end, of the 176 distinct gated renders whose model is shorter
+  than its take (rides, crashes, the hi-hat splash), 71 fail before and 25 after: the sizzle ride
+  mallet's take comes down only after the model ends, so it is not read; the crash mallet's sz build
+  reads -25 dB where it read -7. No drum the owner heard hiss on is among them.
