@@ -700,10 +700,10 @@ missing 640-2560 Hz in its first 50 ms, the damped kick's middle 15 dB too loud 
 ## The held snare articulations, 2026-10-23
 
 A gate failure keeps a hit off the page, with no override (the owner, 2026-10-23). Four snare
-articulations came off for it. Three went back with the gate and the screen passing at every
+articulations came off for it. All four went back with the gate and the screen passing at every
 strength, no override: the tambourine rimshot (rows 178–180, screen 1.8–5.9 %), the shell click
-(172–174, 2.1–8.7 %) and the tambourine (175–177, 1.1–2.9 %); the concert tom sidestick's soft
-still fails on its rest pitch and stays off (below). Versions, readings and
+(172–174, 2.1–8.7 %), the tambourine (175–177, 1.1–2.9 %) and, once the gate read the rest on its
+lines (2026-10-24, above), the concert tom sidestick (187–189, 1.4–4.9 %; below). Versions, readings and
 each one's log in `target/hand/<drum>/`, one queue job a round. What held:
 
 - **A line the listener calls missing is raised by what the model measures, not by its deficit.**
@@ -727,6 +727,8 @@ each one's log in `target/hand/<drum>/`, one queue job a round. What held:
   within about 5 dB of the take's, its peak within 0.5 dB and its body in 60–400 ms within 1 dB; with
   the take's own 117–179 or 100–480 Hz swapped in (`swap_band.py`) it rests at 165 or 692 Hz. Where
   the levels match, what the listener finds is not a level the model has wrong, so it stopped there.
+  Read on its lines, v10's soft passes: the take's 153 Hz stands level with the take's in it, its
+  233 Hz 11 dB under the take's there.
 - **A soft reading's bands cut lift its lines.** The page matches body loudness, so the sidestick
   soft's bands cut 4–12 dB raised its 195, 230, 241 and 331 Hz lines 10–12 dB over the take and its
   screen to 35 %; it started again from the version before.
