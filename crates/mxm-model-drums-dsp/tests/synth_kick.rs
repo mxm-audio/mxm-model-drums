@@ -195,7 +195,8 @@ fn the_body_falls_sixty_decibels_in_its_t60() {
 }
 
 /// The sections are separate voices (the owner: "having things separate is the most logical way"):
-/// the mix is the sum of each section rendered alone, to rounding.
+/// the mix is the sum of each section rendered alone, to rounding and to what each section alone
+/// leaves out once it parks under −100 dBFS (1e-5), where in the mix it rings on under the others.
 #[test]
 fn the_mix_is_the_sum_of_its_sections() {
     let all = everything();
@@ -237,7 +238,7 @@ fn the_mix_is_the_sum_of_its_sections() {
     for (i, &m) in mix.iter().enumerate() {
         let sum: f32 = parts.iter().map(|p| p[i]).sum();
         assert!(
-            (m - sum).abs() < 1e-5,
+            (m - sum).abs() < 1e-4,
             "sample {i}: mix {m}, sections {sum}"
         );
     }

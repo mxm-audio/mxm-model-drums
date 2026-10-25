@@ -525,6 +525,14 @@ each.
   model at three strengths and two control settings, and every model through the engine, struck
   under its own ring and choked, byte for byte), a voice about a quarter less, the idle kit 30 ns,
   a full kit with one kick ringing 458 → 237 ns.
+- **A voice parks under −100 dBFS at its output** (2026-10-25, the owner's word on the cost: "do
+  them all"). It parked once its output and every section's own level were under 1e-7 (−140 dBFS,
+  the sections before the patch's output gain, about −115 for the kit): a kick hit hard still ran
+  at 12 s, its ring under −100 dBFS from 5.2 s; the toms to 10.5 s, under −100 from 5.5. Both are
+  read at the output now, at 1e-5: the kick stops at 5.3 s, the toms at 5.4–5.9, the hats as
+  before, and the cymbals, still ringing to −100 dBFS at 12 s, as before. Not bit-identical: only
+  what lies under −100 dBFS changes. A section rendered alone parks once it alone is that quiet, so
+  the sections now sum to the mix within 1e-4 (`the_mix_is_the_sum_of_its_sections`).
 
 ## Fine-tuning a drum, in full
 
