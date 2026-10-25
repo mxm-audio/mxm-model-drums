@@ -533,6 +533,19 @@ each.
   before, and the cymbals, still ringing to −100 dBFS at 12 s, as before. Not bit-identical: only
   what lies under −100 dBFS changes. A section rendered alone parks once it alone is that quiet, so
   the sections now sum to the mix within 1e-4 (`the_mix_is_the_sum_of_its_sections`).
+- **The synthesized voice's samples in single precision** (2026-10-25, its own commit, so the
+  owner can hear and see the difference against the one before). Measured on one core, with
+  subnormals flushed as the plugin flushes them, ns a sample, double then single: the kit's
+  models about 167 → 147 (the crash 167 → 146, the ride 166 → 146, the stack 168 → 153), the
+  closed hat 41 → 37, a full kit with one kick ringing 235 → 215; the synthesized models a little
+  slower (the Ringing kick 151 → 164, the TWF snare 104 → 116, the Damped kick 89 → 97), their
+  envelopes' falls now read across precisions. Without the flush single was the slower, up to four
+  times (the TWF snare 104 → 394): its fading values reach subnormals eight decades sooner. Every
+  model at three strengths and two control settings sits 101 dB or more under its double render
+  (median 139 dB, rounding); the engine's renders 122 dB. First converted whole, the falls in
+  single too, the sizzles were 53 dB under: the rattle's sum relaxing by 0.99998 a sample, and the
+  tables' and the metal's slow falls, rounded to a rate up to 0.4 % off, which over a long tail is
+  a fraction of a decibel. Those stay double (`AGENTS.md`).
 
 ## Fine-tuning a drum, in full
 

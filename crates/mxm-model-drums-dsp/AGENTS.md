@@ -194,7 +194,13 @@ Why each, and what broke: [NOTES.md § The order of forces](NOTES.md#the-order-o
   so it is never called on an audio thread. `tick`, `strike` and `set_strike_point` allocate nothing.
   A drum parks at exact zeros once its output and every mode's bound fall below the park level, and
   costs nothing while parked.
-- **Recursion is `f64`**, and the output is `f32`.
+- **The physical voice's recursion is `f64`; the synthesized voice's samples are `f32`** (the
+  owner, 2026-10-25, of the CPU: single precision "in its own commit so I can see if it makes a
+  difference"): its filters, table reads, noise, sines and sums. Its patch, the strike's
+  arithmetic, its phases and tables' places, and **every slow fall** (the envelopes' stages, the
+  metal's level curves, the rattle's sum) stay `f64`: a fall's step a sample is too near 1 for
+  single, and rounded it moved a cymbal's tail up to −53 dB from the double render. The output is
+  `f32`. Measured: [NOTES.md § Speed work](NOTES.md#speed-work).
 - **Speed work leaves every render bit-identical.** A layout change keeps each sum's terms and their
   order; a sum is never split or reassociated. Check by rendering the reference kick and snare and a
   fine-tuning row before and after and comparing the files byte for byte. Anything that changes the
