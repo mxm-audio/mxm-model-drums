@@ -538,7 +538,10 @@ each.
   target is research-only acoustic references. **Only the kick** is also measured beside the 909
   bass drum, and only for impact. The owner's clarifications of 2026-09-24: kicks should sound like
   real kicks with the 909 bass drum's power, not like a 909, and no other drum is compared with a
-  909.
+  909. That rule is the acoustic models'; the drum-machine models the owner asked for on
+  2026-10-25 (`plans/plan-drum-machine-models.md`) take their own machine's recordings as the
+  standard at their hardest, and their softer strikes from how the approved models change with
+  velocity ("I dont believe that 808 and 909 machindes changes timbre based on velocity").
 - **Good enough in a mix is the bar** (the owner, 2026-09-27: *"The drums will be used in a mix with
   other things and effects etc on them. There is no point it getting too accurate with a single
   drum. They must just be good enough."*). A drum is finished when it holds up beside its recording

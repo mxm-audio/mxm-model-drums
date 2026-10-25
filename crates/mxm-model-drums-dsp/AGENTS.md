@@ -245,7 +245,10 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   `check` with the site's own rest-pitch table (it otherwise takes drum-machine pitches).
 - Measure with mxm-drum-machine's `docs/drum-model-fitting.md` tools, not with local metrics. Realism targets are
   research-only acoustic references. **Only the kick** is also measured beside the 909 bass drum,
-  and only for impact; no other drum is compared with a 909.
+  and only for impact; no other drum is compared with a 909. The drum-machine models
+  (`plans/plan-drum-machine-models.md`: the 808 and 909 cymbals, the 909 bass drum) are measured
+  against their own machine's recordings at their hardest; their softer strikes are a rule derived
+  from the approved models (the owner, 2026-10-25).
 - **Good enough in a mix is the bar** (the owner, 2026-09-27): stop at differences near the owner's
   thresholds rather than chasing them.
 - **Owner listening is the last gate, not a tuning loop** (the owner, 2026-09-24): bring a render only

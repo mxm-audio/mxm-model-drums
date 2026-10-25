@@ -125,7 +125,9 @@ technique or paper it comes from.
   2026-10-21: the octaves under the bands, tables off at −80 dB and at full level from 0 ms, exact
   give-backs).
 - `plans/`: the plans of work since the split. `plan-synth-snare.md` is the snare by TWF, and the
-  tool that builds a TWF patch from a recorded drum (2026-10-08).
+  tool that builds a TWF patch from a recorded drum (2026-10-08). `plan-drum-machine-models.md` is
+  the 808 and 909 cymbals and the 909 bass drum, from their recordings: scaffolded, not built, and
+  waiting until after the first release (2026-10-25).
 Root owns `Cargo.toml`, `Cargo.lock`, `LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `README.md`,
 `CONTRIBUTING.md`, `.cargo/`, `.github/`, `bundler.toml` and `xtask/`; a `test-bundles.txt` would
 join them if a test here loaded another product's bundle (none does since the split, 2026-10-06).
