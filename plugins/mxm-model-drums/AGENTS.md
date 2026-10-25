@@ -155,6 +155,11 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 - Event groups use fixed arrays and are built only at samples with events; buffers are processed in
   internal blocks of 64 samples.
 - `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`.
+- **Subnormals are flushed to zero around every process call** (nice-plug's
+  `unsafe_flush_denormals`, the host's setting restored after; 2026-10-25): a voice's fading
+  envelopes and filters reached them, each costing the processor many times a normal number; the
+  synthesized kick ran 221 → 151 ns a sample. Offline renders (the DSP's examples and tools, the
+  kits' checks) run without it.
 
 # Work Guidance
 

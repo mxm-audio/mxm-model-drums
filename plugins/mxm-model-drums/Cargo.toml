@@ -14,8 +14,11 @@ crate-type = ["cdylib", "lib"]
 [dependencies]
 mxm-editor.workspace = true
 # `vst3` exports the VST3 as well as the CLAP (`nice_export_vst3!`); the bundler makes a `.vst3`
-# whenever the library exports one.
-nice-plug = { workspace = true, features = ["vst3"] }
+# whenever the library exports one. `unsafe_flush_denormals` flushes subnormals to zero around
+# every process call, the host's setting restored after: a ringing voice's fading envelopes and
+# filters reached them, and each costs the processor many times a normal number (the synthesized
+# kick 221 -> 151 ns a sample, 2026-10-25).
+nice-plug = { workspace = true, features = ["vst3", "unsafe_flush_denormals"] }
 mxm-preset.workspace = true
 mxm-params.workspace = true
 mxm-telemetry.workspace = true
