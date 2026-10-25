@@ -1106,6 +1106,9 @@ pub struct SlotVoices {
     strikes: u64,
     /// The model rings on (`Model::rings_on`): rings a newer one overtakes fade.
     rings_on: bool,
+    /// Whether any voice sounds: set by a strike, kept by every sample, cleared by a reset, so a
+    /// silent slot is known without asking its voices, each a voice's worth of memory away.
+    sounding: bool,
 }
 
 impl SlotVoices {
@@ -1116,7 +1119,7 @@ impl SlotVoices {
     }
 
     fn is_active(&self) -> bool {
-        self.voices.iter().any(SynthKick::is_active)
+        self.sounding
     }
 
     /// Fades every sounding voice out.
@@ -1150,6 +1153,7 @@ impl SlotVoices {
     /// The voices' next sample, each retiring one on its fade.
     fn tick(&mut self, pace: Pace) -> f32 {
         let mut out = 0.0;
+        let mut sounding = false;
         for (((((((voice, retiring), level), age), held), split), gain), closing) in self
             .voices
             .iter_mut()
@@ -1203,7 +1207,9 @@ impl SlotVoices {
                     }
                 }
             }
+            sounding |= voice.is_active();
         }
+        self.sounding = sounding;
         if self.rings_on {
             self.retire_overtaken(pace.hold);
         }
@@ -1248,6 +1254,7 @@ impl SlotVoices {
         self.closing = [false; RING_VOICES];
         self.gain = [1.0; RING_VOICES];
         self.strikes = 0;
+        self.sounding = false;
     }
 
     /// The same voices at another sample rate, silent, their tables shared. Allocates.
@@ -1267,6 +1274,7 @@ impl SlotVoices {
             gain: [1.0; RING_VOICES],
             strikes: 0,
             rings_on: self.rings_on,
+            sounding: false,
         })
     }
 
@@ -1373,6 +1381,7 @@ impl ModelLibrary {
             gain: [1.0; RING_VOICES],
             strikes: 0,
             rings_on: model.index().is_some_and(|m| MODELS[m].rings_on),
+            sounding: false,
         })
     }
 
@@ -1606,6 +1615,7 @@ impl Slot {
         };
         v.gain[new] = gain;
         v.voices[new].strike_with(&controls, reach, f64::from(velocity));
+        v.sounding = true;
         self.current = new;
         if rings_on {
             v.make_room(new);

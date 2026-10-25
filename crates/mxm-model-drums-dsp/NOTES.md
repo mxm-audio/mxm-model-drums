@@ -511,6 +511,20 @@ each.
   byte. Anything that changes the output, such as fewer cavity modes, is a model change: at a
   1.5 kHz cavity top the kick's octave levels moved up to 9 dB, because the high cavity modes load
   the heads together even far off resonance.
+- **What a sample costs, and where it went** (2026-10-25; the owner: "Why is it using so much CPU?
+  3-5% for a single sound. 20% for that grove"). Timed on one core, a voice alone and through the
+  engine: a kit voice 70–310 ns a sample (0.3–1.5 % of a core), the engine 70–90 ns over it. A
+  voice's silent sections already returned at once; the time went in what sounds (the metal's
+  fourteen bands, read twice between two readings, and the tables through their low-passes) and in
+  what every sample worked out again: each section's attack, constant from the strike, and every
+  section's loudness, needed only to park. And a slot asked each of its twelve voices whether it
+  sounded, several times a sample, sounding or not: sixteen kit slots idle cost 177 ns a sample.
+  Now a slot keeps whether a voice sounds (set by a strike, kept by every sample, cleared by a
+  reset), a voice sets its attacks at the strike and reads its sections' loudness only once its
+  output is that quiet, and the partials' sum is skipped when none sounds: bit-identical (every
+  model at three strengths and two control settings, and every model through the engine, struck
+  under its own ring and choked, byte for byte), a voice about a quarter less, the idle kit 30 ns,
+  a full kit with one kick ringing 458 → 237 ns.
 
 ## Fine-tuning a drum, in full
 
