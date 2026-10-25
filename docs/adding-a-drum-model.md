@@ -145,11 +145,14 @@ Only with the owner's approval of the tuned patch as the model's reference.
    exactly, each control's stated reach, 17–20 no-ops.
 3. **The catalogue.** A new ID, the next unused one (the brief, Appendix A: append-only; reserved IDs
    keep their meaning), in `engine::ModelId` and `params::AVAILABLE_MODELS`, and the brief's catalogue
-   row and controls table. The engine's `ModelLibrary` builds a model when a slot first asks for it,
+   row and controls table. Its `MODELS` row lists the panel's controls it ignores (`Model::ignores`,
+   which the panel hides): run the ignored `a_model_ignores_exactly_the_controls_it_lists` in
+   release, and its failure names them. The engine's `ModelLibrary` builds a model when a slot first asks for it,
    off the audio thread, its tables shared by every slot that plays it, and the plugin hands the
    voices over without allocating in `process()` (`plans/plan-synth-snare.md` §5).
 4. **The panel.** The model's control names and hover text, and which card shows which control
-   (`src/editor.rs`); the panel shows only the controls the model uses, in its own units.
+   (`src/editor.rs`); the panel shows only the controls the model uses, in its own units, and hides
+   any it ignores.
 5. **Checks.** The engine's and the plugin's tests, a Kit hit through `process()` equal to the
    reference, a turned control changing the next hit through the player
    (`plugins/mxm-model-drums/host-tests/tests/behaviour.rs`), `clap-validator` on both bundles, the cost

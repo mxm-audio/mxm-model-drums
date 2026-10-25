@@ -83,6 +83,10 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   and reads in the model's own unit — semitones, decibels, times the reference — from
   `ringing_kick::reading`, the mapping itself, so a reading cannot drift from the sound. Typed entry
   and the host read the parameter's general percentage (a v1 limit: typing "+12 st" is not parsed).
+- **A control the slot's model ignores is hidden** (the owner, 2026-10-25: "Unused parameters
+  should be hidden"): its knob and its route rows, and a card left with no knob (the kit's Noise).
+  What a model ignores is the DSP's measured `Model::ignores`; `editor::shows` reads it, and the
+  page's items are the cards shown (`shown_cards`), keyed by their place in `TITLES`.
 - **A slot whose model this build does not play keeps the kick's cards, disabled**: a card's
   identity never depends on the slot. Its row and the Model selector name it (`Off`,
   `Unavailable <id>`), shown but never offered.
@@ -150,9 +154,9 @@ The editor carries the collection's standard checks (`mxm_plugin_test::paging_ch
 `mxm_plugin_test::keyboard_checks`, `mxm_plugin_test::tree_checks`): the opening size hugged, the bar in the minimum
 window, every page fitting at five sizes and both scales, the widest card at the minimum, no overlap,
 no text clipped with every route present, the keyboard cursor reaching and operating every drawn
-parameter in every slot (a route's target and controls 17–20 are drawn by no control), and the tree
-checks in every state (Init, every route present, four routes on one knob, LFOs synced, slot 16, an
-unavailable model). Its own: the route slots' add and remove, what a knob offers, the kit-wide
+parameter in every slot (a route's target and the controls a slot's model hides are drawn by no
+control), and the tree checks on every card shown in every state (Init, the ringing kick's every
+card, every route present, four routes on one knob, LFOs synced, slot 16, an unavailable model). Its own: the route slots' add and remove, what a knob offers, the kit-wide
 output row, the readings, the sound display following the controls, the selection's geometry.
 
 The shell's tests hold the 650 IDs complete and unique, Init, model and target text, presets pairing every

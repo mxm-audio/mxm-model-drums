@@ -660,6 +660,67 @@ fn the_kits_controls_map_to_their_stated_ranges() {
     }
 }
 
+/// **A model ignores exactly the controls it lists** (`Model::ignores`), which its panel hides:
+/// each control the panel reads, moved alone to ±0.6 and struck at four strengths, renders sample
+/// for sample as the model at zero if it is listed, and differs from it if it is not.
+#[test]
+#[ignore = "renders every model: run in release, on purpose"]
+fn a_model_ignores_exactly_the_controls_it_lists() {
+    const STRENGTHS: [f32; 4] = [0.1, 0.4, 0.7, 1.0];
+    let d = own_outputs();
+    let m = ModulationPatch::default();
+    let mut library = ModelLibrary::new(RATE);
+    library.build(&MODELS.map(|model| model.id));
+    let mut wrong = Vec::new();
+    for model in &MODELS {
+        let reading: fn(usize, f32) -> kit::Reading = match model.id {
+            ModelId::RINGING_KICK => ringing_kick::reading,
+            ModelId::TWF_SNARE => twf_snare::reading,
+            ModelId::DAMPED_KICK => damped_kick::reading,
+            _ => kit::reading,
+        };
+        let mut play = |controls: [f32; kit::CONTROLS]| -> Vec<Vec<f32>> {
+            let mut patches = [SlotPatch {
+                model: ModelId::OFF,
+                ..SlotPatch::default()
+            }; SLOT_COUNT];
+            patches[0] = SlotPatch {
+                model: model.id,
+                controls,
+                ..SlotPatch::default()
+            };
+            STRENGTHS
+                .iter()
+                .map(|&v| {
+                    let mut e = engine(&d);
+                    drop(e.take_library());
+                    e.prepare(&mut library, &patches.map(|p| p.model));
+                    hit(&mut e, &patches, &m, 0, v);
+                    slot_out(&run(&mut e, &patches, &m, &d, 24_000), 0)
+                })
+                .collect()
+        };
+        let reference = play([0.0; kit::CONTROLS]);
+        let ignored: Vec<usize> = (1..=kit::CONTROLS)
+            .filter(|&k| reading(k, 0.6) != kit::Reading::Unused)
+            .filter(|&k| {
+                [-0.6, 0.6].iter().all(|&c| {
+                    let mut controls = [0.0; kit::CONTROLS];
+                    controls[k - 1] = c;
+                    play(controls) == reference
+                })
+            })
+            .collect();
+        if ignored != model.ignores {
+            wrong.push(format!(
+                "model {}: ignores {ignored:?}, lists {:?}",
+                model.id.0, model.ignores
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A realtime host's handover: the engine without its library asks for a slot's new model once,
 /// plays the old one until the new voices are installed, fades the old ring, and gives the old
 /// voices back once silent; voices for a model the slot no longer selects come straight back.

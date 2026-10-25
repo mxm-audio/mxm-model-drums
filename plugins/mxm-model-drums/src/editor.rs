@@ -40,7 +40,7 @@ pub use mxm_preset::PresetUi;
 
 /// The opening size: the quarter-4K budget, hugged. **Measured** by
 /// `the_opening_size_is_the_budget_hugged`, which fails with the size it should be.
-const REFERENCE: (u32, u32) = (1747, 1004);
+const REFERENCE: (u32, u32) = (1747, 783);
 /// The smallest window this editor advertises: the widest card with the workspace's gutters, or
 /// the app bar at its last compact step. **Measured** by the paging and bar checks.
 const MINIMUM: (u32, u32) = (444, 320);
@@ -129,6 +129,80 @@ fn model_panel(model: ModelId) -> &'static Panel {
         id if id.0 >= ModelId::KICK_24_OPEN.0 && id.is_available() => &KIT_PANEL,
         _ => &KICK_PANEL,
     }
+}
+
+/// The number of the control `model`'s panel names `name`, if it has one: how the factory kits
+/// name what they move (`preset::kits`).
+#[cfg(test)]
+pub(crate) fn control_number(model: ModelId, name: &str) -> Option<usize> {
+    model_panel(model)
+        .controls
+        .iter()
+        .position(|control| control.name == name)
+        .map(|i| i + 1)
+}
+
+/// The name `model`'s panel gives control `k`, if it has one.
+#[cfg(test)]
+pub(crate) fn control_name(model: ModelId, k: usize) -> Option<&'static str> {
+    model_panel(model)
+        .controls
+        .get(k.checked_sub(1)?)
+        .map(|control| control.name)
+}
+
+/// What control `k` of `model` reads at `c`, in the panel's own unit; unused where the panel hides
+/// it.
+#[cfg(test)]
+pub(crate) fn model_reading(model: ModelId, k: usize, c: f32) -> Reading {
+    if shows(model, k) {
+        (model_panel(model).reading)(k, c)
+    } else {
+        Reading::Unused
+    }
+}
+
+/// Whether `model`'s panel shows control `k`: one of its knobs that the model plays. A control the
+/// model ignores (`Model::ignores`) is hidden, the owner's word (2026-10-25: "Unused parameters
+/// should be hidden").
+fn shows(model: ModelId, k: usize) -> bool {
+    let p = model_panel(model);
+    [p.strike, p.waveforms, p.noise, p.tone]
+        .iter()
+        .any(|rows| rows.iter().any(|row| row.contains(&k)))
+        && model
+            .index()
+            .is_none_or(|i| !MODELS[i].ignores.contains(&k))
+}
+
+/// Shaping card `index`'s (4–7) rows of knobs for `model`: its panel's rows without the controls
+/// it hides, a row left empty dropped.
+fn knobs(model: ModelId, index: usize) -> Vec<Vec<usize>> {
+    let p = model_panel(model);
+    let rows = match index {
+        4 => p.strike,
+        5 => p.waveforms,
+        6 => p.noise,
+        _ => p.tone,
+    };
+    rows.iter()
+        .map(|row| {
+            row.iter()
+                .copied()
+                .filter(|&k| shows(model, k))
+                .collect::<Vec<_>>()
+        })
+        .filter(|row| !row.is_empty())
+        .collect()
+}
+
+/// The cards the slot being edited shows, by their place in [`TITLES`]: all but a shaping card
+/// whose every knob its model hides (the kit's Noise).
+fn shown_cards(params: &MxmModelDrumsParams, slot: usize) -> Vec<usize> {
+    let model = params.slots[slot].model_id();
+    (0..TITLES.len())
+        .filter(|&index| !(4..=7).contains(&index) || !knobs(model, index).is_empty())
+        .collect()
 }
 
 const KICK_PANEL: Panel = Panel {
@@ -615,6 +689,7 @@ fn cards(
     // lands on the next frame, which rebuilds every tree around it.
     let slot = *selected_slot;
     let items = page_items(ui, params, slot);
+    let cards = shown_cards(params, slot);
     let text_editing = text_entry.values().any(Option::is_some);
     let mut live = Live {
         params,
@@ -632,13 +707,14 @@ fn cards(
         &items,
         &[&[mxm_ui::paging::Key(0), mxm_ui::paging::Key(1)]],
         text_editing,
-        &mut |ui, index| card(ui, index, params, slot),
+        &mut |ui, n| card(ui, cards[n], params, slot),
         &mut |ui, _, leaf, rect| paint(ui, tokens, leaf, rect, &mut live),
     );
 }
 
-/// Every paging item, each floor computed from its card's tree for the slot being edited, and each
-/// card exactly as wide as that floor (`plans/plan-editor-standard.md` A1).
+/// Every paging item the slot being edited shows ([`shown_cards`]), each floor computed from its
+/// card's tree for that slot, and each card exactly as wide as that floor
+/// (`plans/plan-editor-standard.md` A1). An item's key is its card's place in [`TITLES`].
 pub fn page_items(
     ui: &Ui,
     params: &MxmModelDrumsParams,
@@ -660,10 +736,10 @@ pub fn page_items(
     const KINDS: [&str; 9] = [
         "Slots", "Slots", "LFO", "Model", "Shape", "Shape", "Shape", "Shape", "Output",
     ];
-    TITLES
-        .iter()
-        .enumerate()
-        .map(|(index, title)| {
+    shown_cards(params, selected_slot)
+        .into_iter()
+        .map(|index| {
+            let title = TITLES[index];
             let content =
                 mxm_ui::tree::card_floor(ui, title, &card(ui, index, params, selected_slot));
             Item {
@@ -836,14 +912,7 @@ fn card(ui: &Ui, index: usize, params: &MxmModelDrumsParams, slot: usize) -> Nod
         }
         4..=7 => {
             let model = params.slots[slot].model_id();
-            let p = model_panel(model);
-            let rows = match index {
-                4 => p.strike,
-                5 => p.waveforms,
-                6 => p.noise,
-                _ => p.tone,
-            };
-            shaping(ui, params, slot, enabled, model, rows)
+            shaping(ui, params, slot, enabled, model, &knobs(model, index))
         }
         // The selected slot's output stage, then the one kit-wide row that routes every slot.
         _ => {
@@ -883,7 +952,7 @@ fn shaping(
     slot: usize,
     enabled: bool,
     model: ModelId,
-    rows: &[&[usize]],
+    rows: &[Vec<usize>],
 ) -> Node<Leaf> {
     let axes: Vec<Vec<Axis>> = rows
         .iter()

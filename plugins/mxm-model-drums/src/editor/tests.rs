@@ -145,15 +145,20 @@ fn present_every_route(params: &MxmModelDrumsParams) {
 
 /// Every id the editor may register from the keyboard: this plugin's parameters but the ones no
 /// control draws — a route's target, which is the knob its row sits under and is written by adding
-/// the route; and controls 17–20, which the kick does not use — plus the kit-wide output row.
+/// the route; and each slot's controls its model's panel hides (`shows`) — plus the kit-wide output
+/// row.
 fn keyboard_reachable_ids(params: &MxmModelDrumsParams) -> Vec<String> {
     use mxm_preset::Instrument;
-    let hidden = |id: &str| {
-        id.starts_with("route") && id.contains("_target_")
-            || ["c17_", "c18_", "c19_", "c20_"]
-                .iter()
-                .any(|c| id.starts_with(c))
-    };
+    let unshown: Vec<&str> = (0..SLOT_COUNT)
+        .flat_map(|slot| {
+            let model = params.slots[slot].model_id();
+            (1..=CONTROLS)
+                .filter(move |&k| !shows(model, k))
+                .map(move |k| slot_ids(slot)[at::control(k)])
+        })
+        .collect();
+    let hidden =
+        |id: &str| id.starts_with("route") && id.contains("_target_") || unshown.contains(&id);
     let mut ids: Vec<String> = params
         .parameters()
         .into_iter()
@@ -297,7 +302,13 @@ fn no_two_cards_overlap_when_they_are_all_laid_out() {
         );
         output.textures_delta.clear();
     }
-    let rects = paging_checks::all_rects(&context, TITLES.len());
+    let rects: Vec<egui::Rect> = mxm_ui::paging::editor::report(&context)
+        .expect("a paged panel")
+        .visible
+        .iter()
+        .map(|(_, rect)| *rect)
+        .collect();
+    assert_eq!(rects.len(), shown_cards(&params, 0).len());
     for (first, a) in rects.iter().enumerate() {
         for (second, b) in rects.iter().enumerate().skip(first + 1) {
             let shared = a.intersect(*b);
@@ -707,11 +718,14 @@ fn the_model_selector_keeps_its_id_across_slots() {
 fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[usize]) {
     let host = RecordingHost::default();
     let setter = ParamSetter::new(&host);
-    let floors: Vec<f32> = items_in(params, slot)
-        .iter()
-        .map(|item| item.card.floor)
-        .collect();
+    let items = items_in(params, slot);
     for &index in cards {
+        let floor = items
+            .iter()
+            .find(|item| item.key.0 == index as u64)
+            .expect("a card the slot shows")
+            .card
+            .floor;
         let mut selected = slot;
         let mut entries = HashMap::new();
         let mut live = Live {
@@ -728,24 +742,42 @@ fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[
             &|_| {},
             state,
             TITLES[index],
-            floors[index],
+            floor,
             &|ui| card(ui, index, params, slot),
             &mut |ui, leaf, rect| paint(ui, &mxm_ui::LIGHT, leaf, rect, &mut live),
         );
     }
 }
 
-/// Every card, in every state that changes what it holds: Init; every route present at full
-/// negative depth; all four on one knob; every LFO synced; the last slot selected; an unavailable
-/// model, whose cards stay and are disabled.
+/// Every card the slot shows, in every state that changes what it holds: Init, whose kick hides its
+/// Noise card; the ringing kick, which shows every card; every route present at full negative
+/// depth; all four on one knob; every LFO synced; the last slot selected; an unavailable model,
+/// whose cards stay and are disabled.
 #[test]
 fn every_card_passes_the_tree_checks_in_every_state() {
+    let init = MxmModelDrumsParams::default();
+    assert!(shown_cards(&init, 0).len() < TITLES.len());
+    check_cards("init", &init, 0, &shown_cards(&init, 0));
+
+    let kick = MxmModelDrumsParams::default();
+    // SAFETY: exclusive test ownership.
+    unsafe {
+        kick.slots[0]
+            .model
+            ._internal_set_plain_value(i32::from(ModelId::RINGING_KICK.0))
+    };
     let every: Vec<usize> = (0..TITLES.len()).collect();
-    check_cards("init", &MxmModelDrumsParams::default(), 0, &every);
+    assert_eq!(shown_cards(&kick, 0), every);
+    check_cards("the ringing kick", &kick, 0, &every);
 
     let revealed = MxmModelDrumsParams::default();
     present_every_route(&revealed);
-    check_cards("every route present", &revealed, 0, &every);
+    check_cards(
+        "every route present",
+        &revealed,
+        0,
+        &shown_cards(&revealed, 0),
+    );
 
     let stacked = MxmModelDrumsParams::default();
     for (r, source) in SOURCES.iter().take(ROUTES).enumerate() {
@@ -762,14 +794,15 @@ fn every_card_passes_the_tree_checks_in_every_state() {
 
     check_cards(
         "slot 16 selected",
-        &MxmModelDrumsParams::default(),
+        &init,
         SLOT_COUNT - 1,
-        &every,
+        &shown_cards(&init, SLOT_COUNT - 1),
     );
 
     let unavailable = MxmModelDrumsParams::default();
     // SAFETY: exclusive test ownership.
     unsafe { unavailable.slots[0].model._internal_set_plain_value(200) };
+    assert_eq!(shown_cards(&unavailable, 0), every);
     check_cards("an unavailable model", &unavailable, 0, &every);
 }
 

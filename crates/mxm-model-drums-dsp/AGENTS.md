@@ -59,7 +59,12 @@ One line each; what every module and example holds, and the costs measured, is i
   foot splash, brushed open) its choke group closes falling as the closed hat damps (`Model::close`;
   any other ring a group cuts fades over 5 ms), a sound recorded at one strength played at that strength's tone, velocity its level
   (`Model::struck_at`), three kit LFOs, four routes a slot, the outputs through `mxm-part-routing`. Model IDs are the brief's; `MODELS` lists
-  the available ones, and an unavailable one is silence. **A model is built when a slot asks for it**
+  the available ones, and an unavailable one is silence. **Each lists the panel's controls it
+  ignores** (`Model::ignores`, by `kit::VELOCITY`, `PITCH_DROP`, `PITCH_DECAY` and `NOISE`), which
+  the panel hides (the owner, 2026-10-25: "Unused parameters should be hidden"): measured, held by
+  the ignored `tests/engine.rs` `a_model_ignores_exactly_the_controls_it_lists` (each control
+  moved alone at four strengths renders sample for sample as zero, or differs, as listed). A new
+  model's list comes from that check's failure. **A model is built when a slot asks for it**
   (`plans/plan-synth-snare.md` §5): a `ModelLibrary` builds each once, its tables shared, and lets go
   of one no slot plays; offline the engine builds in place, and a realtime host takes the library
   and hands voices over (`wanting`, `install`, `spare`).

@@ -16,6 +16,13 @@ pub use crate::model::{CONTROLS, Reading};
 use crate::model::{DROP_ABOVE, REACH_ABOVE, TUNE_SEMITONES, at, level_db, stretch, times};
 use crate::synth_kick::Controls;
 
+/// The controls of theirs that some of them do not play, by number: the hit at one strength, the
+/// glide and the noise ([`crate::engine::Model::ignores`]).
+pub const VELOCITY: usize = 5;
+pub const PITCH_DROP: usize = 6;
+pub const PITCH_DECAY: usize = 7;
+pub const NOISE: usize = 16;
+
 pub mod china_18;
 pub mod china_18_brush;
 pub mod china_18_mallet;

@@ -277,6 +277,10 @@ pub struct Model {
     /// How its ring falls when its choke group cuts it ([`Close`]); `None` ends it through the
     /// de-click, over `RETIRE_SECONDS`.
     pub close: Option<Close>,
+    /// The controls its panel shows that change nothing it plays, by number: the panel hides
+    /// them. **Measured**: each moved alone renders sample for sample as the model at zero
+    /// (`tests/engine.rs`, `a_model_ignores_exactly_the_controls_it_lists`).
+    pub ignores: &'static [usize],
 }
 
 /// A hand on a struck cymbal: `after_s` past the hit the ring under `GRAB_CROSS_HZ` and the ring over
@@ -334,6 +338,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: false,
         grab: None,
         struck_at: None,
+        ignores: &[],
         close: None,
     },
     Model {
@@ -343,6 +348,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: false,
         grab: None,
         struck_at: None,
+        ignores: &[],
         close: None,
     },
     Model {
@@ -352,6 +358,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: false,
         grab: None,
         struck_at: None,
+        ignores: &[],
         close: None,
     },
     Model {
@@ -361,6 +368,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -370,6 +378,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -379,6 +388,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -388,6 +398,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -397,6 +408,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -406,6 +418,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -415,6 +428,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -424,6 +438,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -433,6 +448,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: Some(HIHAT_PEDAL),
     },
     Model {
@@ -442,6 +458,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -451,6 +468,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -460,6 +478,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -469,6 +488,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -478,6 +498,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -487,6 +508,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -496,6 +518,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -505,6 +528,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: Some(1.0),
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -514,6 +538,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: Some(1.0),
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -535,6 +560,7 @@ pub const MODELS: [Model; 58] = [
             },
         }),
         struck_at: Some(0.9),
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -544,6 +570,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -553,6 +580,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -562,6 +590,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -571,6 +600,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -580,6 +610,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -589,6 +620,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -598,6 +630,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::NOISE],
         close: Some(HIHAT_PEDAL),
     },
     Model {
@@ -607,6 +640,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -616,6 +650,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -625,6 +660,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -634,6 +670,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -643,6 +680,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -652,6 +690,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -661,6 +700,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: Some(HIHAT_PEDAL),
     },
     Model {
@@ -670,6 +710,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -679,6 +720,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -688,6 +730,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -697,6 +740,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -706,6 +750,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -715,6 +760,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -724,6 +770,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -733,6 +780,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -742,6 +790,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -751,6 +800,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: Some(HIHAT_PEDAL),
     },
     Model {
@@ -760,6 +810,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -769,6 +820,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::NOISE],
         close: None,
     },
     Model {
@@ -778,6 +830,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -787,6 +840,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -796,6 +850,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -805,6 +860,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -814,6 +870,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::NOISE],
         close: None,
     },
     Model {
@@ -823,6 +880,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -832,6 +890,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -841,6 +900,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: Some(HIHAT_PEDAL),
     },
     Model {
@@ -850,6 +910,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
     Model {
@@ -859,6 +920,7 @@ pub const MODELS: [Model; 58] = [
         rings_on: true,
         grab: None,
         struck_at: None,
+        ignores: &[kit::VELOCITY, kit::PITCH_DROP, kit::PITCH_DECAY, kit::NOISE],
         close: None,
     },
 ];
