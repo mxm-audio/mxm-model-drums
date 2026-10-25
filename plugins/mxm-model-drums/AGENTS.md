@@ -25,7 +25,7 @@ knobs so the smallest window holds whichever model a slot plays (a test holds it
 
 # Ownership
 
-Owns `Cargo.toml`, `README.md`, `control-map.json` and `src/` (no `LICENSE` of its own since the
+Owns `Cargo.toml`, `README.md`, `NOTES.md` (the reasoning and sources behind these rules), `control-map.json`, `presets/` and `src/` (no `LICENSE` of its own since the
 split, 2026-10-06: the repository's root `LICENSE` covers it). It owns the permanent CLAP and parameter identity, parameter reading and smoothing, host
 event translation and telemetry. The drums, the slot engine and the catalogue's behaviour belong to
 [`../../crates/mxm-model-drums-dsp/AGENTS.md`](../../crates/mxm-model-drums-dsp/AGENTS.md).
@@ -35,7 +35,9 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   layouts.
 - `src/params.rs`: the 650 parameters, their IDs (`slot_ids`, `GLOBAL_IDS`) and text; the available
   models and their labels.
-- `src/preset.rs`: `mxm-preset` integration; Init generated from the defaults, no factory kits.
+- `src/preset.rs`: `mxm-preset` integration; Init generated from the defaults, and the fifty factory
+  kits compiled in from `presets/`, one JSON file a kit. `src/preset/kits.rs` (tests only): the kits'
+  design, the generator that writes `presets/`, and their checks.
 - `src/telemetry.rs`: peaks, the latched clip, the developer channel's requests, the tempo.
 - `src/editor.rs`: the reflowing editor after the drum machine's — the cards as layout trees, the
   slot rows, the model's knobs and their route rows, the sound display, the kit-wide output row;
@@ -60,6 +62,31 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   brief's Init assignments; the owner, 2026-10-16), every control at zero, routes Off, the hi-hats
   in choke group 1, nothing muted or reassigned (a test holds it). Activation builds its sixteen
   models side by side (`ModelLibrary::build`). `output_*` and `midi_channel_*` are instance settings presets never carry.
+
+## Factory kits
+
+- **Fifty kits on the models in the plugin** (the owner, 2026-10-25: "we need 50 presets base on the
+  models that are in the plugin at this time"; no new models before the first release). All on
+  General MIDI's drum map: 36 a kick, 38 a snare, 42, 44 and 46 hi-hats in every kit; six tom keys
+  from four toms on their measured rest pitches; every hat in one choke group, a cymbal beside its
+  choke in another.
+- **Each kit is its own** (the owner, 2026-10-25: "They should be much more varied"): no two kits'
+  kicks, and no two kits' snares, sound alike (`every_kit_has_its_own_kick_and_snare`); the moves
+  are bold — whole fifths and octaves of Tune, Decay and Tone several times over, the synthesized
+  kick and snare as booms, syndrums, timbales and marching drums.
+- **The kick and the snare lead every kit** (the owner: "I would expect bass drum and snare to be
+  dominant"). The levels are the **automix**'s, `level_the_kits` (the owner: "An automix function
+  is useful"): each key alone on a loudness meter (ITU-R BS.1770's momentary loudness), put at its
+  role's place under the kick and the snare as mixing guides place it (`role_lu`), plus the kit's
+  lean (`Mix`), with no key's hardest hit past −1 dBFS; a kick or snare that cannot reach its place
+  takes the whole kit down with it. Never set a level by hand: run the automix. The sources and the
+  measurements are in [`NOTES.md`](NOTES.md).
+- **The design is `src/preset/kits.rs`, the files are its output.** A key names its model, its
+  pan and the controls it moves by the panel's names and units. Change a kit there, run
+  `level_the_kits`, then the ignored `write_the_factory_kits`; `the_shipped_kits_are_their_designs`
+  fails until the files match, `every_key_sits_at_its_place_in_the_mix` until the levels do.
+- **No setting is dead**: every move is heard on its own, and a control its model ignores is
+  refused (it is hidden from the panel, below).
 
 ## Reading the parameters
 
@@ -145,6 +172,11 @@ cargo xtask bundle mxm-model-drums --release
 clap-validator validate target/bundled/mxm-model-drums.clap
 cargo test -p mxm-model-drums-host-tests --test behaviour
 ```
+
+The factory kits rendered, on purpose (a model's build is slow in a debug build): every key sounds
+and none clips, no two kits alike, every kit its own kick and snare, every key at its place in the
+mix, every setting heard:
+`cargo test --release -p mxm-model-drums --lib preset::kits::every_ -- --ignored`.
 
 Review pictures of the page, light and dark:
 `MXM_PICTURES=after cargo test -p mxm-model-drums --lib tree_pictures -- --ignored`, written to

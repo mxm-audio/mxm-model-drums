@@ -136,7 +136,6 @@ on the audio thread.
 | Compressor, EQ, distortion, reverb, the room | Not the drum's; the room is the kit-level `mxm-drum-room` product, later. |
 | Internal sequencer, patterns, tempo | The host and the player own sequencing. |
 | Maker, library and model names in labels and presets | Collection naming contract; the research mapping lives in the plans. |
-| Factory kits in this version | The owner, 2026-09-30: "Lets wait with the presets. Just make an init patch" — Init alone (Big Rusty's kit since 2026-10-16) until more models exist, a recorded deviation from the fifty-kit floor. |
 
 ## 10. Quarter-4K fit, minimum size and 200% zoom
 
@@ -237,6 +236,10 @@ notes of drums the kit lacks; the hi-hats choke each other (group 1). `params::I
 | 43 | 8 | Big Red Tom 18 | 51 | 16 | Big Red Ride 22 |
 
 Its sixteen models are built together at activation, on as many threads as the machine has.
+
+**Fifty factory kits follow Init** (the owner, 2026-10-25: "we need 50 presets base on the models
+that are in the plugin at this time"), on General MIDI's drum map, the hi-hats choking each other
+as Init's do; their design and the checks that hold them are the plugin's `src/preset/kits.rs`.
 
 ---
 

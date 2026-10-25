@@ -1,6 +1,6 @@
-//! Collection preset integration. v1 ships Init alone, generated from the parameter defaults (the
-//! owner, 2026-09-30: "Lets wait with the presets. Just make an init patch"), a recorded deviation
-//! from the fifty-kit floor until more models exist.
+//! Collection preset integration: Init, generated from the parameter defaults, and the fifty
+//! factory kits on the models in the plugin (the owner, 2026-10-25), compiled in. Their design, the
+//! generator that writes their files and the checks that hold them are `kits.rs`.
 
 use std::sync::RwLock;
 
@@ -41,7 +41,7 @@ impl Instrument for MxmModelDrumsParams {
     }
 
     fn factory_files(&self) -> &'static [(&'static str, &'static str)] {
-        &[]
+        FACTORY_FILES
     }
 
     fn is_instance_setting(&self, id: &str) -> bool {
@@ -49,6 +49,87 @@ impl Instrument for MxmModelDrumsParams {
         id.starts_with("output_") || id.starts_with("midi_channel_")
     }
 }
+
+/// Every factory kit, compiled in, in `kits.rs`'s order.
+pub const FACTORY_FILES: &[(&str, &str)] = &[
+    ("Open Studio", include_str!("../presets/open-studio.json")),
+    (
+        "Tight Session",
+        include_str!("../presets/tight-session.json"),
+    ),
+    ("Arena Rock", include_str!("../presets/arena-rock.json")),
+    (
+        "Rehearsal Room",
+        include_str!("../presets/rehearsal-room.json"),
+    ),
+    ("Funk Pocket", include_str!("../presets/funk-pocket.json")),
+    ("Warm Soul", include_str!("../presets/warm-soul.json")),
+    (
+        "Muffled Seventies",
+        include_str!("../presets/muffled-seventies.json"),
+    ),
+    ("Big Eighties", include_str!("../presets/big-eighties.json")),
+    ("Fast Punk", include_str!("../presets/fast-punk.json")),
+    ("Heavy Steel", include_str!("../presets/heavy-steel.json")),
+    ("Dry Indie", include_str!("../presets/dry-indie.json")),
+    ("Polished Pop", include_str!("../presets/polished-pop.json")),
+    (
+        "Dusty Hip-Hop",
+        include_str!("../presets/dusty-hip-hop.json"),
+    ),
+    ("Crate Digger", include_str!("../presets/crate-digger.json")),
+    ("One Drop", include_str!("../presets/one-drop.json")),
+    ("Timbale Rims", include_str!("../presets/timbale-rims.json")),
+    ("Brush Train", include_str!("../presets/brush-train.json")),
+    ("Sixties Pop", include_str!("../presets/sixties-pop.json")),
+    (
+        "Street Parade",
+        include_str!("../presets/street-parade.json"),
+    ),
+    ("Shuffle Club", include_str!("../presets/shuffle-club.json")),
+    ("Disco Floor", include_str!("../presets/disco-floor.json")),
+    ("Break Loop", include_str!("../presets/break-loop.json")),
+    ("Jungle Speed", include_str!("../presets/jungle-speed.json")),
+    ("Lo-Fi Den", include_str!("../presets/lo-fi-den.json")),
+    ("Jazz Cellar", include_str!("../presets/jazz-cellar.json")),
+    ("Bebop Small", include_str!("../presets/bebop-small.json")),
+    ("Brush Ballad", include_str!("../presets/brush-ballad.json")),
+    ("Brush Swing", include_str!("../presets/brush-swing.json")),
+    ("Mallet Rolls", include_str!("../presets/mallet-rolls.json")),
+    ("Concert Hall", include_str!("../presets/concert-hall.json")),
+    (
+        "Cymbal Garden",
+        include_str!("../presets/cymbal-garden.json"),
+    ),
+    ("Rim Shop", include_str!("../presets/rim-shop.json")),
+    ("Soft Touch", include_str!("../presets/soft-touch.json")),
+    ("Tuned Toms", include_str!("../presets/tuned-toms.json")),
+    ("Sub Boom", include_str!("../presets/sub-boom.json")),
+    ("Toy Box", include_str!("../presets/toy-box.json")),
+    ("Giant Kit", include_str!("../presets/giant-kit.json")),
+    ("Laser Toms", include_str!("../presets/laser-toms.json")),
+    ("Clockwork", include_str!("../presets/clockwork.json")),
+    ("Metal Shop", include_str!("../presets/metal-shop.json")),
+    (
+        "Gongs and Bells",
+        include_str!("../presets/gongs-and-bells.json"),
+    ),
+    ("Wobble Room", include_str!("../presets/wobble-room.json")),
+    ("Living Kit", include_str!("../presets/living-kit.json")),
+    ("Dark Matter", include_str!("../presets/dark-matter.json")),
+    ("Glass House", include_str!("../presets/glass-house.json")),
+    ("Swells", include_str!("../presets/swells.json")),
+    ("Iron Works", include_str!("../presets/iron-works.json")),
+    ("Trash Can", include_str!("../presets/trash-can.json")),
+    ("Choke Kit", include_str!("../presets/choke-kit.json")),
+    (
+        "Dynamic Range",
+        include_str!("../presets/dynamic-range.json"),
+    ),
+];
+
+#[cfg(test)]
+mod kits;
 
 #[cfg(test)]
 mod tests {

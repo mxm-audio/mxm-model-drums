@@ -29,7 +29,8 @@ group cut each other the same way. Each slot plays on main `L+R` or one of sixte
 every slot to main. The Output card's **All slots** row sends every slot to its own output, or back
 to `L+R`, in one click.
 
-This version ships Init only: sixteen Ringing kicks at their reference.
+Init plays the recorded kit, a drum on each of General MIDI's drum notes; fifty factory kits follow
+it, every one on the same map, from studio kits and brushes to sounds no drum makes.
 
 ```bash
 cargo xtask bundle mxm-model-drums --release
