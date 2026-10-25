@@ -71,7 +71,9 @@ a sizzle's rattle (`rattle:`, fitted by simulation), and everything that is tast
    (`readings/<day>/`) beside them, local like every build; a session's scratch folder does not last.
    What a day's work shared, its fit, manifest, test site and scripts, is in `target/hand/days/<day>/`;
    `target/hand/moved.tsv` gives each version's place before, under the day it was made, which the
-   jobs in `queue/done/` and the notes below still name.
+   jobs in `queue/done/` and the notes below still name. A round's renders are one job in
+   `target/hand/jobs/`, run directly at low priority, one at a time (the owner, 2026-10-25: "dont use
+   the queue"; the command in `crates/mxm-model-drums-dsp/AGENTS.md`).
    **Every step tried on a drum goes in its log** (the owner, 2026-10-23: "do you keep a detailed log
    of the steps you try? Fore each drum?"). `patch` and `stretch` take `--why "<reason>"` and write
    the version's parent, edits and reason to its `version.txt` and as an entry in the drum's
@@ -747,3 +749,36 @@ each one's log in `target/hand/<drum>/`, one queue job a round. What held:
   lines per window), `line_env.py` (narrow-band envelopes, take, second take and model), `modes.sh`
   (the listener's rest pitch and modes, model and take), `try_rest.py` (gains per frequency on a
   render, its rest pitch read) and `swap_band.py` (a band of the take in place of the model's).
+
+## The damped kick's soft, 2026-10-25
+
+The owner on the damped kick's soft (row 154, v17): "Still sounds like the decay of the primary tone
+is too short". Four rounds, each one queue job of one or two versions (`target/hand/rkickd/log.md`);
+v24 is on the page, passing the gate at every strength and the screen at 12.5 % (v17 13.9 %), its
+middle and hard the approved v17's. What held:
+
+- **Read a part's share by least squares, not by its render alone.** The page matches each render to
+  the take's loudness, so a part rendered alone comes back at the take's level. Its gain in the whole
+  is read back by least squares (`parts_track.py`); the tables and the metal then summed to the whole
+  within -147 dB. v17's soft low tone was table 4 alone, its 70.4 Hz line over its 38.8 Hz one,
+  10 Hz over the take's 40-46 Hz and gone by 100 ms.
+- **A table's decay lengthens all its lines.** `sdecay` on table 4 let its 70.4 Hz line ring on,
+  too high, and matched in body loudness the strike read 7-8 dB dull and the screen 28 % off. The
+  tone moved onto the 38.8 Hz line instead (`sline`), twice as long.
+- **A line turned down takes its band's attack with it.** With the 70.4 Hz line 13 dB down, the
+  first 50 ms read 7-18 dB under the take at 63-101 Hz (`attack_bands.py`), where the screen's off
+  share sat. The metal's band 2 (64-104 Hz) raised 12 dB at its 0-20 ms points and 6 dB at 60 ms
+  brought the attack back without the table's ring; 18 dB went past the take, and the body match
+  then pulled the sustain 9 dB short.
+- **Past 150 ms a part is out of the body match.** The hit stands over 20 dB under its loudest
+  there, so raising band 0 (25-40 Hz) 5 dB at its 170 and 500 ms points put the low end within
+  1-3 dB of the take from 180 to 540 ms (`low_track.py`, `low_tail.py`), and the rest stayed where
+  it was.
+- **What is left: the glide.** The take's first half cycles glide 58, 46, 38, 30 Hz over 40 ms; the
+  model's sit at 40 Hz from the start, and 30-120 ms it falls about 5 dB faster than the take. A
+  table's glide is its own setting and the strength controls only scale it, so a glide on the soft
+  alone would move the approved hard too: that needs a change to the voice.
+- Local helpers in `target/hand/`: `parts_track.py` (part gains by least squares), `low_track.py`
+  (the strongest 25-120 Hz peak per 40 ms), `attack_bands.py` (third octaves over the first 100 ms)
+  and `low_tail.py` (the 25-40 Hz band to the end), each take, second take and model.
+

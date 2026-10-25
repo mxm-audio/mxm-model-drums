@@ -231,9 +231,11 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
 - **Nothing approved is touched** (the owner, 2026-10-22: "You intend to overwrite already approved
   drum models? That would be an insanely bad idea."): `target/approved/`, the exported models, the
   plugin and his approved rows are read only, a yardstick; a tool's test renders them elsewhere.
-- **Heavy runs one at a time through the shared queue** (`target/hand/queue/`, its `run.sh`; the
-  owner, 2026-10-22: "keep the queue so we dont oversaturate the CPU, but do your other work apart
-  from that").
+- **Heavy runs one at a time, at low priority, not through a queue** (the owner, 2026-10-25: "dont
+  use the queue, just only run one thing at a time with low priority"; 2026-10-22: "so we dont
+  oversaturate the CPU, but do your other work apart from that"): `cmd /c start "" /low /b /wait
+  bash <job.sh>` runs a job and every process it starts at idle priority, its script and log in
+  `target/hand/jobs/`. While it runs, read and plan the other open notes.
 - **Run the listener first** (`listen site <site>`, `listen compare --set`; mxm-tools'
   `crates/mxm-listening`) and read its reports before asking the owner what a sound does, and before
   a page goes to them.
