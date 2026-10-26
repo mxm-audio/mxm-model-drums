@@ -240,7 +240,7 @@ pub fn capture_kit_until(
     library: ModelLibrary,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<KitCapture, CaptureError> {
-    let mut progress = KitCaptureInProgress::begin(patches, sample_rate, library)?;
+    let mut progress = KitCaptureInProgress::begin_until(patches, sample_rate, library, cancelled)?;
     loop {
         if cancelled() {
             return Err(CaptureError::Cancelled);
@@ -274,7 +274,23 @@ impl KitCaptureInProgress {
     pub fn begin(
         patches: &[SlotPatch; SLOT_COUNT],
         sample_rate: f32,
+        library: ModelLibrary,
+    ) -> Result<Self, CaptureError> {
+        Self::begin_until(patches, sample_rate, library, &|| false)
+    }
+
+    /// [`Self::begin`], stopping between one batch of model builds and the next if `cancelled` says
+    /// to: a model missing from `library` is built here, the slow part of a start, and the capture
+    /// thread's teardown must not wait for a kit's worth of them.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::begin`], plus [`CaptureError::Cancelled`].
+    pub fn begin_until(
+        patches: &[SlotPatch; SLOT_COUNT],
+        sample_rate: f32,
         mut library: ModelLibrary,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Self, CaptureError> {
         if !sample_rate.is_finite() || sample_rate < MIN_SAMPLE_RATE {
             return Err(CaptureError::SampleRate(sample_rate));
@@ -288,6 +304,16 @@ impl KitCaptureInProgress {
         engine.set_sample_rate(sample_rate);
         library.set_sample_rate(sample_rate);
         let models: [ModelId; SLOT_COUNT] = core::array::from_fn(|i| capture_patches[i].model);
+        // A batch of the machine's cores' worth at once, as the library builds them side by side:
+        // between batches the start can stop, so a teardown waits for one batch, about one
+        // model's build.
+        let batch = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+        for models in models.chunks(batch) {
+            if cancelled() {
+                return Err(CaptureError::Cancelled);
+            }
+            library.build(models);
+        }
         engine.prepare(&mut library, &models);
         // Installed rather than transitioned: a transfer would fade each capture's first
         // milliseconds.
@@ -587,6 +613,20 @@ impl CaptureVoice {
     #[must_use]
     pub fn is_active(&self) -> bool {
         self.readers.iter().any(|r| r.active)
+    }
+
+    /// The frames until every hit has read `capture` out, at the latest: Decay or a fade can end
+    /// one sooner, never later. Tune down, a hit reads it out slowly, so this is what the plugin
+    /// tells a host as its tail.
+    #[must_use]
+    pub fn remaining_frames(&self, capture: &SlotCapture) -> u64 {
+        let len = capture.len() as f64;
+        self.readers
+            .iter()
+            .filter(|r| r.active)
+            .map(|r| ((len - r.position).max(0.0) / r.rate.max(f64::MIN_POSITIVE)).ceil() as u64)
+            .max()
+            .unwrap_or(0)
     }
 
     /// Renders one frame. A rate is a clock: pitch and duration move together.
@@ -890,6 +930,50 @@ mod tests {
             let _ = voice.process(capture);
         }
         assert!(!voice.is_active(), "a choke fades every hit out");
+    }
+
+    /// A capture asked to stop at its start stops before building a model: a model missing from the
+    /// library is the slow part of a start, which the capture thread's teardown must not wait on.
+    #[test]
+    fn a_capture_cancelled_at_its_start_stops_before_building() {
+        let started = std::time::Instant::now();
+        let result = KitCaptureInProgress::begin_until(
+            &kit(ModelId::CRASH_17),
+            48_000.0,
+            ModelLibrary::new(48_000.0),
+            &|| true,
+        );
+        assert!(matches!(result, Err(CaptureError::Cancelled)));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(100),
+            "no model was built"
+        );
+    }
+
+    /// A hit's remaining length is its capture read out at its rate: an octave down, twice the
+    /// capture, as it plays.
+    #[test]
+    fn a_hit_an_octave_down_has_twice_its_capture_left() {
+        let kit = capture(&kit(ModelId::CRASH_17));
+        let capture = kit.slot(0);
+        let mut voice = CaptureVoice::new();
+        assert_eq!(
+            voice.remaining_frames(capture),
+            0,
+            "nothing sounding, nothing left"
+        );
+        voice.trigger(capture, 1.0, 0.0, -12.0, Retrigger::Overlap, 1.0 / 240.0);
+        let left = voice.remaining_frames(capture);
+        assert_eq!(left, 2 * capture.len() as u64);
+        let mut played = 0_u64;
+        while voice.is_active() {
+            let _ = voice.process(capture);
+            played += 1;
+        }
+        assert!(
+            played <= left,
+            "it ends within what it said: {played} of {left}"
+        );
     }
 
     /// A ringing drum hit faster than its rings die keeps as many as live (`RING_VOICES`): the hit

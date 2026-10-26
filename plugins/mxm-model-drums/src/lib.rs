@@ -986,13 +986,24 @@ impl Plugin for MxmModelDrums {
         // the rate travels with each request.
         if self.worker.is_none() {
             let builder = self.builder.clone();
-            let library: capture_worker::Library = Arc::new(move || {
-                builder.lock().map_or_else(
-                    |_| ModelLibrary::new(48_000.0),
-                    |builder| builder.library.clone(),
-                )
+            let library: capture_worker::Library = Arc::new(move |cancelled: &dyn Fn() -> bool| {
+                // The builder holds its lock while it builds a model: waited for in short steps,
+                // so a teardown asking the capture thread to stop is not held for the build.
+                loop {
+                    match builder.try_lock() {
+                        Ok(builder) => return Some(builder.library.clone()),
+                        Err(std::sync::TryLockError::Poisoned(_)) => {
+                            return Some(ModelLibrary::new(48_000.0));
+                        }
+                        Err(std::sync::TryLockError::WouldBlock) => {}
+                    }
+                    if cancelled() {
+                        return None;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
             });
-            self.worker = Some(capture_worker::CaptureWorker::spawn(
+            let worker = capture_worker::CaptureWorker::spawn(
                 &self.export_gate,
                 capture_worker::Inputs {
                     params: self.params.clone(),
@@ -1000,7 +1011,10 @@ impl Plugin for MxmModelDrums {
                     telemetry: self.telemetry.clone(),
                     library,
                 },
-            ));
+            );
+            // Resample stays live and correct without it; the editor says why it never freezes.
+            self.telemetry.set_capture_unavailable(!worker.is_running());
+            self.worker = Some(worker);
         }
         true
     }
@@ -1102,7 +1116,11 @@ impl Plugin for MxmModelDrums {
         self.hand_over();
 
         if self.engine.is_active() {
-            ProcessStatus::Tail((7.0 * self.sample_rate).min(u32::MAX as f32) as u32)
+            // A frozen hit read out slowly can outlast the live tail: the longer is told, so a host
+            // asking how long to keep processing does not cut it off.
+            let live = (7.0 * self.sample_rate) as u64;
+            let frozen = self.engine.frozen_tail_frames().unwrap_or(0);
+            ProcessStatus::Tail(live.max(frozen).min(u64::from(u32::MAX)) as u32)
         } else {
             ProcessStatus::Normal
         }
@@ -1508,6 +1526,8 @@ mod through_process {
     struct Rendered {
         main: [Vec<f32>; 2],
         individual: Vec<Vec<f32>>,
+        /// The tail `process` told, if it told one.
+        tail: Option<u32>,
     }
 
     fn silent(samples: &[f32]) -> bool {
@@ -1525,6 +1545,7 @@ mod through_process {
         let mut left = vec![0.0_f32; frames];
         let mut right = vec![0.0_f32; frames];
         let mut individual = vec![vec![0.0_f32; frames]; ports];
+        let tail;
         {
             let mut main = Buffer::default();
             // SAFETY: the slices outlive the buffers, which are dropped at the end of this block.
@@ -1565,18 +1586,22 @@ mod through_process {
                     velocity: 0.8,
                 })
                 .collect();
-            plugin.process(
+            tail = match plugin.process(
                 &mut main,
                 &mut aux,
                 &mut Events {
                     transport: Transport::new(SAMPLE_RATE),
                     events,
                 },
-            );
+            ) {
+                ProcessStatus::Tail(samples) => Some(samples),
+                _ => None,
+            };
         }
         Rendered {
             main: [left, right],
             individual,
+            tail,
         }
     }
 
@@ -1719,6 +1744,28 @@ mod through_process {
             silent(&render(&mut plugin, &[]).main[0]),
             "nothing sounds after the reset"
         );
+    }
+
+    /// **A frozen hit longer than the live tail is told as the tail** (the whole review, round 2):
+    /// a crash's capture runs to the eight-second cap, past the seven seconds a live slot tells, so
+    /// a host asking how long to keep processing must hear the longer.
+    #[test]
+    fn a_frozen_hit_longer_than_the_live_tail_is_told_as_the_tail() {
+        let mut plugin = activated(1, |params| {
+            the_kick_alone(params);
+            // SAFETY: exclusive test ownership; no process or GUI thread exists.
+            unsafe {
+                params.slots[0]
+                    .model
+                    ._internal_set_plain_value(i32::from(ModelId::CRASH_17.0));
+                params.resample._internal_set_plain_value(true);
+            }
+        });
+        let tail = render(&mut plugin, &[36]).tail.expect("a tail");
+        let live = (7.0 * SAMPLE_RATE) as u32;
+        let cap = (mxm_model_drums_dsp::capture::MAX_CAPTURE_SECONDS * SAMPLE_RATE) as u32;
+        assert!(tail > live, "{tail} frames told, the live tail {live}");
+        assert!(tail <= cap, "and no more than the capture: {tail} of {cap}");
     }
 
     /// Slot 1's kick alone, at Level unity, the other fifteen Off: a debug build captures it

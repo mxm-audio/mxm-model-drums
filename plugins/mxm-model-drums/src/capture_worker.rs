@@ -123,8 +123,12 @@ impl Shared {
 }
 
 /// The models a capture renders with: a clone of the builder's library, whose tables are shared, so
-/// a model a slot already plays costs nothing; one still missing is built in the clone.
-pub type Library = Arc<dyn Fn() -> mxm_model_drums_dsp::engine::ModelLibrary + Send + Sync>;
+/// a model a slot already plays costs nothing; one still missing is built in the clone. The builder
+/// holds its lock while it builds a model, so the wait for it stops when its argument says to,
+/// `None` then.
+pub type Library = Arc<
+    dyn Fn(&dyn Fn() -> bool) -> Option<mxm_model_drums_dsp::engine::ModelLibrary> + Send + Sync,
+>;
 
 /// Everything the worker needs from the plugin, by shared ownership rather than by borrow.
 pub struct Inputs {
@@ -212,6 +216,12 @@ impl CaptureWorker {
             .ok();
         Self { shared, thread }
     }
+
+    /// Whether the thread started: spawning fails only when the system has none to give.
+    #[must_use]
+    pub const fn is_running(&self) -> bool {
+        self.thread.is_some()
+    }
 }
 
 impl Drop for CaptureWorker {
@@ -298,15 +308,21 @@ fn capture(shared: &Shared, inputs: &Inputs, request: CaptureRequest) {
     inputs.bank.drain();
     let patches = crate::capture_patches(&inputs.params);
     let name = crate::kit_name(&inputs.params);
-    let Ok(mut progress) = mxm_model_drums_dsp::capture::KitCaptureInProgress::begin(
+    let overtaken = || inputs.telemetry.capture_requested();
+    let abandon = || stopping(shared) || overtaken();
+    let Some(library) = (inputs.library)(&abandon) else {
+        return;
+    };
+    // A model the builder has not built yet is built here, so the start stops for teardown too.
+    let Ok(mut progress) = mxm_model_drums_dsp::capture::KitCaptureInProgress::begin_until(
         &patches,
         request.sample_rate,
-        (inputs.library)(),
+        library,
+        &abandon,
     ) else {
         // A refusal leaves the instrument live, which is always a correct rendering of the patch.
         return;
     };
-    let overtaken = || inputs.telemetry.capture_requested();
     loop {
         if stopping(shared) || overtaken() {
             return;
@@ -330,10 +346,13 @@ fn capture(shared: &Shared, inputs: &Inputs, request: CaptureRequest) {
     inputs.bank.drain();
 }
 
+/// Why an Export found no kit to write: Resample's capture has not been installed yet.
+pub const EXPORT_NOT_READY: &str = "Resample is still recording the kit; export again in a moment.";
+
 /// Renders a kit and writes it out as a sample pack, reporting the outcome either way.
 ///
-/// Abandoned if the plugin goes away mid-render, so closing a project does not wait on a pack —
-/// and abandoned *before* the first file is written, so it never leaves half a pack behind.
+/// Abandoned if the plugin goes away mid-render or mid-write, so closing a project does not wait
+/// on a pack; files already staged are removed, so it never leaves half a pack behind.
 fn export(shared: &Shared, inputs: &Inputs, sample_rate: f32, root: &std::path::Path) {
     let current = crate::capture_patches(&inputs.params);
     // **The kit heard**: frozen, the patches its kit was captured from (an edit since renders
@@ -343,28 +362,34 @@ fn export(shared: &Shared, inputs: &Inputs, sample_rate: f32, root: &std::path::
         .telemetry
         .frozen()
         .and_then(|engagement| shared.heard_for(engagement));
-    let (captured, patches, name) = match heard {
-        Some(heard) => {
-            let mut patches = heard.patches;
-            for (patch, now) in patches.iter_mut().zip(&current) {
-                patch.controls[TUNE] = now.controls[TUNE];
-                patch.controls[DECAY] = now.controls[DECAY];
-            }
-            (heard.patches, patches, heard.name)
-        }
-        None => (current, current, crate::kit_name(&inputs.params)),
+    // **Only the kit heard makes a pack**: until a capture is installed, nothing frozen plays and
+    // the parameters may not be what will (the editor's Export waits for it too).
+    let Some(heard) = heard else {
+        inputs
+            .telemetry
+            .publish_export(Export::Failed(EXPORT_NOT_READY.to_owned()));
+        return;
     };
+    let mut patches = heard.patches;
+    for (patch, now) in patches.iter_mut().zip(&current) {
+        patch.controls[TUNE] = now.controls[TUNE];
+        patch.controls[DECAY] = now.controls[DECAY];
+    }
+    let (captured, name) = (heard.patches, heard.name);
     let stop = || stopping(shared);
-    let written = mxm_model_drums_dsp::capture::capture_kit_until(
-        &captured,
-        sample_rate,
-        (inputs.library)(),
-        &stop,
-    )
-    .map_err(|error| format!("{error:?}"))
-    .and_then(|kit| {
-        crate::pack::write(root, &name, &kit, &patches).map_err(|error| error.to_string())
-    });
+    let Some(library) = (inputs.library)(&stop) else {
+        inputs.telemetry.publish_export(Export::Failed(
+            crate::pack::PackError::Cancelled.to_string(),
+        ));
+        return;
+    };
+    let written =
+        mxm_model_drums_dsp::capture::capture_kit_until(&captured, sample_rate, library, &stop)
+            .map_err(|error| format!("{error:?}"))
+            .and_then(|kit| {
+                crate::pack::write_until(root, &name, &kit, &patches, &stop)
+                    .map_err(|error| error.to_string())
+            });
     inputs.telemetry.publish_export(match written {
         Ok(written) => Export::Written {
             files: written.files,
@@ -406,7 +431,7 @@ mod tests {
             params: Arc::new(params),
             bank: Arc::new(CaptureBank::new()),
             telemetry: Telemetry::shared(),
-            library: Arc::new(move || library.clone()),
+            library: Arc::new(move |_: &dyn Fn() -> bool| Some(library.clone())),
         }
     }
 
@@ -530,8 +555,7 @@ mod tests {
 
     /// **Export writes the kit heard, under its name** (model drums' review, 2026-10-26): frozen,
     /// an edit renders nothing and a kit loaded since is not what plays, so the pack is the patches
-    /// the playing kit was captured from, named for it; with nothing frozen, the parameters and the
-    /// kit loaded.
+    /// the playing kit was captured from, named for it; with no kit installed, no pack and why.
     #[test]
     fn an_export_while_frozen_writes_the_kit_heard_not_an_edit_since() {
         use nice_plug::params::InternalParamMut;
@@ -552,9 +576,12 @@ mod tests {
         let frozen = crate::pack::tests::scratch("heard");
         export(&gate.0, &inputs, 48_000.0, &frozen);
         let reference = crate::pack::tests::scratch("heard-reference");
-        let kit =
-            mxm_model_drums_dsp::capture::capture_kit(&heard.patches, 48_000.0, (inputs.library)())
-                .expect("a kit");
+        let kit = mxm_model_drums_dsp::capture::capture_kit(
+            &heard.patches,
+            48_000.0,
+            (inputs.library)(&|| false).expect("a library"),
+        )
+        .expect("a kit");
         crate::pack::write(&reference, &heard.name, &kit, &heard.patches).expect("a pack");
         assert_eq!(
             pack_files(&frozen),
@@ -562,16 +589,23 @@ mod tests {
             "the pack is the kit heard, under its name"
         );
 
+        assert!(matches!(
+            inputs.telemetry.take_export(),
+            Some(Export::Written { .. })
+        ));
+
         inputs.telemetry.set_frozen(None);
         let live = crate::pack::tests::scratch("heard-live");
         export(&gate.0, &inputs, 48_000.0, &live);
-        let ((live_name, live_files), (heard_name, heard_files)) =
-            (pack_files(&live), pack_files(&reference));
-        assert_ne!(
-            live_name, heard_name,
-            "with nothing frozen, the kit loaded names the pack"
+        assert!(
+            matches!(inputs.telemetry.take_export(), Some(Export::Failed(why)) if why == EXPORT_NOT_READY),
+            "with no kit installed, Export says why"
         );
-        assert_ne!(live_files, heard_files, "and its edit is in it");
+        assert_eq!(
+            std::fs::read_dir(&live).expect("the root").count(),
+            0,
+            "and writes nothing"
+        );
         for root in [frozen, reference, live] {
             let _ = std::fs::remove_dir_all(root);
         }
@@ -596,6 +630,48 @@ mod tests {
         assert!(
             took < std::time::Duration::from_secs(5),
             "joining took {took:?}, so a chunk is not bounding teardown"
+        );
+    }
+
+    /// **A teardown waits at most for the model being built** (the whole review, round 3): a model
+    /// missing from the library is built inside a capture's start, a build the worker cannot
+    /// interrupt, so the wait is measured against that build, timed here first.
+    #[test]
+    #[ignore = "a timing: run it alone, on purpose, as other tests' load slows the build it times"]
+    fn dropping_the_worker_mid_build_waits_for_that_build_alone() {
+        use mxm_model_drums_dsp::engine::{ModelId, ModelLibrary};
+        let started = std::time::Instant::now();
+        ModelLibrary::new(48_000.0).build(&[ModelId::SNARE_14_A]);
+        let one_build = started.elapsed();
+
+        // The snare alone, its library empty: the capture's start builds it, right after the
+        // library is handed over, which says so.
+        let handed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut inputs = inputs();
+        inputs.library = {
+            let handed = Arc::clone(&handed);
+            Arc::new(move |_: &dyn Fn() -> bool| {
+                handed.store(true, std::sync::atomic::Ordering::Release);
+                Some(ModelLibrary::new(48_000.0))
+            })
+        };
+        let telemetry = Arc::clone(&inputs.telemetry);
+        let gate = Gate::default();
+        let worker = CaptureWorker::spawn(&gate, inputs);
+        telemetry.request_capture(48_000.0, 1);
+        gate.nudge();
+        while !handed.load(std::sync::atomic::Ordering::Acquire) {
+            std::thread::yield_now();
+        }
+        // Inside the build now: a moment past its start.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        let dropping = std::time::Instant::now();
+        drop(worker);
+        let waited = dropping.elapsed();
+        assert!(
+            waited <= one_build * 3 / 2,
+            "teardown waited {waited:?}, a build takes {one_build:?}"
         );
     }
 

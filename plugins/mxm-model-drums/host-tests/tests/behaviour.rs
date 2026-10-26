@@ -59,7 +59,11 @@ fn player_skips_the_full_layout_and_selects_stereo_compatibility() {
         "{}",
         plugin.selection
     );
-    assert_eq!(plugin.params.len(), 650, "the brief's 650 parameters");
+    assert_eq!(
+        plugin.params.len(),
+        651,
+        "the brief's 650 parameters and Resample's"
+    );
 }
 
 /// Init plays its kit: every Kit note sounds, finite and under full scale.
@@ -69,11 +73,21 @@ fn every_kit_note_plays_init_s_drum() {
         eprintln!("{SKIP}");
         return;
     };
-    for note in 36..=51 {
-        let audio = render(&mut session, note);
-        let peak = audio.iter().fold(0.0f32, |p, s| p.max(s.abs()));
-        assert!(audio.iter().all(|s| s.is_finite()), "note {note}");
-        assert!(peak > 0.05 && peak < 1.0, "note {note}: peak {peak}");
+    // Sounding, not silent: Init's cymbals sit 6 dB and its hats 16 dB under their recordings (the
+    // owner, 2026-10-26), its quietest hit near -43 dBFS.
+    const FLOOR: f32 = 0.003;
+    let peaks: Vec<(u8, f32)> = (36..=51)
+        .map(|note| {
+            let audio = render(&mut session, note);
+            assert!(audio.iter().all(|s| s.is_finite()), "note {note}");
+            (note, audio.iter().fold(0.0f32, |p, s| p.max(s.abs())))
+        })
+        .collect();
+    for &(note, peak) in &peaks {
+        assert!(
+            peak > FLOOR && peak < 1.0,
+            "note {note}: peak {peak} of {peaks:?}"
+        );
     }
 }
 
@@ -173,7 +187,7 @@ fn a_kit_model_arrives_and_plays() {
     let (id, _) = slot_1(&mut session, "Model");
     session.app().set_parameter(id, 15.0);
     session.advance_blocks(2).unwrap();
-    assert_eq!(slot_1(&mut session, "Model").1, "Crash 17");
+    assert_eq!(slot_1(&mut session, "Model").1, "Big Red Crash 17");
     let mut crash = Vec::new();
     for _ in 0..100 {
         std::thread::sleep(std::time::Duration::from_millis(50));

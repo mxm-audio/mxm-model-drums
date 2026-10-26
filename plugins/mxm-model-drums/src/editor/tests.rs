@@ -1081,3 +1081,22 @@ fn open_on_a_slots_name_types_a_name_and_back_cancels_one() {
         "emptied, it is called what it is again"
     );
 }
+
+/// Export waits for the kit heard and says why (the whole review): off, still recording, ready,
+/// and a capture thread that never started.
+#[test]
+fn export_waits_for_the_kit_heard_and_says_why() {
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::shared();
+    assert_eq!(export_blocked(&params, &telemetry), Some(EXPORT_DISABLED));
+    // SAFETY: exclusive test ownership; no process or GUI thread exists.
+    unsafe { params.resample._internal_set_plain_value(true) };
+    assert_eq!(export_blocked(&params, &telemetry), Some(EXPORT_CAPTURING));
+    telemetry.set_frozen(Some(1));
+    assert_eq!(export_blocked(&params, &telemetry), None);
+    telemetry.set_capture_unavailable(true);
+    assert_eq!(
+        export_blocked(&params, &telemetry),
+        Some(EXPORT_UNAVAILABLE)
+    );
+}

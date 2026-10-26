@@ -18,7 +18,9 @@ owner, 2026-10-22). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.
 `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
 
 **Status: built and bundled** (the plan's §4 steps 3–5). Release and debug bundles pass
-`clap-validator` (35 passed, 0 failed, 9 skipped each; again with the kit, 2026-10-16); MXM Player discovers and plays it. A real
+`clap-validator` (35 passed, 0 failed, 9 skipped each; again with the kit, 2026-10-16; on
+2026-10-26 34 passed and `process-varying-sample-rates` timed out at 45 s, the build before that
+day's work too: [NOTES.md § Resample](NOTES.md#resample-2026-10-26)); MXM Player discovers and plays it. A real
 DAW and the owner's ear on a kit remain. The panel is each model's own: its control names, hover
 text, readings and sound display (`editor.rs`'s `Panel`), in the same cards, rows of at most three
 knobs so the smallest window holds whichever model a slot plays (a test holds it).
@@ -142,8 +144,21 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
   `mxm-audio-file-decode`. Files stop before the mix: the capture's level, centred, Tune and Decay
   applied (`the_mix_cannot_change_an_exported_byte_and_tune_and_decay_do`). A pack's rate is fixed
   (`editor::PACK_SAMPLE_RATE`); the capture that plays follows the host.
-- Export requires Resample engaged (otherwise disabled, with its reason), runs on the capture thread
-  through `capture_worker::Gate`, and picks its folder through `mxm_ui::offthread`.
+- **Export requires Resample's kit installed**: disabled, with its reason, while Resample is off or
+  still recording (`editor::export_blocked`), and refused by the capture thread too
+  (`capture_worker::EXPORT_NOT_READY`), as the parameters may not be what will play. It runs on the
+  capture thread through `capture_worker::Gate`, and picks its folder through `mxm_ui::offthread`.
+- **The capture thread stops for teardown at every step**: waiting for the builder's library
+  (`capture_worker::Library`, its lock tried in short steps), between the batches of models a
+  capture's start builds, a batch the machine's cores' worth (`KitCaptureInProgress::begin_until`),
+  between chunks of a render and of a one-shot, and every mebibyte of a pack's files
+  (`pack::write_until`, the staging removed). What a teardown can wait for is one batch of builds,
+  about one model's (`dropping_the_worker_mid_build_waits_for_that_build_alone`, run alone), or one
+  mebibyte written. **A pack is written one slot at a time**, each one-shot's buffer reserved
+  fallibly (`PackError::Allocation`), as a slot read slowly can be long. A kit named for a Windows device (`CON`, `AUX`,
+  `COM1`, …) takes `-kit` (`pack::slug`).
+- **A capture thread that could not start is said** (`Telemetry::capture_unavailable`): Resample
+  stays live and correct, and Export is disabled with why.
 - **A test writes its packs under the build's own folder** (`pack::tests::scratch`): never the real
   pack root, never on C:. An existing pack is never overwritten, and each write stages in a
   directory of its own (`pack::claim_staging`) whose rename takes the name, so two instances
@@ -233,7 +248,9 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
   fuzz, 0xc0000005, 2026-10-16); the plugin's drop stops and joins its thread.
 - Event groups use fixed arrays and are built only at samples with events; buffers are processed in
   internal blocks of 64 samples.
-- `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`.
+- `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`; its length is the
+  longer of seven seconds and what the frozen hits have left to read (`Engine::frozen_tail_frames`:
+  a capture runs to eight seconds, and Tune down reads it slower).
 - **Captures are rendered on the plugin's own capture thread** (`capture_worker`), asked for by one
   relaxed store in `process` (`Telemetry::request_capture`) and handed back through `CaptureBank`'s
   pointer swaps; the plugin's drop stops and joins it.

@@ -142,6 +142,36 @@ half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `capture_bank`, `c
   same kit at once could share one staging folder: each now claims its own, and the rename takes
   the name (`two_exports_at_once_write_two_whole_packs`). The drum machine's Resample had the
   first two and the last as well, fixed there the same day.
+- **The whole change, reviewed again once pushed** (`/agent-loop`, 2026-10-26): Export was
+  enabled once Resample was on, and in the moment before its kit installed it wrote the
+  parameters, which an edit then could make other than what plays; it now waits for the kit, in
+  the editor and on the capture thread. The capture thread's work stops for the plugin's teardown
+  between the files of a pack, and between the models a capture's start builds
+  (the worker clones the builder's library, so a model the builder had not yet built is built
+  there), so closing a project during an export to slow storage does
+  not hold the host. A kit called `CON`, `AUX` or another Windows device name could not be
+  exported: it takes `-kit`. A failure to
+  start the capture thread, first declined, is said since round 2.
+- **Round 2 of that review**: a frozen hit can outlast the seven-second tail a host is told (a
+  capture runs to eight seconds, and played slower it lasts longer), so the tail told is the longer
+  of the two, read from the frozen hits. A one-shot's render stops for teardown between chunks, and the wait for the builder's library,
+  which holds its lock while it builds a model, is tried in short steps;
+  a teardown waits at most for one file's write or one model's build. A capture thread that could not start is
+  now said, Export disabled with why, where it waited silently: the case needs the system out of
+  threads, but saying so costs one flag.
+- **Round 3**: an export held every one-shot before writing any, and sixteen eight-second cymbals
+  read four octaves slower come to about 400 MB, an infallible allocation that fails aborting the
+  host: a pack is now written a slot at a time, each buffer reserved fallibly. A file is written
+  a mebibyte at a time with the cancel checked between, so a slow card never holds a teardown for
+  a whole file. The tail is worked out in integers, as a float rounds a long one down. A
+  capture's start builds its missing models in batches of the machine's cores, as the library
+  builds them side by side (round 1 had made them one at a time, losing that), checking between;
+  the teardown's wait during a build is measured against that build alone
+  (`dropping_the_worker_mid_build_waits_for_that_build_alone`, ignored: with every other test
+  running it times their load). `clap-validator`'s `process-varying-sample-rates` times out at
+  45 s, and so does the build before this day's work (`3af4ae4`, validated the same day): it plays
+  Init at every rate from 1 kHz to 768 kHz, and the builder builds Init's sixteen models again at
+  each, so it is not this change's; left for its own fix.
 - **The worker's tests use a library with their model already built**, as the builder's is:
   teardown is bounded by a render's chunk, and a model's build inside a capture's start is not
   (`dropping_the_worker_stops_it_promptly_even_mid_capture`).

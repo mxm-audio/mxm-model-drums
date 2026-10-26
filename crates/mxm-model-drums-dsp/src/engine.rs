@@ -1769,6 +1769,21 @@ impl Engine {
         self.captures.is_some()
     }
 
+    /// The frames until every frozen hit has read its capture out, or `None` with no kit
+    /// installed: a hit read slowly (Tune down) can outlast the live tail.
+    #[must_use]
+    pub fn frozen_tail_frames(&self) -> Option<u64> {
+        let kit = self.captures.as_deref()?;
+        Some(
+            self.slots
+                .iter()
+                .enumerate()
+                .map(|(index, slot)| slot.capture.remaining_frames(kit.slot(index)))
+                .max()
+                .unwrap_or(0),
+        )
+    }
+
     /// The library, for a realtime host to build models off the audio thread with: after this the
     /// engine never builds, allocates or frees, and asks for what it lacks ([`Engine::wanting`]).
     pub fn take_library(&mut self) -> Option<ModelLibrary> {
