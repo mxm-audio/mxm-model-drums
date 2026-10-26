@@ -196,10 +196,9 @@ fn knobs(model: ModelId, index: usize) -> Vec<Vec<usize>> {
         .collect()
 }
 
-/// The cards the slot being edited shows, by their place in [`TITLES`]: all but a shaping card
+/// The cards a slot playing `model` shows, by their place in [`TITLES`]: all but a shaping card
 /// whose every knob its model hides (the kit's Noise).
-fn shown_cards(params: &MxmModelDrumsParams, slot: usize) -> Vec<usize> {
-    let model = params.slots[slot].model_id();
+fn shown_cards(model: ModelId) -> Vec<usize> {
     (0..TITLES.len())
         .filter(|&index| !(4..=7).contains(&index) || !knobs(model, index).is_empty())
         .collect()
@@ -688,8 +687,13 @@ fn cards(
     // Every card is built around the slot selected when the frame began; a click on another slot
     // lands on the next frame, which rebuilds every tree around it.
     let slot = *selected_slot;
-    let items = page_items(ui, params, slot);
-    let cards = shown_cards(params, slot);
+    // **The slot's model is read once a frame**, and the page listed and built from that one
+    // reading: a preset loading changes it under the editor, and a list made from one reading and
+    // cards from the next disagreed by the Noise card, an index past the list's end (the owner,
+    // 2026-10-25: a crash "during changing presets").
+    let model = params.slots[slot].model_id();
+    let items = items_for(ui, params, slot, model);
+    let cards = shown_cards(model);
     let text_editing = text_entry.values().any(Option::is_some);
     let mut live = Live {
         params,
@@ -707,7 +711,7 @@ fn cards(
         &items,
         &[&[mxm_ui::paging::Key(0), mxm_ui::paging::Key(1)]],
         text_editing,
-        &mut |ui, n| card(ui, cards[n], params, slot),
+        &mut |ui, n| card(ui, cards[n], params, slot, model),
         &mut |ui, _, leaf, rect| paint(ui, tokens, leaf, rect, &mut live),
     );
 }
@@ -719,6 +723,21 @@ pub fn page_items(
     ui: &Ui,
     params: &MxmModelDrumsParams,
     selected_slot: usize,
+) -> Vec<mxm_ui::paging::Item<'static>> {
+    items_for(
+        ui,
+        params,
+        selected_slot,
+        params.slots[selected_slot].model_id(),
+    )
+}
+
+/// [`page_items`] for the slot playing `model`, as the frame read it.
+fn items_for(
+    ui: &Ui,
+    params: &MxmModelDrumsParams,
+    selected_slot: usize,
+    model: ModelId,
 ) -> Vec<mxm_ui::paging::Item<'static>> {
     use mxm_ui::flow::Card;
     use mxm_ui::paging::{Category, Item, Key};
@@ -736,12 +755,12 @@ pub fn page_items(
     const KINDS: [&str; 9] = [
         "Slots", "Slots", "LFO", "Model", "Shape", "Shape", "Shape", "Shape", "Output",
     ];
-    shown_cards(params, selected_slot)
+    shown_cards(model)
         .into_iter()
         .map(|index| {
             let title = TITLES[index];
             let content =
-                mxm_ui::tree::card_floor(ui, title, &card(ui, index, params, selected_slot));
+                mxm_ui::tree::card_floor(ui, title, &card(ui, index, params, selected_slot, model));
             Item {
                 key: Key(index as u64),
                 card: Card::new(title, content).capped(content),
@@ -855,11 +874,17 @@ enum Leaf {
     MidiChannel(usize),
 }
 
-/// Card `index`'s body, as a tree, for the slot being edited.
-fn card(ui: &Ui, index: usize, params: &MxmModelDrumsParams, slot: usize) -> Node<Leaf> {
+/// Card `index`'s body, as a tree, for the slot being edited, playing `model` as the frame read it.
+fn card(
+    ui: &Ui,
+    index: usize,
+    params: &MxmModelDrumsParams,
+    slot: usize,
+    model: ModelId,
+) -> Node<Leaf> {
     // A slot whose model this build does not play keeps the kick's cards, disabled: a card's
     // identity never depends on the slot.
-    let enabled = params.slots[slot].model_id().is_available();
+    let enabled = model.is_available();
     match index {
         // Eight inventory rows share one card, with no gap between them.
         0 | 1 => stack_gap(
@@ -885,35 +910,29 @@ fn card(ui: &Ui, index: usize, params: &MxmModelDrumsParams, slot: usize) -> Nod
                 })
                 .collect(),
         ),
-        3 => {
-            let model = params.slots[slot].model_id();
-            stack(vec![
+        3 => stack(vec![
+            leaf(
+                Leaf::Model,
+                Kind::Selector {
+                    label: MODEL_LABEL.to_owned(),
+                    options: model_options(model),
+                    caption: false,
+                    width: None,
+                },
+            ),
+            pad(
+                SPACE_3,
                 leaf(
-                    Leaf::Model,
-                    Kind::Selector {
-                        label: MODEL_LABEL.to_owned(),
-                        options: model_options(model),
-                        caption: false,
-                        width: None,
+                    Leaf::Sound(slot),
+                    Kind::Custom {
+                        min_width: 0.0,
+                        height: Height::Fixed(SOUND_HEIGHT),
+                        fills: true,
                     },
                 ),
-                pad(
-                    SPACE_3,
-                    leaf(
-                        Leaf::Sound(slot),
-                        Kind::Custom {
-                            min_width: 0.0,
-                            height: Height::Fixed(SOUND_HEIGHT),
-                            fills: true,
-                        },
-                    ),
-                ),
-            ])
-        }
-        4..=7 => {
-            let model = params.slots[slot].model_id();
-            shaping(ui, params, slot, enabled, model, &knobs(model, index))
-        }
+            ),
+        ]),
+        4..=7 => shaping(ui, params, slot, enabled, model, &knobs(model, index)),
         // The selected slot's output stage, then the one kit-wide row that routes every slot.
         _ => {
             let p = &params.slots[slot];

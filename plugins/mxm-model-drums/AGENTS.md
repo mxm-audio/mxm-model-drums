@@ -114,6 +114,10 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   should be hidden"): its knob and its route rows, and a card left with no knob (the kit's Noise).
   What a model ignores is the DSP's measured `Model::ignores`; `editor::shows` reads it, and the
   page's items are the cards shown (`shown_cards`), keyed by their place in `TITLES`.
+  **A frame reads the slot's model once** and lists and builds the page from that one reading
+  (`items_for`, `card`): a preset changes it from another thread mid-frame, and two readings
+  listed one page and built another, a crash (2026-10-25). Held by
+  `a_preset_changing_the_models_never_breaks_the_open_editor`.
 - **A slot whose model this build does not play keeps the kick's cards, disabled**: a card's
   identity never depends on the slot. Its row and the Model selector name it (`Off`,
   `Unavailable <id>`), shown but never offered.

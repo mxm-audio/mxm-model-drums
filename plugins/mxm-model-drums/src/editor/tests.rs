@@ -308,7 +308,7 @@ fn no_two_cards_overlap_when_they_are_all_laid_out() {
         .iter()
         .map(|(_, rect)| *rect)
         .collect();
-    assert_eq!(rects.len(), shown_cards(&params, 0).len());
+    assert_eq!(rects.len(), shown_cards(params.slots[0].model_id()).len());
     for (first, a) in rects.iter().enumerate() {
         for (second, b) in rects.iter().enumerate().skip(first + 1) {
             let shared = a.intersect(*b);
@@ -700,7 +700,7 @@ fn the_model_selector_keeps_its_id_across_slots() {
     let mut ids = Vec::new();
     for slot in [0, SLOT_COUNT - 1] {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let tree = card(ui, 3, &params, slot);
+            let tree = card(ui, 3, &params, slot, params.slots[slot].model_id());
             mxm_ui::tree::show(ui, &mxm_ui::LIGHT, &tree, |ui, leaf, _| {
                 if matches!(leaf, Leaf::Model) {
                     ids.push(ui.id());
@@ -743,7 +743,7 @@ fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[
             state,
             TITLES[index],
             floor,
-            &|ui| card(ui, index, params, slot),
+            &|ui| card(ui, index, params, slot, params.slots[slot].model_id()),
             &mut |ui, leaf, rect| paint(ui, &mxm_ui::LIGHT, leaf, rect, &mut live),
         );
     }
@@ -756,8 +756,8 @@ fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[
 #[test]
 fn every_card_passes_the_tree_checks_in_every_state() {
     let init = MxmModelDrumsParams::default();
-    assert!(shown_cards(&init, 0).len() < TITLES.len());
-    check_cards("init", &init, 0, &shown_cards(&init, 0));
+    assert!(shown_cards(init.slots[0].model_id()).len() < TITLES.len());
+    check_cards("init", &init, 0, &shown_cards(init.slots[0].model_id()));
 
     let kick = MxmModelDrumsParams::default();
     // SAFETY: exclusive test ownership.
@@ -767,7 +767,7 @@ fn every_card_passes_the_tree_checks_in_every_state() {
             ._internal_set_plain_value(i32::from(ModelId::RINGING_KICK.0))
     };
     let every: Vec<usize> = (0..TITLES.len()).collect();
-    assert_eq!(shown_cards(&kick, 0), every);
+    assert_eq!(shown_cards(kick.slots[0].model_id()), every);
     check_cards("the ringing kick", &kick, 0, &every);
 
     let revealed = MxmModelDrumsParams::default();
@@ -776,7 +776,7 @@ fn every_card_passes_the_tree_checks_in_every_state() {
         "every route present",
         &revealed,
         0,
-        &shown_cards(&revealed, 0),
+        &shown_cards(revealed.slots[0].model_id()),
     );
 
     let stacked = MxmModelDrumsParams::default();
@@ -796,14 +796,117 @@ fn every_card_passes_the_tree_checks_in_every_state() {
         "slot 16 selected",
         &init,
         SLOT_COUNT - 1,
-        &shown_cards(&init, SLOT_COUNT - 1),
+        &shown_cards(init.slots[SLOT_COUNT - 1].model_id()),
     );
 
     let unavailable = MxmModelDrumsParams::default();
     // SAFETY: exclusive test ownership.
     unsafe { unavailable.slots[0].model._internal_set_plain_value(200) };
-    assert_eq!(shown_cards(&unavailable, 0), every);
+    assert_eq!(shown_cards(unavailable.slots[0].model_id()), every);
     check_cards("an unavailable model", &unavailable, 0, &every);
+}
+
+/// **A preset changing a slot's model never breaks the open editor's frame** (the owner,
+/// 2026-10-25, of a crash "during changing presets"): every factory kit loaded and a slot's page
+/// drawn after it, while a second thread, as a host applying a preset does, keeps switching every
+/// slot between a model that shows every card (the ringing kick) and one that hides its Noise
+/// (the kit's kick). A frame that read the model twice listed one page and built another, an index
+/// past the list's end; this caught it within the first kits.
+#[test]
+fn a_preset_changing_the_models_never_breaks_the_open_editor() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let host = RecordingHost::default();
+    let setter = ParamSetter::new(&host);
+    let map: HashMap<String, ParamPtr> = params
+        .param_map()
+        .into_iter()
+        .map(|(id, ptr, _)| (id, ptr))
+        .collect();
+    let every = ModelId::RINGING_KICK;
+    let hides = ModelId::KICK_24_OPEN;
+    assert_ne!(shown_cards(every), shown_cards(hides));
+    let stop = AtomicBool::new(false);
+    // Stops the writer however the frames end: the scope joins it before a panic is passed on.
+    struct Stop<'a>(&'a AtomicBool);
+    impl Drop for Stop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    std::thread::scope(|scope| {
+        let _stop = Stop(&stop);
+        scope.spawn(|| {
+            for model in [every, hides].into_iter().cycle() {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                for slot in &params.slots {
+                    // SAFETY: an atomic store, as a host's thread writes a parameter.
+                    unsafe { slot.model._internal_set_plain_value(i32::from(model.0)) };
+                }
+            }
+        });
+        let context = egui::Context::default();
+        mxm_ui::typography::apply(&context);
+        mxm_ui::theme::apply(&context);
+        context.all_styles_mut(|style| style.animation_time = 0.0);
+        let mut state = editor_state(&params);
+        for (n, &(_, text)) in crate::preset::FACTORY_FILES.iter().enumerate() {
+            let kit = mxm_preset::Preset::parse(text, crate::CLAP_ID).expect("a kit parses");
+            for (id, value) in &kit.params {
+                if let Some(ptr) = map.get(id) {
+                    // SAFETY: an atomic store, as the preset browser's writes land.
+                    unsafe { ptr._internal_set_normalized_value(value.v) };
+                }
+            }
+            state.0 = n % SLOT_COUNT;
+            let mut panel = drive(&params, &telemetry, &setter, &mut state);
+            let mut output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
+                    )),
+                    ..Default::default()
+                },
+                &mut panel,
+            );
+            output.textures_delta.clear();
+        }
+    });
+}
+
+/// **The page is listed and built from one reading of the slot's model** (`items_for`, `card`):
+/// built for a model other than the one the slot's parameter holds by then, as when a preset
+/// changes it mid-frame, the page is still whole, each card it lists built for that model.
+#[test]
+fn the_page_is_built_from_one_reading_of_the_model() {
+    // Slot 1 plays Init's kit kick, which hides its Noise card; the ringing kick shows every card.
+    let params = MxmModelDrumsParams::default();
+    assert!(shown_cards(params.slots[0].model_id()).len() < TITLES.len());
+    let context = egui::Context::default();
+    mxm_ui::typography::apply(&context);
+    mxm_ui::theme::apply(&context);
+    for read in [ModelId::RINGING_KICK, params.slots[0].model_id()] {
+        let mut output = context.run_ui(egui::RawInput::default(), |ui| {
+            let items = items_for(ui, &params, 0, read);
+            let cards = shown_cards(read);
+            assert_eq!(
+                items
+                    .iter()
+                    .map(|item| item.key.0 as usize)
+                    .collect::<Vec<_>>(),
+                cards
+            );
+            for &index in &cards {
+                let tree = card(ui, index, &params, 0, read);
+                assert!(mxm_ui::tree::card_floor(ui, TITLES[index], &tree) > 0.0);
+            }
+        });
+        output.textures_delta.clear();
+    }
 }
 
 /// Every page at the opening size, light and dark, for review:
