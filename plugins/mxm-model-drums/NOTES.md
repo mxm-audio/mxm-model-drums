@@ -34,7 +34,9 @@ So: kick and snare 0, a second snare −2, toms −3, rims and side sticks −6,
 −8 and the pedal's hat −12, LU under the kit's kick and snare. The cymbals went in at crash −8,
 china −9 and ride −10, and the owner heard them (2026-10-25): "The cymbals are still way too
 loud"; 6 dB further down, then (of crash −14) "another 4 dB for them": crash −18, china and stack
-−19, ride −20. A momentary
+−19, ride −20; then "cymbals are generally still 6 db too loud in the presets": crash −24, china
+and stack −25, ride −26. "When i say cymbals I also meant the hihats sounds", every cut the hats'
+too (the owner's choice of 16 dB, all three): the closed and open hats −24, the pedal's −28. A momentary
 loudness meter weighs a cymbal's ring as it does a drum's body; the ear does not. A kit's `Mix` leans from it: a rock kit's snare forward, a jazz kit's kick back and its
 ride and pedal hat up, a hip-hop kit's cymbals back.
 
