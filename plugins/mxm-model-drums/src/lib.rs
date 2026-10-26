@@ -699,7 +699,8 @@ impl MxmModelDrums {
         let heard = self
             .telemetry
             .frozen()
-            .and_then(|engagement| self.export_gate.heard_for(engagement));
+            .and_then(|engagement| self.export_gate.heard_for(engagement))
+            .map(|heard| heard.patches);
         #[allow(clippy::float_cmp)]
         let at_rate = self.captured == Some(self.sample_rate);
         if at_rate
@@ -709,7 +710,14 @@ impl MxmModelDrums {
                 .zip(&patches)
                 .all(|(was, now)| capture_patch(*was) == capture_patch(*now))
         {
-            self.export_gate.remember(self.engagement, heard);
+            // The patch has not moved, so the kit loaded now names what plays.
+            self.export_gate.remember(
+                self.engagement,
+                capture_worker::Heard {
+                    patches: heard,
+                    name: kit_name(&self.params),
+                },
+            );
             self.telemetry.set_frozen(Some(self.engagement));
             self.asked = false;
             return;
@@ -723,7 +731,13 @@ impl MxmModelDrums {
                         .set_captures(Some(Box::new(kit.answering(self.engagement)))),
                 );
                 self.captured = Some(self.sample_rate);
-                self.export_gate.remember(self.engagement, patches);
+                self.export_gate.remember(
+                    self.engagement,
+                    capture_worker::Heard {
+                        patches,
+                        name: kit_name(&self.params),
+                    },
+                );
                 self.telemetry.set_frozen(Some(self.engagement));
             }
             Err(_) => {
@@ -1767,7 +1781,8 @@ mod through_process {
             plugin
                 .export_gate
                 .heard_for(engagement)
-                .expect("remembered")[0]
+                .expect("remembered")
+                .patches[0]
                 .model
         };
         assert_eq!(heard(&plugin), ModelId::KICK_24_OPEN);

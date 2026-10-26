@@ -130,7 +130,9 @@ half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `capture_bank`, `c
   models' and are not replayed (the choke articulations are captured as their own models).
 - **The code review's four findings** (`/agent-loop`, round 1, 2026-10-26), each with its test:
   Export rendered the parameters, so an edit while frozen reached the pack though it is not heard:
-  it now renders the patches the playing kit was captured from, kept per engage beside the gate
+  it now renders the patches the playing kit was captured from, under that kit's name (a kit
+  loaded while frozen is not what plays either: the drum machine's review of the same fix), kept
+  per engage beside the gate
   (`an_export_while_frozen_writes_the_kit_heard_not_an_edit_since`). A reactivation at the same
   rate kept the old kit even when a state restored between the two had changed the patch: it now
   compares the patches (`a_same_rate_reactivation_captures_a_changed_patch`). A frozen ringing drum
@@ -138,8 +140,8 @@ half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `capture_bank`, `c
   `RING_VOICES` and a spare, the hit taking the last fading the oldest
   (`a_frozen_ring_keeps_the_live_ring_count_and_fades_the_oldest`). Two instances exporting the
   same kit at once could share one staging folder: each now claims its own, and the rename takes
-  the name (`two_exports_at_once_write_two_whole_packs`). The drum machine's Resample has the
-  first two and the last as well; they are recorded for it, not changed here.
+  the name (`two_exports_at_once_write_two_whole_packs`). The drum machine's Resample had the
+  first two and the last as well, fixed there the same day.
 - **The worker's tests use a library with their model already built**, as the builder's is:
   teardown is bounded by a render's chunk, and a model's build inside a capture's start is not
   (`dropping_the_worker_stops_it_promptly_even_mid_capture`).

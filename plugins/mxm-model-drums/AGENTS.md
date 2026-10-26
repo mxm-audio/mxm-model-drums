@@ -125,9 +125,9 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
 - **One capture per engage**: nothing re-renders while engaged, as installing a kit cuts sound. To
   change a frozen kit: off, edit, on. Tune and Decay (Controls 1 and 2) stay live, read at the
   strike with their routes; Level, Pan and their routes, after the capture, as live.
-- **Export writes the kit heard**: the patches its kit was captured from
-  (`capture_worker::Gate::heard_for`, the engage `Telemetry::frozen` names), Tune and Decay as set
-  now, never an edit since. **An activation keeps a kit at its rate whose patch has not moved** and
+- **Export writes the kit heard, under its name**: the patches its kit was captured from and the
+  kit's name then (`capture_worker::Heard`, the engage `Telemetry::frozen` names), Tune and Decay
+  as set now, never an edit or a kit loaded since. **An activation keeps a kit at its rate whose patch has not moved** and
   captures one that has, as a state restored between two activations.
 - **A capture renders with a clone of the builder's library** (`MxmModelDrums::library`), so a
   model a slot plays is not built again; a missing one is built in the clone.

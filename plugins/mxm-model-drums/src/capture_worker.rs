@@ -71,39 +71,45 @@ struct Pending {
     export: Option<(f32, std::path::PathBuf)>,
 }
 
-/// The patches a kit was captured from, and the engage it answered.
-type Heard = (u32, [SlotPatch; SLOT_COUNT]);
+/// What a kit was captured from: its patches, and the kit's name, which its pack takes.
+#[derive(Debug, Clone)]
+pub struct Heard {
+    /// Every slot's patch, as `capture_patches` read it.
+    pub patches: [SlotPatch; SLOT_COUNT],
+    /// The kit's name then (`kit_name`).
+    pub name: String,
+}
 
 struct Shared {
     pending: Mutex<Pending>,
     wake: Condvar,
-    /// The patches the last two kits were captured from (`Gate::remember`): Export renders the one
-    /// heard, not the parameters edited since (one capture per engage), and an activation keeps a
-    /// kit whose patch has not moved. Two, as a kit for a new engage can be made while the old one
-    /// still plays.
-    heard: Mutex<[Option<Heard>; 2]>,
+    /// What the last two kits were captured from, with the engage each answered
+    /// (`Gate::remember`): Export renders and names the one heard, not the parameters or the kit
+    /// loaded since (one capture per engage), and an activation keeps a kit whose patch has not
+    /// moved. Two, as a kit for a new engage can be made while the old one still plays.
+    heard: Mutex<[Option<(u32, Heard)>; 2]>,
 }
 
 impl Shared {
-    /// Remembers the patches the kit answering `engagement` was captured from.
-    fn remember(&self, engagement: u32, patches: [SlotPatch; SLOT_COUNT]) {
+    /// Remembers what the kit answering `engagement` was captured from.
+    fn remember(&self, engagement: u32, captured: Heard) {
         let mut heard = self
             .heard
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         heard[1] = heard[0].take();
-        heard[0] = Some((engagement, patches));
+        heard[0] = Some((engagement, captured));
     }
 
-    /// The patches the kit answering `engagement` was captured from, if it is remembered.
-    fn heard_for(&self, engagement: u32) -> Option<[SlotPatch; SLOT_COUNT]> {
+    /// What the kit answering `engagement` was captured from, if it is remembered.
+    fn heard_for(&self, engagement: u32) -> Option<Heard> {
         self.heard
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .flatten()
             .find(|(e, _)| *e == engagement)
-            .map(|(_, patches)| *patches)
+            .map(|(_, heard)| heard.clone())
     }
 
     /// Ends the worker loop and wakes it so it notices.
@@ -165,15 +171,15 @@ impl Gate {
         self.0.wake.notify_all();
     }
 
-    /// Remembers the patches the kit answering `engagement` was captured from: the capture thread's,
-    /// and `activate`'s. **Never the audio thread** (it locks).
-    pub fn remember(&self, engagement: u32, patches: [SlotPatch; SLOT_COUNT]) {
-        self.0.remember(engagement, patches);
+    /// Remembers what the kit answering `engagement` was captured from: the capture thread's, and
+    /// `activate`'s. **Never the audio thread** (it locks and allocates).
+    pub fn remember(&self, engagement: u32, captured: Heard) {
+        self.0.remember(engagement, captured);
     }
 
-    /// The patches the kit answering `engagement` was captured from, if it is remembered.
+    /// What the kit answering `engagement` was captured from, if it is remembered.
     #[must_use]
-    pub fn heard_for(&self, engagement: u32) -> Option<[SlotPatch; SLOT_COUNT]> {
+    pub fn heard_for(&self, engagement: u32) -> Option<Heard> {
         self.0.heard_for(engagement)
     }
 
@@ -291,6 +297,7 @@ fn capture(shared: &Shared, inputs: &Inputs, request: CaptureRequest) {
     // kit at all — it refuses while a retired one is still parked.
     inputs.bank.drain();
     let patches = crate::capture_patches(&inputs.params);
+    let name = crate::kit_name(&inputs.params);
     let Ok(mut progress) = mxm_model_drums_dsp::capture::KitCaptureInProgress::begin(
         &patches,
         request.sample_rate,
@@ -318,7 +325,7 @@ fn capture(shared: &Shared, inputs: &Inputs, request: CaptureRequest) {
     // Stamped with the engage that asked, which is how `process` knows it is still the one to
     // install; its patches remembered first, so an Export the moment it installs finds them.
     let kit = progress.finish().answering(request.engagement);
-    shared.remember(request.engagement, patches);
+    shared.remember(request.engagement, Heard { patches, name });
     inputs.bank.publish(kit);
     inputs.bank.drain();
 }
@@ -336,16 +343,16 @@ fn export(shared: &Shared, inputs: &Inputs, sample_rate: f32, root: &std::path::
         .telemetry
         .frozen()
         .and_then(|engagement| shared.heard_for(engagement));
-    let (captured, patches) = match heard {
+    let (captured, patches, name) = match heard {
         Some(heard) => {
-            let mut patches = heard;
+            let mut patches = heard.patches;
             for (patch, now) in patches.iter_mut().zip(&current) {
                 patch.controls[TUNE] = now.controls[TUNE];
                 patch.controls[DECAY] = now.controls[DECAY];
             }
-            (heard, patches)
+            (heard.patches, patches, heard.name)
         }
-        None => (current, current),
+        None => (current, current, crate::kit_name(&inputs.params)),
     };
     let stop = || stopping(shared);
     let written = mxm_model_drums_dsp::capture::capture_kit_until(
@@ -356,8 +363,7 @@ fn export(shared: &Shared, inputs: &Inputs, sample_rate: f32, root: &std::path::
     )
     .map_err(|error| format!("{error:?}"))
     .and_then(|kit| {
-        crate::pack::write(root, &crate::kit_name(&inputs.params), &kit, &patches)
-            .map_err(|error| error.to_string())
+        crate::pack::write(root, &name, &kit, &patches).map_err(|error| error.to_string())
     });
     inputs.telemetry.publish_export(match written {
         Ok(written) => Export::Written {
@@ -487,43 +493,85 @@ mod tests {
         assert_eq!(kit.request(), 1, "stamped with the engage that asked");
     }
 
-    /// **Export writes the kit heard** (the review's first finding): frozen, an edit renders
-    /// nothing, so the pack is the patches the playing kit was captured from, with Tune and Decay
-    /// as set now; and with nothing frozen, the parameters.
+    /// The one pack under `root`: its name, and every file in it by name.
+    fn pack_files(
+        root: &std::path::Path,
+    ) -> (std::ffi::OsString, Vec<(std::ffi::OsString, Vec<u8>)>) {
+        let pack = std::fs::read_dir(root)
+            .expect("the root")
+            .map(|entry| entry.expect("an entry").path())
+            .find(|path| path.is_dir())
+            .expect("a pack");
+        let mut files: Vec<_> = std::fs::read_dir(&pack)
+            .expect("the pack")
+            .map(|entry| {
+                let path = entry.expect("an entry").path();
+                (
+                    path.file_name().expect("a name").to_owned(),
+                    std::fs::read(&path).expect("a file"),
+                )
+            })
+            .collect();
+        files.sort();
+        (pack.file_name().expect("a name").to_owned(), files)
+    }
+
+    /// Says `name` is the kit loaded, as a kit load does.
+    fn load_kit_named(params: &crate::params::MxmModelDrumsParams, name: &str) {
+        params
+            .preset
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .loaded = Some(mxm_preset::LoadedPreset {
+            name: name.to_owned(),
+            origin: mxm_preset::Origin::Factory,
+        });
+    }
+
+    /// **Export writes the kit heard, under its name** (model drums' review, 2026-10-26): frozen,
+    /// an edit renders nothing and a kit loaded since is not what plays, so the pack is the patches
+    /// the playing kit was captured from, named for it; with nothing frozen, the parameters and the
+    /// kit loaded.
     #[test]
     fn an_export_while_frozen_writes_the_kit_heard_not_an_edit_since() {
         use nice_plug::params::InternalParamMut;
         let inputs = inputs();
         let gate = Gate::default();
-        let heard = crate::capture_patches(&inputs.params);
-        gate.remember(5, heard);
-        inputs.telemetry.set_frozen(Some(5));
-        // An edit while frozen: slot 1's Tone, a control the capture bakes in.
-        // SAFETY: exclusive test ownership; no process or GUI thread exists.
-        unsafe { inputs.params.slots[0].controls.all()[2]._internal_set_plain_value(0.8) };
-        let snare = |root: &std::path::Path| {
-            std::fs::read(root.join("drum-kit").join("01-big-red-snare-14-a.wav")).expect("a file")
+        load_kit_named(&inputs.params, "Kit A");
+        let heard = Heard {
+            patches: crate::capture_patches(&inputs.params),
+            name: crate::kit_name(&inputs.params),
         };
+        gate.remember(5, heard.clone());
+        inputs.telemetry.set_frozen(Some(5));
+        // Kit B loaded while frozen, and an edit: slot 1's Tone, which the capture bakes in.
+        load_kit_named(&inputs.params, "Kit B");
+        // SAFETY: exclusive test ownership; no process or GUI thread exists.
+        unsafe { inputs.params.slots[0].controls.all()[2]._internal_set_plain_value(0.9) };
+
         let frozen = crate::pack::tests::scratch("heard");
         export(&gate.0, &inputs, 48_000.0, &frozen);
         let reference = crate::pack::tests::scratch("heard-reference");
-        let kit = mxm_model_drums_dsp::capture::capture_kit(&heard, 48_000.0, (inputs.library)())
-            .expect("a kit");
-        crate::pack::write(&reference, "drum kit", &kit, &heard).expect("a pack");
+        let kit =
+            mxm_model_drums_dsp::capture::capture_kit(&heard.patches, 48_000.0, (inputs.library)())
+                .expect("a kit");
+        crate::pack::write(&reference, &heard.name, &kit, &heard.patches).expect("a pack");
         assert_eq!(
-            snare(&frozen),
-            snare(&reference),
-            "the pack is the kit heard"
+            pack_files(&frozen),
+            pack_files(&reference),
+            "the pack is the kit heard, under its name"
         );
 
         inputs.telemetry.set_frozen(None);
         let live = crate::pack::tests::scratch("heard-live");
         export(&gate.0, &inputs, 48_000.0, &live);
+        let ((live_name, live_files), (heard_name, heard_files)) =
+            (pack_files(&live), pack_files(&reference));
         assert_ne!(
-            snare(&live),
-            snare(&reference),
-            "with nothing frozen, the edit is the pack"
+            live_name, heard_name,
+            "with nothing frozen, the kit loaded names the pack"
         );
+        assert_ne!(live_files, heard_files, "and its edit is in it");
         for root in [frozen, reference, live] {
             let _ = std::fs::remove_dir_all(root);
         }
