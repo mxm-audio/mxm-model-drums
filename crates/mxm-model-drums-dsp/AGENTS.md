@@ -203,7 +203,8 @@ Why each, and what broke: [NOTES.md § The order of forces](NOTES.md#the-order-o
   `f32`. Measured: [NOTES.md § Speed work](NOTES.md#speed-work).
 - **Speed work leaves every render bit-identical.** A layout change keeps each sum's terms and their
   order; a sum is never split or reassociated. Check by rendering the reference kick and snare and a
-  fine-tuning row before and after and comparing the files byte for byte. Anything that changes the
+  fine-tuning row before and after and comparing the files byte for byte, and time it with
+  subnormals flushed, as the plugin runs (unflushed, a voice can read twice its cost). Anything that changes the
   output, such as fewer cavity modes, is a model change ([NOTES.md § Speed work](NOTES.md#speed-work)).
 
 # Work Guidance

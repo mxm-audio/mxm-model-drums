@@ -578,6 +578,20 @@ each.
   through their twelve seconds; at the voice's park level, −3 % over every model's hit. Either
   changes the output (by one rounding at full scale, or under −100 dBFS), a model change, so
   neither is in.
+- **The bank's bands filter side by side, and its law works out once a plan what no band changes**
+  (2026-10-26, the owner: "then look into the filter bank"). Each sample draws the noise of every
+  band the law still runs, runs both band-passes of all thirty-two lanes in one loop, then sums in
+  band order; a band the law has let go keeps its filters' state, picked by bit mask, as a band not
+  run does (a `bool` choice kept the loop from vectorizing and saved nothing). The law
+  (`Bank::level_db`, which the fit tools call too, and `BankRun::plan` through the same `LawAt`)
+  works out each ring's moving centre, rise and stages, the broad band's and the wires' rise,
+  stages and tilt, and the contact's rise once for every band, each band's octave and contact band
+  once at the start. Bit-identical, as above. ns a sample at 0.9 over the first 3 s, subnormals
+  flushed: the Ringing kick 161 → 97, the TWF snare 115 → 79, the Damped kick 97 → 57; the kit's
+  models, which have no bank, as before. In MXM Player, Disco Floor's groove (all three)
+  6.8 → 6.0 % mean, 14.0 → 11.1–11.7 % at most. **Time a voice with subnormals flushed**, as the
+  plugin runs it: unflushed, the Ringing kick's sections other than its bank read 74 ns, flushed
+  29.
 
 ## Fine-tuning a drum, in full
 
