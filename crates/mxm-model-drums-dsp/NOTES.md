@@ -546,6 +546,38 @@ each.
   single too, the sizzles were 53 dB under: the rattle's sum relaxing by 0.99998 a sample, and the
   tables' and the metal's slow falls, rounded to a rate up to 0.4 % off, which over a long tail is
   a fraction of a decibel. Those stay double (`AGENTS.md`).
+- **Where a kit voice's time goes, and why a host's meter reads more** (2026-10-25; the owner: "I
+  still cannot understand what is using that much cpu on these drums. It is basically a 5 vco
+  synth with a filter and envelopes"). Each section alone over a hit's first two seconds at 0.8, ns
+  a sample: every kit model's metal 100–133 of its 125–159 (the closed hat's 47 of 51), its four
+  tables about 31; the synthesized models' bank 114–153 of 140–168. The metal's cost is its reads:
+  fourteen bands, each a cubic read of its 2^17-sample table, stepping 1.14–1.71 samples, two
+  reads while a strike between two readings crossfades their sets (the crash's metal 122 at 0.8,
+  72 at 1.0). Through `process()`, Init's other slots idle, one kick is 1.2 % of a core back to
+  back and 1.5 % at a host's rhythm (480 frames, then asleep), the same with another thread
+  streaming 128 MB and without the subnormal flush. MXM Player's meter read that kick 1.5–3.9 % and
+  the 8-bar groove up to 21 %; on the i9-13900K a kick pinned to an efficiency core costs 2.5–2.7 %.
+  **The efficiency cores are not what the meter reads** (2026-10-26, counted in the player: each
+  callback's core): cpal registers its thread with MMCSS as an "Audio" task, and Windows ran it on
+  the performance cores for all but 1 of 2000–3000 callbacks, in front and minimized alike; under
+  sixteen other busy processes 1–19 % of them, the same as MMCSS's "Pro Audio" with the process
+  opted out of power throttling, which moved neither the cores nor the load (Open Studio's groove
+  9.1–9.7 % mean, 18–24 % at most, either way). What the meter reads is the voices' own work.
+- **The metal's bands read side by side** (2026-10-26, the owner's "do 1 and 2"): each band's four
+  points and place first, then every band's cubic in one loop over sixteen lanes, which the
+  compiler runs four bands an instruction, then the sum in band order; a table is empty or whole,
+  so its points need no bounds check. Bit-identical (every model at three strengths and two
+  control settings, and every model through the engine, byte for byte). The kit's models at 0.9,
+  ns a sample over a hit's first 3 s, subnormals flushed as the plugin flushes them: median
+  150 → 111 (the kick 150 → 110, the crash 146 → 106, the closed hat 35 → 27); the synthesized
+  models, whose time is their bank, as before. In MXM Player, Open Studio's groove
+  9.1–9.2 % → 7.4 % mean, 18–19 → 15.4–15.7 % at most. Every read still served from the first 4 kB of
+  its table cost the same: the reads' work, not memory, is the cost. **A band read only while it
+  could be heard was measured and left out**: not read under half a 24-bit step for all fourteen
+  together, a hit cost 0–19 % less on the drums and nothing on the cymbals, which ring audibly
+  through their twelve seconds; at the voice's park level, −3 % over every model's hit. Either
+  changes the output (by one rounding at full scale, or under −100 dBFS), a model change, so
+  neither is in.
 
 ## Fine-tuning a drum, in full
 
