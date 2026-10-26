@@ -68,6 +68,13 @@ One line each; what every module and example holds, and the costs measured, is i
   (`plans/plan-synth-snare.md` §5): a `ModelLibrary` builds each once, its tables shared, and lets go
   of one no slot plays; offline the engine builds in place, and a realtime host takes the library
   and hands voices over (`wanting`, `install`, `spare`).
+- `src/capture.rs`: Resample, as `mxm-drum-machine-dsp`'s `capture` (2026-10-26): every slot
+  rendered to a one-shot with a library the caller hands over (normally a clone of the plugin's,
+  its tables shared), and the reader a frozen slot plays it through, Tune as a playback rate and
+  Decay shortening; a ringing drum frozen rings as many hits as live (`RING_VOICES`). The engine
+  holds the kit (`Engine::set_captures`); installing or taking one away cuts every slot's sound. Its named losses (a frozen hit's tone is the capture's, its velocity only
+  its level by the model's law; a choke group's cut fades it over the de-click) are in its module
+  documentation.
 - `src/lib.rs`: the slot count and the Kit notes (36–51).
 - Tests: `tests/physics.rs` (the plan's §8 physics-sanity row), `tests/engine.rs`, `tests/synth_kick.rs`;
   `tests/kit_stress.rs` and `tests/kit_stack.rs` (`--ignored`, release: the kit under random controls,

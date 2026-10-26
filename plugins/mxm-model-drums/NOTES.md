@@ -69,3 +69,77 @@ key's own energy, so level and pan read zero). `KEY_APART_DB` is 1 dB, a decibel
 average over the sixteen cells. At the first redesign ten kick pairs and three snare pairs fell
 under it, each a pair a listener would call the same drum (two kicks both on Low mids +7 with the
 lows down, for one); they were made apart.
+
+## Hearing a slot from the editor (2026-10-26)
+
+The owner: "When I click the model name with the mouse, the drum should play", "It is just meant as
+an easy way to test the sound when editing", and for both drum plugins. Asked for its key, a job of
+its own was offered on Z, the one key free in the language's block; the owner: "No. I dont want to
+use a whole key for such a small job. use enter", since "enter also has a subtext of 'end of line'
+like in now we cant navigate or edit so end/finish this", "and it is easy to hit with your fingers
+on the keys". So it is OPEN, on the model name only: on a knob OPEN still types the value. A test
+hit is 100 of 127, a DAW's usual note, so it plays the strength a hit is mostly played at rather
+than the hardest.
+
+## Slot names (2026-10-26)
+
+The owner: "Model drums is lacking features from the drum machine. Like the ability to name the
+drums. ALso the drums should be prenamed in the presets." Ported from the drum machine
+(`mxm-drum-machine`'s `plugins/mxm-drum-machine/NOTES.md`, *Slot names*, where the reasons are),
+its rules unchanged: a made-up name from the model's kind and how many slots before it play that
+kind (`bd1`, `sn2`, `tm3`), a typed one over it, the song's and never a kit's, emptied by a kit
+load or Init. **"Prenamed in the presets" is the made-up names**: the drum machine's kits carry no
+text either, and a kit naming its slots would need the shared preset format to change.
+
+- **The kinds and codes are the drum machine's**, so a host's drum lanes read alike across the two
+  instruments: a kick `bd`; a snare `sn`, its rimshot, edge, brush and mallet too; a sidestick or
+  any rim click `rs`; a tom `tm`; a hi-hat closed, closed with brushes or the foot's chick `ch`,
+  every other hi-hat `oh`; a crash `cr`; a ride `rd`; a china or the stack `cy`. Held per model
+  beside its label in `params::AVAILABLE_MODELS`; `each_model_is_the_kind_its_label_names` is the
+  rule, so a new model's kind cannot contradict its label. Init reads bd1 rd1 sn1 cy1 sn2 tm1 ch1
+  tm2 cy2 tm3 oh1 cr1 tm4 cr2 rd2 rd3.
+- **Model drums now names its keys to the host**, which the plugin conventions ask of a drum
+  instrument (*A drum instrument names its keys*) and it had not done.
+- **The editor**: the slot number's box became the name box, so the slot cards grew and the
+  opening size with them (`REFERENCE`, measured by `the_opening_size_is_the_budget_hugged`). The
+  name box's OPEN goes through the cursor's `navigation::take_type`, as the model name's does.
+
+## Resample (2026-10-26)
+
+The owner: "It does not have the resample feature to make sample packs." The drum machine's
+design (its `NOTES.md`, *Resample is an instance setting*, and its plan §4.7), ported, the DSP's
+half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `capture_bank`, `capture_worker`,
+`pack` and the app bar's pair. What differs, and why:
+
+- **The models are not built again.** A capture renders with a clone of the builder's library,
+  whose tables are shared, so a model a slot plays costs nothing to capture. Measured on Init
+  (release, subnormals flushed): its sixteen models take 3.85 s to build, which the builder has
+  done before Resample is turned on; the capture from the built library 0.95 s, 17.5 MB, the
+  cymbals truncated at the eight-second cap.
+- **Frozen costs a ninth of live**: Init's sixteen slots struck together every half second for
+  ten seconds, 18.1 % of a core live and 2.0 % frozen.
+- **A frozen hit's Tune and Decay are read at its strike, with their routes**, as a live strike
+  reads its controls, so a route on Tune still varies each hit; the capture is taken at Tune's
+  reference and the Decay set, as the drum machine's.
+- **Its level follows the captured model's own velocity law** (`capture::velocity_gain`): a sound
+  recorded at one strength by the live law exactly, any other's by its velocity against the
+  capture's 0.82. Its tone stays the capture's: the named loss, as the drum machine's.
+- **A restarting model's new hit fades the old over the de-click**, as live, where the drum
+  machine's reader ends it at once; a ringing kit drum's hits overlap. A choke group's cut fades a
+  frozen slot over the same de-click: a hi-hat's pedal close and the china's grab are the live
+  models' and are not replayed (the choke articulations are captured as their own models).
+- **The code review's four findings** (`/agent-loop`, round 1, 2026-10-26), each with its test:
+  Export rendered the parameters, so an edit while frozen reached the pack though it is not heard:
+  it now renders the patches the playing kit was captured from, kept per engage beside the gate
+  (`an_export_while_frozen_writes_the_kit_heard_not_an_edit_since`). A reactivation at the same
+  rate kept the old kit even when a state restored between the two had changed the patch: it now
+  compares the patches (`a_same_rate_reactivation_captures_a_changed_patch`). A frozen ringing drum
+  had four readers where live rings twelve, the fifth hit cutting the first: it now has
+  `RING_VOICES` and a spare, the hit taking the last fading the oldest
+  (`a_frozen_ring_keeps_the_live_ring_count_and_fades_the_oldest`). Two instances exporting the
+  same kit at once could share one staging folder: each now claims its own, and the rename takes
+  the name (`two_exports_at_once_write_two_whole_packs`). The drum machine's Resample has the
+  first two and the last as well; they are recorded for it, not changed here.
+- **The worker's tests use a library with their model already built**, as the builder's is:
+  teardown is bounded by a render's chunk, and a model's build inside a capture's start is not
+  (`dropping_the_worker_stops_it_promptly_even_mid_capture`).

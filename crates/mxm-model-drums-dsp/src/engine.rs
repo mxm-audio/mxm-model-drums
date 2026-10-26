@@ -1470,6 +1470,8 @@ struct Slot {
     velocity: f32,
     random: f32,
     peak: f32,
+    /// Plays the slot's frozen one-shot while the engine holds a kit (`Engine::set_captures`).
+    capture: crate::capture::CaptureVoice,
 }
 
 impl Slot {
@@ -1486,6 +1488,7 @@ impl Slot {
             velocity: 1.0,
             random: 0.0,
             peak: 0.0,
+            capture: crate::capture::CaptureVoice::new(),
         }
     }
 
@@ -1496,6 +1499,7 @@ impl Slot {
     fn is_active(&self) -> bool {
         self.voices.as_ref().is_some_and(|v| v.is_active())
             || self.outgoing.as_ref().is_some_and(|v| v.is_active())
+            || self.capture.is_active()
     }
 
     /// Fades every sounding voice out.
@@ -1607,10 +1611,7 @@ impl Slot {
         v.held[new] = [1.0; 2];
         v.closing[new] = false;
         let (velocity, gain) = match MODELS[m].struck_at {
-            Some(at) => {
-                let db = STRUCK_RANGE_DB * ((velocity / at).min(1.0 / at) - 1.0);
-                (at, 10f32.powf(db / 20.0))
-            }
+            Some(at) => (at, struck_gain(velocity, at)),
             None => (velocity, 1.0),
         };
         v.gain[new] = gain;
@@ -1620,6 +1621,49 @@ impl Slot {
         if rings_on {
             v.make_room(new);
         }
+    }
+
+    /// Strikes the slot's frozen one-shot: Tune (control 1) as a playback rate and Decay (control 2)
+    /// shortening it, each routed as a live strike's controls are, and velocity its level by the
+    /// captured model's law (the `capture` module's documentation).
+    fn strike_capture(
+        &mut self,
+        capture: &crate::capture::SlotCapture,
+        patch: &SlotPatch,
+        sources: &Sources,
+        velocity: f32,
+        retire_step: f32,
+    ) {
+        use crate::capture::{DECAY, Retrigger, TUNE, playback_semitones, velocity_gain};
+        let Some(m) = capture.model().index() else {
+            return;
+        };
+        let routed = |k: usize| {
+            let route = sources.sum(&patch.routes, RouteTarget::Control(k as u8 + 1));
+            (finite_or(patch.controls[k], 0.0) + route).clamp(-1.0, 1.0)
+        };
+        let retrigger = if MODELS[m].rings_on {
+            Retrigger::Overlap
+        } else {
+            Retrigger::Restart
+        };
+        self.capture.trigger(
+            capture,
+            velocity_gain(capture.model(), velocity),
+            routed(DECAY),
+            playback_semitones(capture.model(), routed(TUNE), patch.pitch),
+            retrigger,
+            retire_step,
+        );
+    }
+
+    /// Silence at once, the frozen hits too: a kit installed or taken away cuts what sounds.
+    fn cut(&mut self) {
+        for v in [&mut self.voices, &mut self.outgoing].into_iter().flatten() {
+            v.reset();
+        }
+        self.capture.reset();
+        self.sounding = false;
     }
 
     /// The voices' next sample.
@@ -1646,11 +1690,19 @@ impl Slot {
         for v in [&mut self.voices, &mut self.outgoing].into_iter().flatten() {
             v.reset();
         }
+        self.capture.reset();
         self.sounding = false;
         self.velocity = 1.0;
         self.random = 0.0;
         self.peak = 0.0;
     }
+}
+
+/// A sound recorded at one strength, `at`, struck at `velocity`: its level, `STRUCK_RANGE_DB` down at
+/// the softest (`Model::struck_at`). Live and frozen hits read this one law (`capture::velocity_gain`).
+pub(crate) fn struck_gain(velocity: f32, at: f32) -> f32 {
+    let db = STRUCK_RANGE_DB * ((velocity / at).min(1.0 / at) - 1.0);
+    10f32.powf(db / 20.0)
 }
 
 /// The sixteen slots, the kit LFOs and the outputs.
@@ -1666,6 +1718,9 @@ pub struct Engine {
     sample_rate: f32,
     /// A voice's loudness average's step a sample (`LOUDNESS_SECONDS`).
     loudness_step: f32,
+    /// The frozen kit, while Resample is engaged: each slot plays its one-shot instead of its model.
+    /// `None` is the live instrument.
+    captures: Option<Box<crate::capture::KitCapture>>,
 }
 
 impl Default for Engine {
@@ -1688,9 +1743,30 @@ impl Engine {
             random_state: Xorshift64::from_state(RANDOM_SEED),
             sample_rate: rate,
             loudness_step: 0.0,
+            captures: None,
         };
         engine.set_transfer();
         engine
+    }
+
+    /// Installs the frozen kit, or `None` to play the models again, and gives back the one it
+    /// replaced. The kit is built off the audio thread (`capture::capture_kit`) and handed over in its
+    /// box, so this allocates and frees nothing; the caller frees what comes back elsewhere.
+    /// Installing or taking a kit away cuts every slot's sound.
+    pub fn set_captures(
+        &mut self,
+        captures: Option<Box<crate::capture::KitCapture>>,
+    ) -> Option<Box<crate::capture::KitCapture>> {
+        for slot in &mut self.slots {
+            slot.cut();
+        }
+        std::mem::replace(&mut self.captures, captures)
+    }
+
+    /// Whether a frozen kit plays.
+    #[must_use]
+    pub const fn is_frozen(&self) -> bool {
+        self.captures.is_some()
     }
 
     /// The library, for a realtime host to build models off the audio thread with: after this the
@@ -1811,6 +1887,7 @@ impl Engine {
                 struck_groups |= 1 << patch.choke_group.min(CHOKE_GROUP_MAX);
             }
         }
+        let retire_step = self.retire_step();
         for (index, (slot, patch)) in self.slots.iter_mut().zip(patches).enumerate() {
             let struck = triggers.mask() & (1 << index) != 0;
             if !struck
@@ -1818,8 +1895,10 @@ impl Engine {
                 && struck_groups & (1 << patch.choke_group.min(CHOKE_GROUP_MAX)) != 0
             {
                 slot.close();
+                slot.capture.retire(retire_step);
             }
         }
+        let frozen = self.captures.as_deref();
         for (index, (slot, patch)) in self.slots.iter_mut().zip(patches).enumerate() {
             if triggers.mask() & (1 << index) == 0 {
                 continue;
@@ -1836,14 +1915,21 @@ impl Engine {
                 random: slot.random,
             };
             let velocity = slot.velocity;
-            slot.strike(patch, &sources, velocity);
+            match frozen {
+                Some(kit) => {
+                    slot.strike_capture(kit.slot(index), patch, &sources, velocity, retire_step);
+                }
+                None => slot.strike(patch, &sources, velocity),
+            }
         }
     }
 
     /// Ends a slot's ring through the de-click fade (a NoteChoke).
     pub fn choke(&mut self, slot: usize) {
+        let retire_step = self.retire_step();
         if let Some(slot) = self.slots.get_mut(slot) {
             slot.retire();
+            slot.capture.retire(retire_step);
         }
     }
 
@@ -1889,6 +1975,7 @@ impl Engine {
             hold: (self.sample_rate * TAKEOVER_HOLD_SECONDS) as u32,
         };
         let mut output = OutputFrame::default();
+        let frozen = self.captures.as_deref();
         for (index, (slot, patch)) in self.slots.iter_mut().zip(patches).enumerate() {
             drop(slot.set_model(patch.model, self.library.as_mut()));
             if !slot.is_active() {
@@ -1899,7 +1986,12 @@ impl Engine {
                 continue;
             }
             slot.route_output(destinations[index]);
-            let mono = slot.tick(pace);
+            // Frozen, the capture replaces the voices and nothing after them: Level, Pan, their
+            // routes and the outputs are as live.
+            let mono = match frozen {
+                Some(kit) => slot.capture.process(kit.slot(index)),
+                None => slot.tick(pace),
+            };
             slot.peak = slot.peak.max(mono.abs());
             let sources = Sources {
                 lfo,

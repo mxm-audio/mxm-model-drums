@@ -2,8 +2,10 @@
 //!
 //! nice-plug's nested arrays make the IDs `<suffix>_<one-based slot>`: `model_1` through
 //! `route4_amount_16`. A slot's sound controls are general, `c01`…`c20`, named `Control k` for the
-//! host and by the model on the panel (the owner, 2026-09-30); 650 parameters in all.
+//! host and by the model on the panel (the owner, 2026-09-30); with Resample (2026-10-26), 651
+//! parameters in all.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, RwLock};
 
 use mxm_model_drums_dsp::SLOT_COUNT;
@@ -14,11 +16,72 @@ use nice_plug::prelude::*;
 /// The model selector's fixed plain domain (the brief): 0…255, append-only.
 pub const MODEL_ID_MAX: u8 = u8::MAX;
 
-/// An available model: its permanent ID and its label.
+/// An available model: its permanent ID, its label and its kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelSpec {
     pub id: ModelId,
     pub label: &'static str,
+    pub kind: Kind,
+}
+
+/// What a model is, as a slot's made-up name says it (`made_up_names`): the drum machine's kinds and
+/// codes, so a host's drum lanes read alike across the two instruments. Written by the label's
+/// drum word (`each_model_is_the_kind_its_label_names`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Kick,
+    Snare,
+    /// A sidestick, or a rim click on a snare or a tom.
+    Rim,
+    Tom,
+    /// A hi-hat closed, closed with brushes, or the foot's chick.
+    ClosedHat,
+    /// Every other hi-hat: open, half or a quarter open, the foot's splash.
+    OpenHat,
+    Crash,
+    Ride,
+    /// A china or a stack.
+    Cymbal,
+}
+
+impl Kind {
+    /// The two letters a slot's made-up name starts with: the drum machine's.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Kick => "bd",
+            Self::Snare => "sn",
+            Self::Rim => "rs",
+            Self::Tom => "tm",
+            Self::ClosedHat => "ch",
+            Self::OpenHat => "oh",
+            Self::Crash => "cr",
+            Self::Ride => "rd",
+            Self::Cymbal => "cy",
+        }
+    }
+}
+
+/// Each slot's made-up name (the owner, 2026-10-26, for model drums as the drum machine's): its
+/// model's kind and how many slots before it play that kind, plus one, `bd1`, `sn1`, `ch1`; none for
+/// a slot whose model is Off or unavailable.
+#[must_use]
+pub fn made_up_names(models: &[ModelId; SLOT_COUNT]) -> [Option<String>; SLOT_COUNT] {
+    let mut seen: Vec<(Kind, usize)> = Vec::new();
+    models.map(|id| {
+        let kind = available(id)?.kind;
+        let number = match seen.iter_mut().find(|(each, _)| *each == kind) {
+            Some((_, count)) => {
+                *count += 1;
+                *count
+            }
+            None => {
+                seen.push((kind, 1));
+                1
+            }
+        };
+        Some(format!("{}{number}", kind.code()))
+    })
 }
 
 /// The models this build plays, in ID order (the brief's Appendix A).
@@ -26,234 +89,292 @@ pub const AVAILABLE_MODELS: &[ModelSpec] = &[
     ModelSpec {
         id: ModelId::RINGING_KICK,
         label: "Ringing kick",
+        kind: Kind::Kick,
     },
     ModelSpec {
         id: ModelId::TWF_SNARE,
         label: "Snare",
+        kind: Kind::Snare,
     },
     ModelSpec {
         id: ModelId::DAMPED_KICK,
         label: "Damped kick",
+        kind: Kind::Kick,
     },
     ModelSpec {
         id: ModelId::KICK_24_OPEN,
         label: "Big Red Kick 24 open",
+        kind: Kind::Kick,
     },
     ModelSpec {
         id: ModelId::SNARE_14_A,
         label: "Big Red Snare 14 A",
+        kind: Kind::Snare,
     },
     ModelSpec {
         id: ModelId::SNARE_14_B,
         label: "Big Red Snare 14 B",
+        kind: Kind::Snare,
     },
     ModelSpec {
         id: ModelId::TOM_14,
         label: "Big Red Tom 14",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::TOM_15,
         label: "Big Red Tom 15",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::TOM_18,
         label: "Big Red Tom 18",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::TOM_22,
         label: "Big Red Tom 22",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::HIHAT_CLOSED,
         label: "Big Red Hi-hat closed",
+        kind: Kind::ClosedHat,
     },
     ModelSpec {
         id: ModelId::HIHAT_OPEN,
         label: "Big Red Hi-hat open",
+        kind: Kind::OpenHat,
     },
     ModelSpec {
         id: ModelId::CRASH_17,
         label: "Big Red Crash 17",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::CRASH_17_SIZZLE,
         label: "Big Red Crash 17 sizzle",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::RIDE_22,
         label: "Big Red Ride 22",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::RIDE_22_BELL,
         label: "Big Red Ride 22 bell",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::RIDE_19_SIZZLE,
         label: "Big Red Ride 19 sizzle",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::CHINA_18,
         label: "Big Red China 18",
+        kind: Kind::Cymbal,
     },
     ModelSpec {
         id: ModelId::STACK,
         label: "Big Red Stack",
+        kind: Kind::Cymbal,
     },
     ModelSpec {
         id: ModelId::CRASH_17_CHOKE,
         label: "Big Red Crash 17 choke",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::CRASH_17_SIZZLE_CHOKE,
         label: "Big Red Crash 17 sizzle choke",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::CHINA_18_CHOKE,
         label: "Big Red China 18 choke",
+        kind: Kind::Cymbal,
     },
     ModelSpec {
         id: ModelId::SNARE_14_SIDESTICK,
         label: "Big Red Snare 14 sidestick",
+        kind: Kind::Rim,
     },
     ModelSpec {
         id: ModelId::TOM_14_MALLET,
         label: "Big Red Tom 14 mallet",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::TOM_14_RIM_CLICK,
         label: "Big Red Tom 14 rim click",
+        kind: Kind::Rim,
     },
     ModelSpec {
         id: ModelId::TOM_14_BRUSH,
         label: "Big Red Tom 14 brush",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::SNARE_14_RIMSHOT,
         label: "Big Red Snare 14 rimshot",
+        kind: Kind::Snare,
     },
     ModelSpec {
         id: ModelId::SNARE_14_RIM_CLICK,
         label: "Big Red Snare 14 rim click",
+        kind: Kind::Rim,
     },
     ModelSpec {
         id: ModelId::HIHAT_HALF_OPEN,
         label: "Big Red Hi-hat half-open",
+        kind: Kind::OpenHat,
     },
     ModelSpec {
         id: ModelId::TOM_15_RIM_CLICK,
         label: "Big Red Tom 15 rim click",
+        kind: Kind::Rim,
     },
     ModelSpec {
         id: ModelId::TOM_22_RIM_CLICK,
         label: "Big Red Tom 22 rim click",
+        kind: Kind::Rim,
     },
     ModelSpec {
         id: ModelId::RIDE_22_EDGE,
         label: "Big Red Ride 22 edge",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::CHINA_18_MALLET,
         label: "Big Red China 18 mallet",
+        kind: Kind::Cymbal,
     },
     ModelSpec {
         id: ModelId::CHINA_18_BRUSH,
         label: "Big Red China 18 brush",
+        kind: Kind::Cymbal,
     },
     ModelSpec {
         id: ModelId::HIHAT_FOOT_CHICK,
         label: "Big Red Hi-hat foot chick",
+        kind: Kind::ClosedHat,
     },
     ModelSpec {
         id: ModelId::HIHAT_FOOT_SPLASH,
         label: "Big Red Hi-hat foot splash",
+        kind: Kind::OpenHat,
     },
     ModelSpec {
         id: ModelId::RIDE_19_SIZZLE_EDGE,
         label: "Big Red Ride 19 sizzle edge",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::SNARE_14_MALLET,
         label: "Big Red Snare 14 mallet",
+        kind: Kind::Snare,
     },
     ModelSpec {
         id: ModelId::TOM_15_MALLET,
         label: "Big Red Tom 15 mallet",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::TOM_18_MALLET,
         label: "Big Red Tom 18 mallet",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::CRASH_17_MALLET,
         label: "Big Red Crash 17 mallet",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::RIDE_22_MALLET,
         label: "Big Red Ride 22 mallet",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::RIDE_22_BRUSH,
         label: "Big Red Ride 22 brush",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::RIDE_19_SIZZLE_BRUSH,
         label: "Big Red Ride 19 sizzle brush",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::HIHAT_CLOSED_BRUSH,
         label: "Big Red Hi-hat closed brush",
+        kind: Kind::ClosedHat,
     },
     ModelSpec {
         id: ModelId::HIHAT_OPEN_BRUSH,
         label: "Big Red Hi-hat open brush",
+        kind: Kind::OpenHat,
     },
     ModelSpec {
         id: ModelId::TOM_22_MALLET,
         label: "Big Red Tom 22 mallet",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::CRASH_17_SIZZLE_MALLET,
         label: "Big Red Crash 17 sizzle mallet",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::RIDE_19_SIZZLE_MALLET,
         label: "Big Red Ride 19 sizzle mallet",
+        kind: Kind::Ride,
     },
     ModelSpec {
         id: ModelId::SNARE_14_BRUSH,
         label: "Big Red Snare 14 brush",
+        kind: Kind::Snare,
     },
     ModelSpec {
         id: ModelId::TOM_22_BRUSH,
         label: "Big Red Tom 22 brush",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::CRASH_17_BRUSH,
         label: "Big Red Crash 17 brush",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::CRASH_17_SIZZLE_BRUSH,
         label: "Big Red Crash 17 sizzle brush",
+        kind: Kind::Crash,
     },
     ModelSpec {
         id: ModelId::SNARE_14_EDGE,
         label: "Big Red Snare 14 edge",
+        kind: Kind::Snare,
     },
     ModelSpec {
         id: ModelId::TOM_18_BRUSH,
         label: "Big Red Tom 18 brush",
+        kind: Kind::Tom,
     },
     ModelSpec {
         id: ModelId::HIHAT_QUARTER_OPEN,
         label: "Big Red Hi-hat quarter-open",
+        kind: Kind::OpenHat,
     },
     ModelSpec {
         id: ModelId::TOM_18_RIM_CLICK,
         label: "Big Red Tom 18 rim click",
+        kind: Kind::Rim,
     },
     ModelSpec {
         id: ModelId::TOM_15_BRUSH,
         label: "Big Red Tom 15 brush",
+        kind: Kind::Tom,
     },
 ];
 
@@ -665,8 +786,20 @@ pub struct MxmModelDrumsParams {
     pub lfo3_shape: EnumParam<LfoShapeChoice>,
     #[id = "lfo3_sync"]
     pub lfo3_sync: BoolParam,
+    /// Resample (the owner, 2026-10-26, as the drum machine's): each slot plays a recording of
+    /// itself instead of its model. An **instance setting** (`preset.rs`'s `is_instance_setting`):
+    /// host and project state remember it, no kit engages it.
+    #[id = "resample"]
+    pub resample: BoolParam,
     #[persist = "preset"]
     pub preset: RwLock<mxm_preset::PresetIdentity>,
+    /// The names typed over the slots' made-up ones, one a slot, empty where none is
+    /// (`crate::slot_names`). The song's, never a kit's: an instance's state.
+    #[persist = "slot-names"]
+    pub slot_names: RwLock<Vec<String>>,
+    /// Raised by every write of `slot_names`; the editor lowers it and tells the host
+    /// (`slot_names::announce`). Not saved.
+    pub names_written: AtomicBool,
 }
 
 impl Default for MxmModelDrumsParams {
@@ -683,7 +816,10 @@ impl Default for MxmModelDrumsParams {
             lfo3_rate: lfo_rate("LFO 3 rate", 4.0),
             lfo3_shape: EnumParam::new("LFO 3 shape", LfoShapeChoice::Sine),
             lfo3_sync: BoolParam::new("LFO 3 sync", false),
+            resample: BoolParam::new("Resample", false),
             preset: RwLock::new(mxm_preset::PresetIdentity::default()),
+            slot_names: RwLock::new(crate::slot_names::empty()),
+            names_written: AtomicBool::new(false),
         }
     }
 }
@@ -1008,7 +1144,7 @@ pub fn slot_ids(slot: usize) -> &'static [&'static str; SLOT_PARAMETERS] {
 }
 
 /// The kit-wide IDs, in declaration order.
-pub const GLOBAL_IDS: [&str; 10] = [
+pub const GLOBAL_IDS: [&str; 11] = [
     "master",
     "lfo1_rate",
     "lfo1_shape",
@@ -1019,6 +1155,7 @@ pub const GLOBAL_IDS: [&str; 10] = [
     "lfo3_rate",
     "lfo3_shape",
     "lfo3_sync",
+    "resample",
 ];
 
 #[cfg(test)]
@@ -1026,7 +1163,41 @@ mod tests {
     use super::*;
     use nice_plug::params::Param;
 
-    /// The brief's IDs, every one, unique: 40 a slot and ten kit-wide, 650 in all.
+    /// The rule each model's kind was written by, so a new model can't ship with one its label
+    /// contradicts: a sidestick or rim click is a rim; otherwise the drum its label names, a hi-hat
+    /// closed (or the foot's chick) or not.
+    #[test]
+    fn each_model_is_the_kind_its_label_names() {
+        for spec in AVAILABLE_MODELS {
+            let label = spec.label.to_lowercase();
+            let has = |word: &str| label.contains(word);
+            let kind = if has("rim click") || has("sidestick") {
+                Kind::Rim
+            } else if has("kick") {
+                Kind::Kick
+            } else if has("snare") {
+                Kind::Snare
+            } else if has("tom") {
+                Kind::Tom
+            } else if has("hi-hat") {
+                if has("closed") || has("foot chick") {
+                    Kind::ClosedHat
+                } else {
+                    Kind::OpenHat
+                }
+            } else if has("crash") {
+                Kind::Crash
+            } else if has("ride") {
+                Kind::Ride
+            } else if has("china") || has("stack") {
+                Kind::Cymbal
+            } else {
+                panic!("{} names no drum this rule knows", spec.label)
+            };
+            assert_eq!(spec.kind, kind, "{}", spec.label);
+        }
+    }
+
     /// **Every parameter's text survives the host's round trip**, with the unit on, across the
     /// collection's grids and switch points (`mxm_plugin_test::text_checks`).
     #[test]
@@ -1034,18 +1205,20 @@ mod tests {
         mxm_plugin_test::text_checks::every_text_round_trips(&MxmModelDrumsParams::default(), &[]);
     }
 
+    /// The brief's IDs, every one, unique, with Resample's: 40 a slot and eleven kit-wide, 651 in
+    /// all.
     #[test]
-    fn the_ids_are_the_briefs_complete_unique_and_650() {
+    fn the_ids_are_the_briefs_complete_unique_and_651() {
         let params = MxmModelDrumsParams::default();
         let ids: Vec<String> = params
             .param_map()
             .into_iter()
             .map(|(id, _, _)| id)
             .collect();
-        assert_eq!(ids.len(), 650);
+        assert_eq!(ids.len(), 651);
         let mut want: Vec<&str> = (0..SLOT_COUNT).flat_map(|s| *slot_ids(s)).collect();
         want.extend(GLOBAL_IDS);
-        assert_eq!(want.len(), 650);
+        assert_eq!(want.len(), 651);
         for id in want {
             assert!(ids.iter().any(|i| i == id), "missing {id}");
         }

@@ -29,10 +29,23 @@ mxm-ui.workspace = true
 mxm-modulation-params.workspace = true
 egui.workspace = true
 rtrb.workspace = true
+# Reads the slot names a state holds before it is restored (`slot_names::filter`). Pinned as the lock
+# already has it, through nice-plug.
+serde_json = "=1.0.145"
+# Writes the sample pack (`pack`), as the drum machine's: the encoder only, so no MPL travels with it
+# (symphonia lives in `mxm-audio-file-decode`, which this plugin does not take).
+mxm-audio-file.workspace = true
+# The default pack folder, under the local data directory (`pack::root`). The drum machine's pin.
+dirs = "=5.0.1"
+# Export samples' folder chooser, off the frame (`mxm_ui::offthread`). The drum machine's pin.
+rfd = "=0.15.4"
 
 [dev-dependencies]
 # The collection's shared headless checks (`crates/mxm-plugin-test`).
 mxm-plugin-test.workspace = true
+# The note-name extension's C types, for the test that reads the slot names as a host does
+# (`slot_names::tests::through_the_wrapper`). Pinned as the lock has it, through nice-plug.
+clap-sys = "=0.5.0"
 # `wgpu` renders a frame to pixels for the layout-tree review pictures
 # (`mxm_plugin_test::tree_checks`). Test-only: nothing here reaches the bundle.
 egui_kittest = { version = "=0.36.1", features = ["wgpu"] }

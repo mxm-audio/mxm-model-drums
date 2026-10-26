@@ -18,6 +18,7 @@
 //! physical-modelling implementation was opened.
 
 pub mod bessel;
+pub mod capture;
 mod cavity;
 pub mod damped_kick;
 pub mod drum;

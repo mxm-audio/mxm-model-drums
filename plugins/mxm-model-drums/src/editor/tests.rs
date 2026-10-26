@@ -37,7 +37,17 @@ fn drive<'a>(
     move |ui| {
         let (slot, text_entry, presets, nav) = state;
         panel(
-            ui, params, telemetry, setter, slot, text_entry, presets, nav,
+            ui,
+            params,
+            telemetry,
+            setter,
+            slot,
+            text_entry,
+            presets,
+            nav,
+            // No host here, so no executor: Export draws disabled, as it does with Resample off.
+            None,
+            &|slot| telemetry.request_audition(slot),
         );
     }
 }
@@ -167,6 +177,9 @@ fn keyboard_reachable_ids(params: &MxmModelDrumsParams) -> Vec<String> {
         .map(str::to_owned)
         .collect();
     ids.push(KIT_OUTPUTS_ID.to_owned());
+    // Each slot's name box and model name: not parameters, but in the cursor's reach.
+    ids.extend(SLOT_NAME_KEYS.iter().map(|key| (*key).to_owned()));
+    ids.extend(SLOT_MODEL_KEYS.iter().map(|key| (*key).to_owned()));
     ids
 }
 
@@ -393,10 +406,13 @@ fn the_keyboard_cursor_reaches_and_operates_every_parameter() {
     let mut state = editor_state(&params);
     let owned = keyboard_reachable_ids(&params);
     let reachable: Vec<&str> = owned.iter().map(String::as_str).collect();
-    keyboard_checks::the_cursor_reaches_and_operates(
+    // The cursor opens on slot 1's name, which is no parameter: the edit is proved on its Mute, as
+    // the drum machine's is.
+    keyboard_checks::the_cursor_reaches_and_operates_from(
         egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
         &test_items(),
         keyboard_checks::Coverage::Within(&reachable),
+        slot_ids(0)[at::MUTE],
         &REVEAL,
         &recorder,
         &mut drive(&params, &telemetry, &setter, &mut state),
@@ -737,6 +753,7 @@ fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[
             peaks: [0.5; SLOT_COUNT],
             text_editing: false,
             tempo: Some(120.0),
+            audition: &|_| {},
         };
         tree_checks::card(
             &|_| {},
@@ -930,5 +947,137 @@ fn tree_pictures() {
         egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
         &dir,
         &mut panel,
+    );
+}
+
+/// A click on a slot's model name, or OPEN with the cursor on it, selects the slot and strikes it,
+/// to hear it while editing (the owner, 2026-10-26); OPEN on a knob still types its value and
+/// strikes nothing. Pressing jobs, as the language does.
+#[test]
+fn a_click_or_open_on_a_model_name_selects_and_strikes_its_slot() {
+    use keyboard_checks::{Job, key_of, press};
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let recorder = Arc::new(keyboard_checks::Recorder::default());
+    let setter = ParamSetter::new(recorder.as_ref());
+    let mut state = editor_state(&params);
+    let mut panel = drive(&params, &telemetry, &setter, &mut state);
+    let session = keyboard_checks::Session::new(egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32));
+    let none = egui::Modifiers::NONE;
+    let open = key_of(Job::from_name("open").unwrap());
+    session.settle(&mut panel);
+    let spot = |key: &str| {
+        mxm_ui::navigation::spots(session.context())
+            .into_iter()
+            .find(|spot| spot.key == key)
+            .unwrap_or_else(|| panic!("{key} is on the opening page"))
+    };
+    fn click(session: &keyboard_checks::Session, panel: &mut impl FnMut(&mut Ui), at: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        session.frame(panel, vec![egui::Event::PointerMoved(at), button(true)]);
+        session.frame(panel, vec![button(false)]);
+        session.frame(panel, Vec::new());
+    }
+
+    click(&session, &mut panel, spot(SLOT_MODEL_KEYS[2]).rect.center());
+    assert_eq!(telemetry.take_audition(), 1 << 2, "a click strikes slot 3");
+
+    // The click put the cursor on the name; OPEN strikes it again.
+    session.frame(&mut panel, press(open, none));
+    session.frame(&mut panel, Vec::new());
+    assert_eq!(telemetry.take_audition(), 1 << 2, "OPEN strikes slot 3");
+    drop(panel);
+    assert_eq!(state.0, 2, "and selects it");
+
+    // On a knob, OPEN types the value, as everywhere: nothing is struck.
+    let mut panel = drive(&params, &telemetry, &setter, &mut state);
+    session.settle(&mut panel);
+    let controls = &slot_ids(2)[at::control(1)..=at::control(CONTROLS)];
+    let knob = mxm_ui::navigation::spots(session.context())
+        .into_iter()
+        .find(|spot| controls.contains(&spot.key.as_str()))
+        .expect("one of slot 3's knobs is on the opening page");
+    click(&session, &mut panel, knob.rect.center());
+    session.frame(&mut panel, press(open, none));
+    session.frame(&mut panel, Vec::new());
+    assert_eq!(
+        telemetry.take_audition(),
+        0,
+        "OPEN on a knob strikes nothing"
+    );
+}
+
+/// OPEN on a slot's name box types a name over the one it is given; Enter keeps it. BACK
+/// cancels one, and an empty one gives the slot its name back. Pressing jobs, as the language
+/// does, with the cursor put on the box as a click puts it.
+#[test]
+fn open_on_a_slots_name_types_a_name_and_back_cancels_one() {
+    use keyboard_checks::{Job, key_of, press};
+    let params = MxmModelDrumsParams::default();
+    let telemetry = Telemetry::default();
+    let recorder = Arc::new(keyboard_checks::Recorder::default());
+    let setter = ParamSetter::new(recorder.as_ref());
+    let mut state = editor_state(&params);
+    let mut panel = drive(&params, &telemetry, &setter, &mut state);
+    let session = keyboard_checks::Session::new(egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32));
+    let none = egui::Modifiers::NONE;
+    let open = key_of(Job::from_name("open").unwrap());
+    let back = key_of(Job::Back);
+    // The registry is the last frame's, so the box is looked for once the frames settle.
+    fn to_the_box(session: &keyboard_checks::Session, panel: &mut impl FnMut(&mut Ui)) {
+        session.settle(panel);
+        let none = egui::Modifiers::NONE;
+        let spot = mxm_ui::navigation::spots(session.context())
+            .into_iter()
+            .find(|spot| spot.key == SLOT_NAME_KEYS[0])
+            .expect("slot 1's name box is on the opening page");
+        let at = spot.rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: none,
+        };
+        session.frame(panel, vec![egui::Event::PointerMoved(at), button(true)]);
+        session.frame(panel, vec![button(false)]);
+        session.frame(panel, Vec::new());
+    }
+    let typed = |text: &str| vec![egui::Event::Text(text.to_owned())];
+
+    to_the_box(&session, &mut panel);
+    session.frame(&mut panel, press(open, none));
+    session.frame(&mut panel, Vec::new());
+    session.frame(&mut panel, typed("subkick"));
+    session.frame(&mut panel, press(egui::Key::Enter, none));
+    session.frame(&mut panel, Vec::new());
+    assert_eq!(params.slot_names.read().unwrap()[0], "subkick");
+
+    to_the_box(&session, &mut panel);
+    session.frame(&mut panel, press(open, none));
+    session.frame(&mut panel, Vec::new());
+    session.frame(&mut panel, typed("crack"));
+    session.frame(&mut panel, press(back, none));
+    session.frame(&mut panel, Vec::new());
+    assert_eq!(
+        params.slot_names.read().unwrap()[0],
+        "subkick",
+        "BACK keeps nothing"
+    );
+
+    to_the_box(&session, &mut panel);
+    session.frame(&mut panel, press(open, none));
+    session.frame(&mut panel, Vec::new());
+    session.frame(&mut panel, press(egui::Key::Backspace, none));
+    session.frame(&mut panel, press(egui::Key::Enter, none));
+    session.frame(&mut panel, Vec::new());
+    assert_eq!(
+        crate::slot_names::shown(&params)[0].as_deref(),
+        Some("bd1"),
+        "emptied, it is called what it is again"
     );
 }

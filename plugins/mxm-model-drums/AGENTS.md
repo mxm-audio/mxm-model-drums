@@ -33,12 +33,16 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
 - `src/lib.rs`: the shell — event translation into `mxm_part_routing`'s `EventGroup`, note ownership
   through its `PartState` with this plugin's laws (`NoteLaws`), the slots' patches, `process`, the audio
   layouts.
-- `src/params.rs`: the 650 parameters, their IDs (`slot_ids`, `GLOBAL_IDS`) and text; the available
-  models and their labels.
+- `src/params.rs`: the 651 parameters, their IDs (`slot_ids`, `GLOBAL_IDS`) and text; the available
+  models, their labels and their kinds (`made_up_names`).
+- `src/slot_names.rs`: each slot's name, typed or made up, and the host's note names.
+- `src/capture_bank.rs`, `src/capture_worker.rs`, `src/pack.rs`: Resample's handoff to the audio
+  thread, the plugin's own capture thread, and the sample pack, the drum machine's.
 - `src/preset.rs`: `mxm-preset` integration; Init generated from the defaults, and the fifty factory
   kits compiled in from `presets/`, one JSON file a kit. `src/preset/kits.rs` (tests only): the kits'
   design, the generator that writes `presets/`, and their checks.
-- `src/telemetry.rs`: peaks, the latched clip, the developer channel's requests, the tempo.
+- `src/telemetry.rs`: peaks, the latched clip, the developer channel's requests, the tempo, the
+  slots the editor asks to hear, the capture `process` asks for and the last export's outcome.
 - `src/editor.rs`: the reflowing editor after the drum machine's — the cards as layout trees, the
   slot rows, the model's knobs and their route rows, the sound display, the kit-wide output row;
   `src/editor/binding.rs` re-exports the collection's one binding; `src/editor/tests.rs` its checks.
@@ -50,11 +54,13 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
 ## Identity and the parameter surface
 
 - CLAP ID `dk.mxm.mxm-model-drums`; `bundler.toml`'s section agrees (a test holds it).
-- **650 parameters, the brief's, permanent**: a slot's `model`, twenty general controls `c01`…`c20`
-  (named `Control k` for the host, the model's names on the panel), `level`, `pan`, `mute`, `solo`,
-  `choke_group`, `output`, `midi_channel`, and four routes `route<r>_{source,target,amount}`; kit-wide
-  `master` and three LFOs' `rate`, `shape`, `sync`. Nested arrays add `_<slot>`. Never renumber, rename
-  an ID or change a domain; later models add catalogue rows, not parameters.
+- **651 parameters, the brief's and Resample's, permanent**: a slot's `model`, twenty general
+  controls `c01`…`c20` (named `Control k` for the host, the model's names on the panel), `level`,
+  `pan`, `mute`, `solo`, `choke_group`, `output`, `midi_channel`, and four routes
+  `route<r>_{source,target,amount}`; kit-wide `master`, three LFOs' `rate`, `shape`, `sync`, and
+  `resample` (one additive ID, 2026-10-26; `the_ids_are_the_briefs_complete_unique_and_651`). Nested
+  arrays add `_<slot>`. Never renumber, rename an ID or change a domain; later models add catalogue
+  rows, not parameters.
 - **The model domain is 0…255** over the fixed range, so a newly available model never remaps a stored
   one. Text accepts the labels, `Off` and decimal IDs; an unavailable ID reads `Unavailable <id>` and
   plays silence.
@@ -62,7 +68,8 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   brief's Init assignments; the owner, 2026-10-16), each slot at its model's level in the factory
   kits that play it untouched (`params::INIT_DB`), every control at zero, routes Off, the hi-hats
   in choke group 1, nothing muted or reassigned (a test holds it). Activation builds its sixteen
-  models side by side (`ModelLibrary::build`). `output_*` and `midi_channel_*` are instance settings presets never carry.
+  models side by side (`ModelLibrary::build`). `output_*`, `midi_channel_*` and `resample` are
+  instance settings presets never carry.
 
 ## Factory kits
 
@@ -89,6 +96,59 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
 - **No setting is dead**: every move is heard on its own, and a control its model ignores is
   refused (it is hidden from the panel, below).
 
+## Slot names ([NOTES.md § Slot names](NOTES.md#slot-names-2026-10-26))
+
+The drum machine's (the owner, 2026-10-26: "the ability to name the drums", "the drums should be
+prenamed in the presets"), its rules kept:
+
+- **Each slot is called something**: the name typed over it, or else the one made up from its
+  model's kind (`bd1`, `sn1`, `ch1`; `params::made_up_names`, the drum machine's codes, the kinds
+  held to the labels by `each_model_is_the_kind_its_label_names`). So every kit and Init read as
+  named, with no text in a kit. An empty typed name follows the model again.
+- **Typed names are the song's**: the persistent field `slot-names`, never in a kit, its capture or
+  dirty comparison. **A kit load and Init empty them** (`Instrument::patch_replaced`); changing one
+  slot's model keeps its name. `filter_state` makes the field canonical before any restore; a state
+  without it empties the names, malformed data empties them, never refusing the state.
+- **Every write of the names goes through the dirty-only GUI transaction** (`slot_names::announce`,
+  each editor frame), never a full `set_state`.
+- **The host is told** each Kit slot's name on its key and note port 0 (`slot_names::HostNames`,
+  the nice-plug fork's note names): on channel -1 while no slot claims a channel, otherwise on each
+  unclaimed one; a chromatic slot names nothing.
+
+## Resample and the sample pack ([NOTES.md § Resample](NOTES.md#resample-2026-10-26))
+
+The drum machine's (the owner, 2026-10-26: "It does not have the resample feature to make sample
+packs"), its rules kept, the engine's half in the DSP's `capture`:
+
+- `resample` is off in Init and every kit; no kit engages it. `refresh_captures` runs in `activate`,
+  never in `process`; a failed capture leaves the instrument live.
+- **One capture per engage**: nothing re-renders while engaged, as installing a kit cuts sound. To
+  change a frozen kit: off, edit, on. Tune and Decay (Controls 1 and 2) stay live, read at the
+  strike with their routes; Level, Pan and their routes, after the capture, as live.
+- **Export writes the kit heard**: the patches its kit was captured from
+  (`capture_worker::Gate::heard_for`, the engage `Telemetry::frozen` names), Tune and Decay as set
+  now, never an edit since. **An activation keeps a kit at its rate whose patch has not moved** and
+  captures one that has, as a state restored between two activations.
+- **A capture renders with a clone of the builder's library** (`MxmModelDrums::library`), so a
+  model a slot plays is not built again; a missing one is built in the clone.
+- Running toggles go to `capture_worker::CaptureWorker`, one thread per instance joined in its
+  `Drop`. **Never use nice-plug's `AsyncExecutor::execute_background`; `task_executor` stays a
+  no-op** (a GUI task only wakes the host).
+- `service_captures` is a pointer swap with no allocation, lock or drop. `CaptureBank` hands kits
+  over by ownership and keeps two retired slots. Only a kit carrying the current engage number
+  (`MxmModelDrums::engagement`) and rate installs; the worker abandons overtaken renders.
+- A test standing in for the worker stops it first (`plugin.worker = None`).
+- `pack.rs` writes 24-bit WAV one-shots and a manifest through mxm-kit's `mxm-audio-file`, never
+  `mxm-audio-file-decode`. Files stop before the mix: the capture's level, centred, Tune and Decay
+  applied (`the_mix_cannot_change_an_exported_byte_and_tune_and_decay_do`). A pack's rate is fixed
+  (`editor::PACK_SAMPLE_RATE`); the capture that plays follows the host.
+- Export requires Resample engaged (otherwise disabled, with its reason), runs on the capture thread
+  through `capture_worker::Gate`, and picks its folder through `mxm_ui::offthread`.
+- **A test writes its packs under the build's own folder** (`pack::tests::scratch`): never the real
+  pack root, never on C:. An existing pack is never overwritten, and each write stages in a
+  directory of its own (`pack::claim_staging`) whose rename takes the name, so two instances
+  exporting at once write two whole packs.
+
 ## Reading the parameters
 
 - **A slot's sound is read at its strike.** At an event offset the shell reads every slot's twenty
@@ -106,7 +166,13 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   sound display), Strike (Tune, Attack, Click, Pitch drop, Pitch decay, Velocity), Waveforms (Body,
   Skin, Ring and a decay each), Noise (Noise, Noise decay), Envelopes & tone (Decay, Tone), Output
   (Level, Pan, Output, All slots, Choke group, MIDI channel). The app bar: presets, the meter,
-  Master, zoom, theme. One page at the opening size.
+  Master, zoom, theme, and Resample with Export samples, the last a narrow bar folds into `…`
+  (`resample_menu_items`), sized from the wider label (`resample_pair_width`). One page at the
+  opening size.
+- **The name box** is first in the slot row, in place of the number, about eight letters wide
+  (`slot_name_width`) and cut beyond; a slot with nothing to call it shows its number. It is a cursor
+  stop (`SLOT_NAME_KEYS`): double-click or OPEN types, Enter keeps, Escape (BACK) cancels, and the
+  hover says the whole name, the slot and its note or channel.
 - **The panel names a control by the model; the host by its number.** A knob paints the model's name
   and reads in the model's own unit — semitones, decibels, times the reference — from
   `ringing_kick::reading`, the mapping itself, so a reading cannot drift from the sound. Typed entry
@@ -119,6 +185,14 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   (`items_for`, `card`): a preset changes it from another thread mid-frame, and two readings
   listed one page and built another, a crash (2026-10-25). Held by
   `a_preset_changing_the_models_never_breaks_the_open_editor`.
+- **A click on a slot's model name, or OPEN with the cursor on it, selects the slot and strikes
+  it**, to hear it while editing (the owner, 2026-10-26; Enter rather than a key of its own, [NOTES.md
+  § Hearing a slot](NOTES.md#hearing-a-slot-from-the-editor-2026-10-26)): at `AUDITION_VELOCITY`,
+  through `Telemetry::request_audition`, which `process` strikes at its next buffer's first sample
+  as a hit on that slot (a buffer of no frames leaves it for the next; `reset` drops it); the editor's GUI task wakes a host that let the plugin sleep (nice-plug's
+  process wake). The model names are cursor stops (`SLOT_MODEL_KEYS`), as the name boxes are; the
+  cursor opens on slot 1's name, so the keyboard check proves its edit on slot 1's Mute. Held by `a_click_or_open_on_a_model_name_selects_and_strikes_its_slot` and
+  `a_slot_asked_to_be_heard_is_struck_at_the_next_buffer`.
 - **A slot whose model this build does not play keeps the kick's cards, disabled**: a card's
   identity never depends on the slot. Its row and the Model selector name it (`Off`,
   `Unavailable <id>`), shown but never offered.
@@ -160,6 +234,9 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 - Event groups use fixed arrays and are built only at samples with events; buffers are processed in
   internal blocks of 64 samples.
 - `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`.
+- **Captures are rendered on the plugin's own capture thread** (`capture_worker`), asked for by one
+  relaxed store in `process` (`Telemetry::request_capture`) and handed back through `CaptureBank`'s
+  pointer swaps; the plugin's drop stops and joins it.
 - **Subnormals are flushed to zero around every process call** (nice-plug's
   `unsafe_flush_denormals`, the host's setting restored after; 2026-10-25): a voice's fading
   envelopes and filters reached them, each costing the processor many times a normal number; the
@@ -201,12 +278,15 @@ control), and the tree checks on every card shown in every state (Init, the ring
 card, every route present, four routes on one knob, LFOs synced, slot 16, an unavailable model). Its own: the route slots' add and remove, what a knob offers, the kit-wide
 output row, the readings, the sound display following the controls, the selection's geometry.
 
-The shell's tests hold the 650 IDs complete and unique, Init, model and target text, presets pairing every
+The shell's tests hold the 651 IDs complete and unique, Init, model and target text, presets pairing every
 host parameter with its own ID, the event rules (same-offset velocities in any order, the claimed
 channel's pitch about note 60 with bend and tuning, choke after release, panic, both saturation
 policies), both audio layouts and stereo fold-down, Mute and Solo, and the plugin's own `process()`:
 each slot on exactly its port, a Kit hit equal to the reference kick through the pan law's centre, and
-Master, Mute and Solo on the slot ports.
+Master, Mute and Solo on the slot ports. The slot names' (Init's made-up names, typed names, a kit
+load and Init emptying them, the canonical field restored through the wrapper, the host's note
+names) and Resample's (engaged at activation playing the capture, a kit of an earlier engage never
+installing, an edit while frozen rendering nothing, the bank, the worker and the pack).
 
 # Child DOX Index
 

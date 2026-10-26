@@ -16,11 +16,11 @@ impl Instrument for MxmModelDrumsParams {
     }
 
     fn parameters(&self) -> Vec<(&'static str, &dyn mxm_params::ErasedParam)> {
-        let mut out = Vec::with_capacity(650);
+        let mut out = Vec::with_capacity(651);
         for (slot, params) in self.slots.iter().enumerate() {
             out.extend(slot_ids(slot).iter().copied().zip(params.parameters()));
         }
-        let globals: [&dyn mxm_params::ErasedParam; 10] = [
+        let globals: [&dyn mxm_params::ErasedParam; 11] = [
             &self.master,
             &self.lfo1_rate,
             &self.lfo1_shape,
@@ -31,6 +31,7 @@ impl Instrument for MxmModelDrumsParams {
             &self.lfo3_rate,
             &self.lfo3_shape,
             &self.lfo3_sync,
+            &self.resample,
         ];
         out.extend(GLOBAL_IDS.into_iter().zip(globals));
         out
@@ -45,8 +46,16 @@ impl Instrument for MxmModelDrumsParams {
     }
 
     fn is_instance_setting(&self, id: &str) -> bool {
-        // Where a slot is heard and which channel plays it belong to the session, not the kit.
-        id.starts_with("output_") || id.starts_with("midi_channel_")
+        // Where a slot is heard and which channel plays it belong to the session, not the kit; so
+        // does Resample: loading a kit while frozen changes the kit and leaves the mode alone.
+        id.starts_with("output_") || id.starts_with("midi_channel_") || id == "resample"
+    }
+
+    /// A kit load or Init: the drums changed, so every slot goes back to the name it is given
+    /// (`crate::slot_names`; the drum machine's rule, 2026-10-14). The names are the song's, never a
+    /// kit's.
+    fn patch_replaced(&self) {
+        crate::slot_names::clear(self);
     }
 }
 

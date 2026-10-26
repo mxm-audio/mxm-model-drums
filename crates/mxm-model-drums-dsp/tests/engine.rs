@@ -781,3 +781,71 @@ fn a_realtime_engine_asks_installs_and_gives_back() {
     assert_eq!(library.held(), vec![ModelId::TWF_SNARE]);
     drop(ModelLibrary::new(RATE));
 }
+
+/// Frozen (Resample), a struck slot plays its capture: at the capture's velocity and the reference
+/// Tune and Decay it is the capture, sample for sample, and Level applies after it, as live.
+#[test]
+fn a_frozen_slot_plays_its_capture_with_level_after_it() {
+    use mxm_model_drums_dsp::capture::{CAPTURE_VELOCITY, capture_kit};
+    let d = own_outputs();
+    let mut patches = [SlotPatch {
+        model: ModelId::OFF,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    patches[3].model = ModelId::SNARE_14_A;
+    let kit = capture_kit(&patches, RATE, ModelLibrary::new(RATE)).expect("a kit");
+    let captured = kit.slot(3).samples().to_vec();
+    let mut e = engine(&d);
+    assert!(!e.is_frozen());
+    assert!(e.set_captures(Some(Box::new(kit))).is_none());
+    assert!(e.is_frozen());
+    let m = ModulationPatch::default();
+    hit(&mut e, &patches, &m, 3, CAPTURE_VELOCITY);
+    let played = slot_out(&run(&mut e, &patches, &m, &d, captured.len()), 3);
+    assert_eq!(played, captured);
+    assert!(!e.is_active(), "and stops at its end");
+
+    patches[3].level = 0.5;
+    hit(&mut e, &patches, &m, 3, CAPTURE_VELOCITY);
+    let halved = slot_out(&run(&mut e, &patches, &m, &d, 2_000), 3);
+    for (got, want) in halved.iter().zip(&captured) {
+        assert!((got - 0.5 * want).abs() <= 1e-7, "{got} not {}", 0.5 * want);
+    }
+}
+
+/// Frozen, a choke group's cut fades the others within the de-click, and taking the kit away plays
+/// the models again, at once.
+#[test]
+fn a_frozen_choke_fades_and_a_kit_taken_away_plays_the_models() {
+    use mxm_model_drums_dsp::capture::capture_kit;
+    let d = own_outputs();
+    let mut patches = [SlotPatch {
+        model: ModelId::OFF,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    patches[0].model = ModelId::HIHAT_OPEN;
+    patches[1].model = ModelId::HIHAT_CLOSED;
+    patches[0].choke_group = 1;
+    patches[1].choke_group = 1;
+    let kit = capture_kit(&patches, RATE, ModelLibrary::new(RATE)).expect("a kit");
+    let mut e = engine(&d);
+    drop(e.set_captures(Some(Box::new(kit))));
+    let m = ModulationPatch::default();
+    hit(&mut e, &patches, &m, 0, 0.9);
+    let _ = run(&mut e, &patches, &m, &d, 4_800);
+    hit(&mut e, &patches, &m, 1, 0.9);
+    // The de-click is 5 ms: past it the open hat is silent.
+    let after = slot_out(&run(&mut e, &patches, &m, &d, 480), 0);
+    assert!(after[..240].iter().any(|s| *s != 0.0), "it fades");
+    assert!(after[250..].iter().all(|s| *s == 0.0), "then it is gone");
+
+    let taken = e.set_captures(None).expect("the kit comes back");
+    assert!(
+        !e.is_frozen() && !e.is_active(),
+        "taking it away cuts the sound"
+    );
+    drop(taken);
+    hit(&mut e, &patches, &m, 0, 0.9);
+    let live = slot_out(&run(&mut e, &patches, &m, &d, 480), 0);
+    assert!(live.iter().any(|s| *s != 0.0), "the model plays again");
+}

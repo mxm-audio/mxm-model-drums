@@ -81,8 +81,12 @@ Relationships to understand without a manual:
 ## 4. Play view
 
 As `mxm-drum-machine`'s: no authored Play tab; paging opens on the first **Slots** card, where the
-kit is read and a slot selected; the app bar carries presets, Master and the output meter. Each slot
-row: the two-digit slot number, the model button (selects; never fires a note), a bounded activity
+kit is read and a slot selected; the app bar carries presets, Master, the output meter, and the
+drum machine's Resample and Export samples (the owner, 2026-10-26: "the resample feature to make
+sample packs"). Each slot
+row: the slot's name box (the drum machine's: a made-up name such as `bd1`, typed over at will; the
+owner, 2026-10-26), the model button (selects, and a click or OPEN on it strikes the slot to be
+heard; the owner, 2026-10-26), a bounded activity
 mark, compact `M`/`S`. Selection is unmistakable across the row and never moves a control.
 
 ## 5. Advanced controls and disclosure
@@ -213,7 +217,8 @@ reaches each hit directly (through Control 5) and is also a route source.
 **A recorded deviation.** The collection's modulation standard (mxm-kit's `crates/mxm-modulation-params`,
 `plans/plan-modulation-routing.md`) gives every target a presence and an amount for every source;
 `mxm-drum-machine`'s sixteen slots made that 2,912 ids. Here each drum has four route slots instead —
-650 parameters in all, where the full grid would have been about 4,700 — by the owner's ruling. The
+650 parameters in all (651 with Resample's, 2026-10-26), where the full grid would have been about
+4,700 — by the owner's ruling. The
 rows stay derived from parameters, so a preset alone decides the panel, as the standard requires.
 
 ## Init assignments

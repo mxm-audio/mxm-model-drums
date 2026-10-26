@@ -14,9 +14,13 @@ macro_rules! plugin_name {
 pub const NAME: &str = plugin_name!();
 pub const CLAP_ID: &str = concat!("dk.mxm.", plugin_name!());
 
+pub mod capture_bank;
+pub mod capture_worker;
 pub mod editor;
+pub mod pack;
 pub mod params;
 pub mod preset;
+pub mod slot_names;
 pub mod telemetry;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +42,60 @@ use nice_plug::prelude::*;
 
 use params::MxmModelDrumsParams;
 
+/// What the editor asks of the plugin beyond its parameters, as the drum machine's: a sample pack,
+/// written on the plugin's own capture thread, or nothing but a woken host.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CaptureTask {
+    /// Render the current patch and write it out as a sample pack (`pack`): `destination` `None`
+    /// for the default pack folder, `Some` for one the person chose, resolved before the capture
+    /// thread sees it.
+    ExportPack {
+        sample_rate: f32,
+        destination: Option<std::path::PathBuf>,
+    },
+    /// Nothing to do: a GUI task scheduled only to wake a host that has let the plugin sleep, so a
+    /// slot the editor asks to hear sounds now (`Telemetry::request_audition`; nice-plug's MXM
+    /// patch, the GUI-task process wake).
+    Wake,
+}
+
+/// What to call an exported pack: the loaded kit's name, or a plain default.
+pub(crate) fn kit_name(params: &MxmModelDrumsParams) -> String {
+    let identity = params
+        .preset
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match identity.loaded.as_ref() {
+        Some(loaded) if !loaded.name.trim().is_empty() => loaded.name.trim().to_owned(),
+        _ => "drum kit".to_owned(),
+    }
+}
+
+/// The patch every capture is rendered from: each slot's model, controls and choke group, read
+/// **unsmoothed** (a smoother's steps are the audio thread's, and a capture is a function of the
+/// patch alone), with no keyboard pitch. `capture::capture_patch` neutralises the mix and the routes
+/// on top, so they are not read here.
+pub(crate) fn capture_patches(params: &MxmModelDrumsParams) -> [SlotPatch; SLOT_COUNT] {
+    std::array::from_fn(|index| {
+        let slot = &params.slots[index];
+        let mut patch = SlotPatch {
+            model: slot.model_id(),
+            pitch: 0.0,
+            level: 1.0,
+            pan: 0.0,
+            choke_group: slot
+                .choke_group
+                .value()
+                .clamp(0, i32::from(CHOKE_GROUP_MAX)) as u8,
+            ..SlotPatch::default()
+        };
+        for (control, param) in patch.controls.iter_mut().zip(slot.controls.all()) {
+            *control = param.value();
+        }
+        patch
+    })
+}
+
 /// A note's identity in the shape the voice logic was written for. nice-plug 0.4 types it
 /// (`VoiceID`, `Channel`, `Key`, each with a wildcard); 0.3 handed over a host's wildcard (-1) as
 /// 255 and a missing voice id as `None`. Converting here keeps every note decision, and every
@@ -52,7 +110,7 @@ fn legacy_note(voice_id: VoiceID, channel: Channel, key: Key) -> (Option<i32>, u
 
 const INTERNAL_BLOCK: usize = 64;
 /// The Kit key slot 0 answers on; slot `n` answers on `FIRST_KEY + n`.
-const FIRST_KEY: u8 = mxm_model_drums_dsp::FIRST_NOTE;
+pub(crate) const FIRST_KEY: u8 = mxm_model_drums_dsp::FIRST_NOTE;
 const NUM_CHANNELS: usize = 16;
 const MAX_GROUP_NOTE_EVENTS: usize = 256;
 const DEV_VIEW_CC: u8 = 119;
@@ -63,6 +121,10 @@ const DEV_CC_ENV: &str = "MXM_DEV_CC";
 /// are prewarped and clamped below Nyquist, so it plays at any rate a host uses (clap-validator
 /// activates it down to 1 kHz).
 const MIN_SAMPLE_RATE: f32 = 1_000.0;
+/// How hard a slot is struck when the editor asks to hear it (`Telemetry::request_audition`): 100 of
+/// MIDI's 127, a DAW's usual note (the owner, 2026-10-26: "an easy way to test the sound when
+/// editing").
+pub const AUDITION_VELOCITY: f32 = 100.0 / 127.0;
 /// The key a claimed channel plays a model's reference at. The Ringing kick has no note to be in tune
 /// with, so, as the drum machine's unpitched models, it is reached at note 60.
 const CHROMATIC_REFERENCE_KEY: f32 = 60.0;
@@ -103,6 +165,25 @@ pub struct MxmModelDrums {
     builder: Arc<Mutex<Builder>>,
     /// Held for its drop, which stops and joins the thread.
     _builder_thread: BuilderThread,
+    /// The rate the installed frozen kit was rendered at, or `None` for no kit. While engaged a kit
+    /// is captured once, so `process` compares only the rate (a kit at a rate the engine has left is
+    /// unplayable); an activation also compares the patch it was captured from
+    /// (`refresh_captures`).
+    captured: Option<f32>,
+    /// The lock-free handoff the capture thread publishes into (`capture_bank`).
+    bank: Arc<capture_bank::CaptureBank>,
+    /// Whether this engage has asked for its one capture. Cleared by disengaging, which is what arms
+    /// another: a frozen kit is captured once, and edited with Resample off.
+    asked: bool,
+    /// **Which engage this is**: advanced when a disengage ends one and at every activation. A
+    /// request carries it, the worker stamps it on the kit, and only a kit stamped with the current
+    /// one installs, so a kit an earlier engage asked for never plays the patch as it was.
+    engagement: u32,
+    /// The thread that renders kits, spawned at `activate` and joined when the plugin is dropped;
+    /// the plugin's own, never nice-plug's shared background executor (`capture_worker`).
+    worker: Option<capture_worker::CaptureWorker>,
+    /// The editor's way of reaching that thread, which exists whether or not one runs.
+    export_gate: capture_worker::Gate,
 }
 
 /// How many requests, voices or spent voices each handover queue holds: a request a slot, and room
@@ -237,6 +318,12 @@ impl Default for MxmModelDrums {
             handover,
             _builder_thread: BuilderThread::spawn(builder.clone()),
             builder,
+            captured: None,
+            bank: Arc::new(capture_bank::CaptureBank::new()),
+            asked: false,
+            engagement: 0,
+            worker: None,
+            export_gate: capture_worker::Gate::default(),
         }
     }
 }
@@ -526,6 +613,128 @@ impl MxmModelDrums {
         }
     }
 
+    /// A clone of the builder's library: what a capture renders with, its tables shared.
+    fn library(&self) -> ModelLibrary {
+        self.builder.lock().map_or_else(
+            |_| ModelLibrary::new(self.sample_rate),
+            |builder| builder.library.clone(),
+        )
+    }
+
+    /// Installs a rendered kit and asks for one when Resample is engaged without one, as the drum
+    /// machine's. **Audio thread, once a `process` call**: a pointer swap, a handful of comparisons
+    /// and at most one relaxed store; nothing allocated, locked or dropped, a displaced kit going
+    /// back to the bank for the capture thread to free.
+    ///
+    /// Disengaging is immediate, as it needs no render. Engaging asks the capture thread once (one
+    /// capture per engage: a parameter edit while frozen renders nothing, so a knob sweep never
+    /// installs a kit a block, cutting every hit), and only the kit that engage asked for installs.
+    fn service_captures(&mut self) {
+        if !self.params.resample.value() {
+            // A disengage ends the engage, so whatever it asked for is refused when it lands.
+            if self.engine.is_frozen() || self.asked {
+                self.engagement = self.engagement.wrapping_add(1);
+            }
+            if self.engine.is_frozen() {
+                if let Some(displaced) = self.engine.set_captures(None) {
+                    self.bank.retire(displaced);
+                }
+                self.captured = None;
+                self.telemetry.set_frozen(None);
+            }
+            self.asked = false;
+            return;
+        }
+        if let Some(kit) = self.bank.take() {
+            // Only a kit this engage asked for, at this rate, installs; any other is retired
+            // unplayed, and one of this engage at a rate the engine has left asks again.
+            let kit_rate = kit.sample_rate();
+            let this_engage = kit.request() == self.engagement;
+            #[allow(clippy::float_cmp)]
+            let usable = this_engage && kit_rate == self.sample_rate;
+            if usable {
+                // The box goes straight through: nothing freed or made here.
+                if let Some(displaced) = self.engine.set_captures(Some(kit)) {
+                    self.bank.retire(displaced);
+                }
+                self.captured = Some(kit_rate);
+                self.telemetry.set_frozen(Some(self.engagement));
+            } else {
+                self.bank.retire(kit);
+                if this_engage {
+                    self.asked = false;
+                }
+            }
+        }
+        #[allow(clippy::float_cmp)]
+        if self.captured == Some(self.sample_rate) {
+            self.asked = false;
+            return;
+        }
+        if !self.asked {
+            // `process` asks; it does not render (`capture_worker`).
+            self.asked = true;
+            self.telemetry
+                .request_capture(self.sample_rate, self.engagement);
+        }
+    }
+
+    /// Brings the frozen kit into line with Resample and the rate. **A control-thread operation**
+    /// (`activate`): it renders seconds of audio and allocates. A session or an offline bounce that
+    /// opens with Resample engaged is frozen from its first sample. A capture that fails leaves the
+    /// instrument live, which is always a correct rendering of the patch.
+    fn refresh_captures(&mut self) {
+        use mxm_model_drums_dsp::capture::capture_patch;
+        if !self.params.resample.value() {
+            drop(self.engine.set_captures(None));
+            self.captured = None;
+            self.asked = false;
+            self.telemetry.set_frozen(None);
+            return;
+        }
+        let patches = capture_patches(&self.params);
+        // **A kit at this rate whose patch has not moved is kept** (re-rendering it would only cut
+        // every hit), as this engage's; a state restored since, at the same rate, is captured
+        // again (the review's second finding).
+        let heard = self
+            .telemetry
+            .frozen()
+            .and_then(|engagement| self.export_gate.heard_for(engagement));
+        #[allow(clippy::float_cmp)]
+        let at_rate = self.captured == Some(self.sample_rate);
+        if at_rate
+            && let Some(heard) = heard
+            && heard
+                .iter()
+                .zip(&patches)
+                .all(|(was, now)| capture_patch(*was) == capture_patch(*now))
+        {
+            self.export_gate.remember(self.engagement, heard);
+            self.telemetry.set_frozen(Some(self.engagement));
+            self.asked = false;
+            return;
+        }
+        let kit =
+            mxm_model_drums_dsp::capture::capture_kit(&patches, self.sample_rate, self.library());
+        match kit {
+            Ok(kit) => {
+                drop(
+                    self.engine
+                        .set_captures(Some(Box::new(kit.answering(self.engagement)))),
+                );
+                self.captured = Some(self.sample_rate);
+                self.export_gate.remember(self.engagement, patches);
+                self.telemetry.set_frozen(Some(self.engagement));
+            }
+            Err(_) => {
+                drop(self.engine.set_captures(None));
+                self.captured = None;
+                self.telemetry.set_frozen(None);
+            }
+        }
+        self.asked = false;
+    }
+
     /// The discrete settings, once an internal block: model, choke group, the routes' sources and
     /// targets, Mute and Solo, and where each slot plays.
     fn refresh_block(&mut self) {
@@ -685,14 +894,50 @@ impl Plugin for MxmModelDrums {
 
     type Editor = editor::MxmModelDrumsEditor;
     type SysExMessage = ();
-    type BackgroundTask = ();
+    type BackgroundTask = CaptureTask;
+
+    /// Deliberately empty: this plugin never uses nice-plug's shared background thread, which a task
+    /// still queued when its instance is destroyed kills for every instance (the drum machine's
+    /// `capture_worker`). Captures and packs run on the plugin's own thread; a GUI task here only
+    /// wakes the host.
+    fn task_executor(&mut self) -> TaskExecutor<Self> {
+        Box::new(|_task| {})
+    }
 
     fn params(&self) -> Arc<dyn Params> {
         self.params.clone()
     }
 
-    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        editor::create(self.params.clone(), self.telemetry.clone())
+    /// The slot names a state holds, canonical before they are restored (`slot_names::filter`).
+    fn filter_state(state: &mut PluginState) {
+        slot_names::filter(&mut state.fields);
+    }
+
+    fn editor(&mut self, async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
+        // A slot the editor asks to hear waits in `Telemetry` for the next `process`; the task,
+        // which does nothing, wakes a host that has let the plugin sleep (nice-plug's MXM patch,
+        // the GUI-task process wake).
+        let wake: editor::Wake = Arc::new(move || async_executor.execute_gui(CaptureTask::Wake));
+        // Export is a transient act begun by a button, handed to the capture thread. The gate
+        // outlives the thread at both ends: a pack asked for before it exists waits for it.
+        let spawn: editor::Spawn = {
+            let gate = self.export_gate.clone();
+            let telemetry = self.telemetry.clone();
+            Arc::new(move |task| {
+                let CaptureTask::ExportPack {
+                    sample_rate,
+                    destination,
+                } = task
+                else {
+                    return;
+                };
+                match destination.or_else(pack::root) {
+                    Some(root) => gate.request_export(sample_rate, root),
+                    None => telemetry.publish_export(telemetry::Export::NoDestination),
+                }
+            })
+        };
+        editor::create(self.params.clone(), self.telemetry.clone(), spawn, wake)
     }
 
     fn activate(
@@ -717,12 +962,40 @@ impl Plugin for MxmModelDrums {
         self.engine.reset();
         self.engine
             .reset_output_destinations(&self.output_destinations());
+        // **An activation supersedes everything asked before it**: a kit still rendering was made
+        // for the rate and the patch as they were, and `refresh_captures` installs the current one.
+        self.asked = false;
+        self.engagement = self.engagement.wrapping_add(1);
+        self.bank.drain();
+        self.refresh_captures();
+        // Spawned here, not at construction, so a host's scan never starts a thread; once only, as
+        // the rate travels with each request.
+        if self.worker.is_none() {
+            let builder = self.builder.clone();
+            let library: capture_worker::Library = Arc::new(move || {
+                builder.lock().map_or_else(
+                    |_| ModelLibrary::new(48_000.0),
+                    |builder| builder.library.clone(),
+                )
+            });
+            self.worker = Some(capture_worker::CaptureWorker::spawn(
+                &self.export_gate,
+                capture_worker::Inputs {
+                    params: self.params.clone(),
+                    bank: self.bank.clone(),
+                    telemetry: self.telemetry.clone(),
+                    library,
+                },
+            ));
+        }
         true
     }
 
     fn reset(&mut self) {
         self.engine.reset();
         self.parts = PartState::new();
+        // A hit the editor asked for before the reset is pending input, cleared with the rest.
+        let _ = self.telemetry.take_audition();
         self.engine
             .reset_output_destinations(&self.output_destinations());
     }
@@ -738,7 +1011,15 @@ impl Plugin for MxmModelDrums {
         self.telemetry.tempo.publish(tempo);
         let samples = buffer.samples();
         let output = buffer.as_slice();
+        self.service_captures();
         let mut next_event = context.next_event();
+        // The slots the editor asked to hear, struck at the buffer's first sample as a note would be;
+        // a callback of no frames has no first sample, so it leaves the request for the next.
+        let mut audition = if samples > 0 {
+            self.telemetry.take_audition()
+        } else {
+            0
+        };
 
         for block_start in (0..samples).step_by(INTERNAL_BLOCK) {
             self.refresh_block();
@@ -749,17 +1030,30 @@ impl Plugin for MxmModelDrums {
             while index < block_end {
                 // Collect and resolve only at event offsets: an event-free sample changes no
                 // ownership, so it does not pay for the bounded group.
-                let events = if next_event.is_some_and(|event| event.timing() as usize <= index) {
-                    let mut events = EventGroup::new();
-                    while let Some(event) = next_event {
-                        if event.timing() as usize > index {
-                            break;
+                let due = next_event.is_some_and(|event| event.timing() as usize <= index);
+                let events = if due || audition != 0 {
+                    let mut resolved = if due {
+                        let mut events = EventGroup::new();
+                        while let Some(event) = next_event {
+                            if event.timing() as usize > index {
+                                break;
+                            }
+                            self.handle_developer_event(event);
+                            events.collect(event);
+                            next_event = context.next_event();
                         }
-                        self.handle_developer_event(event);
-                        events.collect(event);
-                        next_event = context.next_event();
+                        self.resolve_events(&events)
+                    } else {
+                        ResolvedEvents {
+                            triggers: TriggerGroup::new(),
+                            chokes: 0,
+                            panic: false,
+                        }
+                    };
+                    for slot in (0..SLOT_COUNT).filter(|slot| audition & (1 << slot) != 0) {
+                        resolved.triggers.push(slot, AUDITION_VELOCITY);
                     }
-                    let resolved = self.resolve_events(&events);
+                    audition = 0;
                     self.refresh_strikes();
                     Some(resolved)
                 } else {
@@ -812,6 +1106,12 @@ impl ClapPlugin for MxmModelDrums {
         ClapFeature::Drum,
         ClapFeature::Stereo,
     ];
+
+    /// Each Kit slot's name on its key, so a host's drum lanes read as the slots do
+    /// (`slot_names::HostNames`).
+    fn note_names(&self) -> Option<Arc<dyn ClapNoteNames>> {
+        Some(Arc::new(slot_names::HostNames(self.params.clone())))
+    }
 }
 
 impl Vst3Plugin for MxmModelDrums {
@@ -1123,7 +1423,7 @@ mod through_process {
         fn plugin_api(&self) -> PluginApi {
             PluginApi::Clap
         }
-        fn execute(&self, _task: ()) {}
+        fn execute(&self, _task: CaptureTask) {}
         fn set_latency_samples(&self, _samples: u32) {}
         fn set_current_voice_capacity(&self, _capacity: u32) {}
     }
@@ -1139,8 +1439,8 @@ mod through_process {
         fn plugin_api(&self) -> PluginApi {
             PluginApi::Clap
         }
-        fn execute_background(&self, _task: ()) {}
-        fn execute_gui(&self, _task: ()) {}
+        fn execute_background(&self, _task: CaptureTask) {}
+        fn execute_gui(&self, _task: CaptureTask) {}
         fn transport(&self) -> &Transport {
             &self.transport
         }
@@ -1202,15 +1502,20 @@ mod through_process {
 
     /// One `process()` call of `FRAMES`, striking Kit `notes` at sample 0.
     fn render(plugin: &mut MxmModelDrums, notes: &[u8]) -> Rendered {
+        render_frames(plugin, notes, FRAMES)
+    }
+
+    /// [`render`] of `frames`, as few as none.
+    fn render_frames(plugin: &mut MxmModelDrums, notes: &[u8], frames: usize) -> Rendered {
         let ports = if plugin.multi_output { SLOT_COUNT } else { 0 };
-        let mut left = vec![0.0_f32; FRAMES];
-        let mut right = vec![0.0_f32; FRAMES];
-        let mut individual = vec![vec![0.0_f32; FRAMES]; ports];
+        let mut left = vec![0.0_f32; frames];
+        let mut right = vec![0.0_f32; frames];
+        let mut individual = vec![vec![0.0_f32; frames]; ports];
         {
             let mut main = Buffer::default();
             // SAFETY: the slices outlive the buffers, which are dropped at the end of this block.
             unsafe {
-                main.set_slices(FRAMES, |channels| {
+                main.set_slices(frames, |channels| {
                     channels.clear();
                     channels.push(left.as_mut_slice());
                     channels.push(right.as_mut_slice());
@@ -1223,7 +1528,7 @@ mod through_process {
                     let mut buffer = Buffer::default();
                     // SAFETY: as above.
                     unsafe {
-                        buffer.set_slices(FRAMES, move |channels| {
+                        buffer.set_slices(frames, move |channels| {
                             channels.clear();
                             channels.push(port);
                         });
@@ -1353,6 +1658,265 @@ mod through_process {
                 want * centre
             );
         }
+    }
+
+    /// A slot the editor asks to hear (`Telemetry::request_audition`) is struck at the next
+    /// buffer's first sample, as a Kit hit at `AUDITION_VELOCITY` is, and the request is taken.
+    #[test]
+    fn a_slot_asked_to_be_heard_is_struck_at_the_next_buffer() {
+        // SAFETY: exclusive test ownership.
+        let mut plugin = activated(1, |params| unsafe {
+            params.slots[0].level._internal_set_plain_value(1.0);
+        });
+        plugin.telemetry.request_audition(0);
+        // A host's callback of no frames first: it has no sample to strike at, so it leaves the
+        // request for the next (the review's round 2).
+        let _ = render_frames(&mut plugin, &[], 0);
+        let rendered = render(&mut plugin, &[]);
+        let mut kick = mxm_model_drums_dsp::SynthKick::new(
+            mxm_model_drums_dsp::kit::kick_24_open::reference(),
+            f64::from(SAMPLE_RATE),
+        );
+        kick.strike(f64::from(AUDITION_VELOCITY));
+        let mut want = vec![0.0f32; FRAMES];
+        kick.render(&mut want);
+        let centre = std::f32::consts::FRAC_PI_4.cos();
+        assert!(want.iter().any(|v| v.abs() > 0.01), "the reference sounds");
+        for (got, want) in rendered.main[0].iter().zip(&want) {
+            assert!(
+                (got - want * centre).abs() <= 1e-6,
+                "{got} not {}",
+                want * centre
+            );
+        }
+        assert_eq!(plugin.telemetry.take_audition(), 0, "the request was taken");
+    }
+
+    /// A reset clears a hit asked for before it, as it clears every pending event.
+    #[test]
+    fn a_reset_drops_a_slot_asked_to_be_heard() {
+        // SAFETY: exclusive test ownership.
+        let mut plugin = activated(1, |params| unsafe {
+            params.slots[0].level._internal_set_plain_value(1.0);
+        });
+        plugin.telemetry.request_audition(0);
+        plugin.reset();
+        assert!(
+            silent(&render(&mut plugin, &[]).main[0]),
+            "nothing sounds after the reset"
+        );
+    }
+
+    /// Slot 1's kick alone, at Level unity, the other fifteen Off: a debug build captures it
+    /// quickly.
+    fn the_kick_alone(params: &MxmModelDrumsParams) {
+        for (slot, params) in params.slots.iter().enumerate() {
+            // SAFETY: exclusive test ownership; no process or GUI thread exists.
+            unsafe {
+                if slot == 0 {
+                    params.level._internal_set_plain_value(1.0);
+                } else {
+                    params.model._internal_set_plain_value(0);
+                }
+            }
+        }
+    }
+
+    /// Resample engaged when the plugin activates plays the capture from the first callback: a
+    /// Kit hit is the capture at its velocity's level, through Pan's centre.
+    #[test]
+    fn resample_engaged_at_activation_plays_the_capture() {
+        let mut plugin = activated(1, |params| {
+            the_kick_alone(params);
+            // SAFETY: as above.
+            unsafe { params.resample._internal_set_plain_value(true) };
+        });
+        assert!(plugin.engine.is_frozen(), "activation captured it");
+        let kit = mxm_model_drums_dsp::capture::capture_kit(
+            &capture_patches(&plugin.params),
+            SAMPLE_RATE,
+            plugin.library(),
+        )
+        .expect("a kit");
+        let rendered = render(&mut plugin, &[36]);
+        let gain = mxm_model_drums_dsp::capture::velocity_gain(ModelId::KICK_24_OPEN, 0.8);
+        let centre = std::f32::consts::FRAC_PI_4.cos();
+        let captured = kit.slot(0).samples();
+        assert!(
+            captured.iter().any(|v| v.abs() > 0.01),
+            "the capture sounds"
+        );
+        for (got, want) in rendered.main[0].iter().zip(captured) {
+            let want = want * gain * centre;
+            assert!((got - want).abs() <= 1e-6, "{got} not {want}");
+        }
+    }
+
+    /// **A reactivation at the same rate captures a patch that moved** (the review's second
+    /// finding: a state restored between two activations), and keeps the kit of one that did not.
+    #[test]
+    fn a_same_rate_reactivation_captures_a_changed_patch() {
+        let mut plugin = activated(1, |params| {
+            the_kick_alone(params);
+            // SAFETY: exclusive test ownership; no process or GUI thread exists.
+            unsafe { params.resample._internal_set_plain_value(true) };
+        });
+        let first = plugin.telemetry.frozen().expect("frozen at activation");
+        let heard = |plugin: &MxmModelDrums| {
+            let engagement = plugin.telemetry.frozen().expect("frozen");
+            plugin
+                .export_gate
+                .heard_for(engagement)
+                .expect("remembered")[0]
+                .model
+        };
+        assert_eq!(heard(&plugin), ModelId::KICK_24_OPEN);
+        let reactivate = |plugin: &mut MxmModelDrums| {
+            assert!(plugin.activate(
+                &MxmModelDrums::AUDIO_IO_LAYOUTS[1],
+                &BufferConfig {
+                    sample_rate: SAMPLE_RATE,
+                    min_buffer_size: Some(1),
+                    max_buffer_size: 4096,
+                    process_mode: ProcessMode::Realtime,
+                },
+                &mut Activation,
+            ));
+        };
+        reactivate(&mut plugin);
+        let second = plugin.telemetry.frozen().expect("still frozen");
+        assert_ne!(second, first, "the kit is this engage's now");
+        assert_eq!(
+            heard(&plugin),
+            ModelId::KICK_24_OPEN,
+            "the unchanged patch's, kept"
+        );
+
+        // SAFETY: as above.
+        unsafe {
+            plugin.params.slots[0]
+                .model
+                ._internal_set_plain_value(i32::from(ModelId::SNARE_14_A.0));
+        }
+        reactivate(&mut plugin);
+        assert_eq!(
+            heard(&plugin),
+            ModelId::SNARE_14_A,
+            "the changed patch captured again"
+        );
+        let kit = mxm_model_drums_dsp::capture::capture_kit(
+            &capture_patches(&plugin.params),
+            SAMPLE_RATE,
+            plugin.library(),
+        )
+        .expect("a kit");
+        let rendered = render(&mut plugin, &[36]);
+        let gain = mxm_model_drums_dsp::capture::velocity_gain(ModelId::SNARE_14_A, 0.8);
+        let centre = std::f32::consts::FRAC_PI_4.cos();
+        for (got, want) in rendered.main[0].iter().zip(kit.slot(0).samples()) {
+            let want = want * gain * centre;
+            assert!((got - want).abs() <= 1e-6, "{got} not {want}");
+        }
+    }
+
+    /// **A kit from an earlier engage is never installed** (the drum machine's test): engaged, a
+    /// kit lands for the patch as it was; off, an edit and on again before `process` takes it, and
+    /// it is refused, the new engage asks for the edited patch, and only its answer installs.
+    #[test]
+    fn a_kit_from_an_earlier_engage_is_never_installed() {
+        let mut plugin = activated(1, the_kick_alone);
+        // Stopped and joined: this test stands in for it.
+        plugin.worker = None;
+        // SAFETY: exclusive test ownership; no process or GUI thread exists.
+        unsafe { plugin.params.resample._internal_set_plain_value(true) };
+        render(&mut plugin, &[]);
+        let first = plugin
+            .telemetry
+            .take_capture_request()
+            .expect("the engage asked");
+        let old = mxm_model_drums_dsp::capture::capture_kit(
+            &capture_patches(&plugin.params),
+            first.sample_rate,
+            plugin.library(),
+        )
+        .expect("a kit");
+        plugin.bank.publish(old.answering(first.engagement));
+
+        // SAFETY: as above.
+        unsafe { plugin.params.resample._internal_set_plain_value(false) };
+        render(&mut plugin, &[]);
+        // SAFETY: as above.
+        unsafe {
+            plugin.params.slots[0]
+                .model
+                ._internal_set_plain_value(i32::from(ModelId::SNARE_14_A.0));
+            plugin.params.resample._internal_set_plain_value(true);
+        }
+        render(&mut plugin, &[]);
+        assert!(
+            !plugin.engine.is_frozen(),
+            "the old patch's kit was installed"
+        );
+        let second = plugin
+            .telemetry
+            .take_capture_request()
+            .expect("the new engage asked for the edited patch");
+        assert_ne!(second.engagement, first.engagement);
+
+        // Stand in for the worker, which frees what was retired before it renders.
+        plugin.bank.drain();
+        let new = mxm_model_drums_dsp::capture::capture_kit(
+            &capture_patches(&plugin.params),
+            second.sample_rate,
+            plugin.library(),
+        )
+        .expect("a kit");
+        plugin.bank.publish(new.answering(second.engagement));
+        render(&mut plugin, &[]);
+        assert!(plugin.engine.is_frozen(), "the edited patch's kit installs");
+    }
+
+    /// **One capture per engage**: editing while frozen asks for no render (installing one cuts
+    /// every hit, so a knob sweep would crackle through the kit); off and on again does.
+    #[test]
+    fn an_edit_while_frozen_renders_nothing_at_all() {
+        let mut plugin = activated(1, |params| {
+            the_kick_alone(params);
+            // SAFETY: exclusive test ownership; no process or GUI thread exists.
+            unsafe { params.resample._internal_set_plain_value(true) };
+        });
+        assert!(plugin.engine.is_frozen(), "activation captured it");
+        plugin.worker = None;
+        let _ = plugin.telemetry.take_capture_request();
+        for step in 0..4 {
+            // SAFETY: as above.
+            unsafe {
+                let controls = plugin.params.slots[0].controls.all();
+                controls[1]._internal_set_plain_value(-1.0 + 0.5 * step as f32);
+                controls[2]._internal_set_plain_value(0.25 * step as f32);
+            }
+            render(&mut plugin, &[36]);
+            assert_eq!(
+                plugin.telemetry.take_capture_request(),
+                None,
+                "step {step} asked for a re-render while frozen"
+            );
+        }
+        // SAFETY: as above.
+        unsafe { plugin.params.resample._internal_set_plain_value(false) };
+        render(&mut plugin, &[]);
+        assert!(!plugin.engine.is_frozen(), "disengaging is immediate");
+        // SAFETY: as above.
+        unsafe { plugin.params.resample._internal_set_plain_value(true) };
+        render(&mut plugin, &[]);
+        assert_eq!(
+            plugin
+                .telemetry
+                .take_capture_request()
+                .map(|request| request.sample_rate),
+            Some(SAMPLE_RATE),
+            "re-engaging is what picks the edits up"
+        );
     }
 
     /// A slot set to the snare plays the snare's reference through `process()`, at Level unity.

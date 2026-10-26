@@ -1,0 +1,533 @@
+//! Writing the kit out as a sample pack: the drum machine's (its plan §4.7, D9), with model drums'
+//! models.
+//!
+//! Sixteen 24-bit WAV one-shots and a manifest, in a flat folder a tracker or a hardware sampler
+//! can import without being told anything. This is the half of Resample that leaves the plugin,
+//! and it lives here rather than in the DSP crate, which never touches a file.
+//!
+//! # What lands in a file
+//!
+//! A frozen slot is heard as its capture, then its Tune and Decay, then Level, Mute, Solo, Pan,
+//! Master and the Level/Pan routes. **The pack takes that chain up to and including Tune and Decay,
+//! and stops there.** Those two are the one-shot somebody shaped and
+//! auditioned; everything after them is monitoring balance belonging to whatever plays the pack
+//! next. So every file is at unity gain and centred, a muted slot still exports, and moving a
+//! fader cannot change an exported byte.
+//!
+//! # Never overwriting, on three platforms
+//!
+//! Sixteen files and a manifest can fail halfway, which per-file atomicity does not prevent. The
+//! pack is written into a uniquely named sibling directory and committed by **one directory
+//! rename onto a path that does not exist** — a name already taken simply takes the next one. So
+//! there is nothing to roll back, and the rename means the same thing on Windows, Linux and
+//! macOS, which a rename over an existing directory would not.
+
+use std::path::{Path, PathBuf};
+
+use mxm_audio_file::{Bits, Target};
+use mxm_model_drums_dsp::capture::{
+    CaptureVoice, DECAY, KitCapture, Retrigger, TUNE, playback_semitones,
+};
+use mxm_model_drums_dsp::engine::SlotPatch;
+use mxm_model_drums_dsp::{SLOT_COUNT, note_for_slot};
+
+/// What a slot's model is called in a pack's file names and manifest: its label.
+fn label(patch: &SlotPatch) -> &'static str {
+    crate::params::available(patch.model).map_or("slot", |spec| spec.label)
+}
+
+/// The folder packs are written into, under `data_local`.
+///
+/// Collection content, so the platform's local data directory rather than the roaming config
+/// one — the same rule that puts `mxm/impulses` there, and for the same reason: a pack is audio
+/// and audio should not follow a Windows profile around.
+#[must_use]
+pub fn root_under(data_local: Option<PathBuf>) -> Option<PathBuf> {
+    data_local.map(|dir| dir.join("mxm").join("sample-packs"))
+}
+
+/// This user's sample-pack folder; `None` where the platform has no local data directory.
+///
+/// The root is resolved once and injected, exactly as the preset library's and the impulses
+/// folder's are, so a test never writes into the folder of whoever ran it.
+#[must_use]
+pub fn root() -> Option<PathBuf> {
+    root_under(dirs::data_local_dir())
+}
+
+/// Why a pack could not be written.
+#[derive(Debug)]
+pub enum PackError {
+    /// The platform has no local data directory, so there is nowhere to put a pack.
+    NoDestination,
+    /// Every slot was `Off`, so there is nothing to export.
+    Empty,
+    /// Encoding refused the audio, which `mxm-audio-file` does for a non-finite sample.
+    Encode(String),
+    /// The file system refused.
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for PackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoDestination => write!(f, "this platform has no local data folder to write to"),
+            Self::Empty => write!(f, "every slot is Off, so there is nothing to export"),
+            Self::Encode(why) => write!(f, "the audio could not be encoded: {why}"),
+            Self::Io(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl From<std::io::Error> for PackError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+/// What a finished pack contains, for the editor to report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Written {
+    /// Where the pack landed.
+    pub directory: PathBuf,
+    /// How many one-shots it holds.
+    pub files: usize,
+    /// How many samples clipped, summed over the pack.
+    ///
+    /// Reported rather than prevented: `mxm-audio-file` counts them and a silently clipped pack
+    /// is worse than one that says so. Nothing is normalised — §4.1 forbids a hidden limiter in
+    /// the audio path and a file is no different.
+    pub clipped: usize,
+}
+
+/// Renders one slot's exported one-shot: the capture, with its Tune and Decay applied.
+///
+/// Reuses the reader the frozen kit plays through, so the file is the sound rather than a second
+/// implementation of it. At the capture's own level: the pack is the instrument, not a performance
+/// of it.
+#[must_use]
+pub fn one_shot(capture: &KitCapture, slot: usize, patch: &SlotPatch) -> Vec<f32> {
+    let slot_capture = capture.slot(slot);
+    if slot_capture.is_empty() {
+        return Vec::new();
+    }
+    let semitones = playback_semitones(slot_capture.model(), patch.controls[TUNE], 0.0);
+    let mut voice = CaptureVoice::new();
+    voice.trigger(
+        slot_capture,
+        1.0,
+        patch.controls[DECAY],
+        semitones,
+        Retrigger::Restart,
+        1.0,
+    );
+    // Tuning down lengthens the read, so the buffer cannot be sized from the capture alone.
+    let rate = 2.0_f32.powf(semitones / 12.0);
+    let bound = ((slot_capture.len() as f32 / rate.max(0.01)).ceil() as usize) + 1;
+    let mut out = Vec::with_capacity(bound);
+    while voice.is_active() && out.len() < bound {
+        out.push(voice.process(slot_capture));
+    }
+    out
+}
+
+/// A file-system-safe name for a model's public label.
+#[must_use]
+pub fn slug(label: &str) -> String {
+    let mut out = String::with_capacity(label.len());
+    let mut last_dash = true;
+    for ch in label.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.extend(ch.to_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.is_empty() {
+        "slot".to_owned()
+    } else {
+        out
+    }
+}
+
+/// The manifest that ships beside the audio.
+///
+/// Plain text, because the thing reading it next is a person deciding which file is the kick.
+#[must_use]
+pub fn manifest(
+    kit: &str,
+    capture: &KitCapture,
+    patches: &[SlotPatch; SLOT_COUNT],
+    names: &[Option<String>; SLOT_COUNT],
+) -> String {
+    let mut out = String::new();
+    out.push_str(&format!("{kit}\n"));
+    out.push_str("Exported from mxm-model-drums.\n\n");
+    out.push_str(&format!(
+        "Sample rate: {} Hz, 24-bit WAV\n\n",
+        capture.sample_rate() as u32
+    ));
+    for slot in 0..SLOT_COUNT {
+        let Some(name) = names[slot].as_ref() else {
+            continue;
+        };
+        let label = label(&patches[slot]);
+        // Every slot in the Kit range has a note; the fallback is only so a future slot without
+        // one cannot break the manifest.
+        let note = note_for_slot(slot).map_or_else(|| "-".to_owned(), |note| note.to_string());
+        out.push_str(&format!(
+            "{name}  slot {:02}  note {note}  {label}\n",
+            slot + 1
+        ));
+    }
+    out.push_str(
+        "\nThese are recordings of the instrument, not the instrument. Each one is a single hit \
+         at one strength:\n\
+         a softer or harder hit only scales the file, where the drum would change its tone, and \
+         a cymbal rings for at most eight seconds.\n",
+    );
+    out
+}
+
+/// Writes a pack, and returns where it landed.
+///
+/// **Never call this from an audio thread**: it renders, allocates and touches the file system.
+///
+/// # Errors
+///
+/// [`PackError`] when there is no destination, nothing to export, the audio cannot be encoded, or
+/// the file system refuses. A failure leaves no partial pack at the destination, because the
+/// staging directory is only renamed into place once every file is written.
+pub fn write(
+    root: &Path,
+    kit: &str,
+    capture: &KitCapture,
+    patches: &[SlotPatch; SLOT_COUNT],
+) -> Result<Written, PackError> {
+    let rate = capture.sample_rate() as u32;
+    let mut rendered: Vec<(usize, String, Vec<f32>)> = Vec::new();
+    for (slot, patch) in patches.iter().enumerate() {
+        let samples = one_shot(capture, slot, patch);
+        if samples.is_empty() {
+            continue;
+        }
+        let name = format!("{:02}-{}.wav", slot + 1, slug(label(patch)));
+        rendered.push((slot, name, samples));
+    }
+    if rendered.is_empty() {
+        return Err(PackError::Empty);
+    }
+
+    let staging = claim_staging(root, kit)?;
+
+    let mut clipped = 0;
+    let mut names: [Option<String>; SLOT_COUNT] = std::array::from_fn(|_| None);
+    let written = (|| -> Result<usize, PackError> {
+        for (slot, name, samples) in &rendered {
+            let encoded = mxm_audio_file::write(
+                staging.join(name),
+                samples,
+                1,
+                rate,
+                Target::Wav(Bits::TwentyFour),
+            )
+            .map_err(|error| PackError::Encode(format!("{error:?}")))?;
+            clipped += encoded.clipped;
+            names[*slot] = Some(name.clone());
+        }
+        let text = manifest(kit, capture, patches, &names);
+        std::fs::write(staging.join("kit.txt"), text)?;
+        Ok(rendered.len())
+    })();
+
+    let files = match written {
+        Ok(files) => files,
+        Err(error) => {
+            // Nothing reached the destination, so there is nothing to roll back — only the
+            // staging directory to clean up.
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(error);
+        }
+    };
+
+    match commit(root, kit, &staging) {
+        Ok(directory) => Ok(Written {
+            directory,
+            files,
+            clipped,
+        }),
+        Err(error) => {
+            let _ = std::fs::remove_dir_all(&staging);
+            Err(error)
+        }
+    }
+}
+
+/// Makes this write's own staging directory beside the packs, named so no other write's can be: its
+/// process, its thread and a count, claimed by `create_dir`, which refuses one that exists. Two
+/// instances exporting the same kit at once each write their own.
+fn claim_staging(root: &Path, kit: &str) -> Result<PathBuf, PackError> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    std::fs::create_dir_all(root)?;
+    let base = slug(kit);
+    for _ in 0..1_000 {
+        let staging = root.join(format!(
+            ".{base}.{}-{:?}-{}.incomplete",
+            std::process::id(),
+            std::thread::current().id(),
+            WRITES.fetch_add(1, Ordering::Relaxed)
+        ));
+        match std::fs::create_dir(&staging) {
+            Ok(()) => return Ok(staging),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(PackError::Io(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no staging directory could be claimed",
+    )))
+}
+
+/// Renames a finished staging directory to the first free pack name: the kit's, then `-1`, `-2`, …
+/// **An existing pack is never overwritten**, and the name is taken by the rename itself, which
+/// refuses a directory that exists (Windows) or holds anything (Linux, macOS), so a pack another
+/// write committed first only moves this one to the next name. One rename within one file system,
+/// so a destination holds a whole pack or nothing, on all three.
+fn commit(root: &Path, kit: &str, staging: &Path) -> Result<PathBuf, PackError> {
+    let base = slug(kit);
+    for attempt in 0..1_000 {
+        let name = if attempt == 0 {
+            base.clone()
+        } else {
+            format!("{base}-{attempt}")
+        };
+        let directory = root.join(&name);
+        if directory.exists() {
+            continue;
+        }
+        match std::fs::rename(staging, &directory) {
+            Ok(()) => return Ok(directory),
+            // Taken between the look and the rename: the next name.
+            Err(_) if directory.exists() => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(PackError::Io(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "a thousand packs already share this name",
+    )))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use mxm_model_drums_dsp::capture::capture_kit;
+    use mxm_model_drums_dsp::engine::{ModelId, ModelLibrary};
+
+    /// A folder for one test's packs, under the build's own folder (never the real pack folder, and
+    /// never on C:), empty.
+    pub(crate) fn scratch(name: &str) -> PathBuf {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-packs")
+            .join(format!(
+                "{name}-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch root");
+        dir
+    }
+
+    fn patches() -> [SlotPatch; SLOT_COUNT] {
+        let mut patches = [SlotPatch {
+            model: ModelId::OFF,
+            ..SlotPatch::default()
+        }; SLOT_COUNT];
+        patches[0].model = ModelId::SNARE_14_A;
+        patches[1].model = ModelId::HIHAT_CLOSED;
+        patches
+    }
+
+    fn kit(patches: &[SlotPatch; SLOT_COUNT]) -> KitCapture {
+        capture_kit(patches, 48_000.0, ModelLibrary::new(48_000.0)).expect("a kit")
+    }
+
+    const SNARE: &str = "01-big-red-snare-14-a.wav";
+
+    #[test]
+    fn a_pack_holds_one_file_per_sounding_slot_and_a_manifest() {
+        let root = scratch("files");
+        let patches = patches();
+        let written = write(&root, "Test Kit", &kit(&patches), &patches).expect("a pack");
+        assert_eq!(written.files, 2, "two loaded slots, two files");
+        let mut names: Vec<String> = std::fs::read_dir(&written.directory)
+            .expect("the pack")
+            .map(|entry| {
+                entry
+                    .expect("an entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            vec![
+                SNARE.to_owned(),
+                "02-big-red-hi-hat-closed.wav".to_owned(),
+                "kit.txt".to_owned(),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_existing_pack_is_never_overwritten_and_nothing_partial_is_left() {
+        let root = scratch("twice");
+        let patches = patches();
+        let kit = kit(&patches);
+        let first = write(&root, "Test Kit", &kit, &patches).expect("a pack");
+        let second = write(&root, "Test Kit", &kit, &patches).expect("a second pack");
+        assert_ne!(first.directory, second.directory, "the name was taken");
+        assert!(
+            first.directory.join("kit.txt").exists(),
+            "and the first is untouched"
+        );
+        let leftovers: Vec<_> = std::fs::read_dir(&root)
+            .expect("the root")
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name().to_string_lossy().into_owned();
+                name.contains("incomplete").then_some(name)
+            })
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "staging was cleaned up: {leftovers:?}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The pack stops before Level, Pan, Mute and Solo, so moving them leaves the files identical;
+    /// Tune and Decay, which it takes, change them.
+    #[test]
+    fn the_mix_cannot_change_an_exported_byte_and_tune_and_decay_do() {
+        let root = scratch("mix");
+        let plain = patches();
+        let kit = kit(&plain);
+        let file = |name: &str, patches: &[SlotPatch; SLOT_COUNT]| {
+            let written = write(&root, name, &kit, patches).expect("a pack");
+            std::fs::read(written.directory.join(SNARE)).expect("a file")
+        };
+        let reference = file("plain", &plain);
+        let mut mixed = plain;
+        mixed[0].level = 0.1;
+        mixed[0].pan = -1.0;
+        assert_eq!(file("mixed", &mixed), reference);
+        let mut lower = plain;
+        lower[0].controls[TUNE] = -0.5;
+        assert!(
+            file("lower", &lower).len() > reference.len(),
+            "tuned down is longer"
+        );
+        let mut shorter = plain;
+        shorter[0].controls[DECAY] = -0.5;
+        assert!(
+            file("shorter", &shorter).len() < reference.len(),
+            "a shorter Decay is shorter"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Two writes of one kit at once each claim their own staging and commit a whole pack of their
+    /// own: neither mixes into the other, and nothing is left staged.
+    #[test]
+    fn two_exports_at_once_write_two_whole_packs() {
+        let root = scratch("together");
+        let patches = patches();
+        let kit = std::sync::Arc::new(kit(&patches));
+        let written: Vec<Written> = std::thread::scope(|scope| {
+            let writers: Vec<_> = (0..2)
+                .map(|_| {
+                    let (root, kit) = (&root, kit.clone());
+                    scope.spawn(move || write(root, "Same Kit", &kit, &patches).expect("a pack"))
+                })
+                .collect();
+            writers
+                .into_iter()
+                .map(|w| w.join().expect("joins"))
+                .collect()
+        });
+        assert_ne!(written[0].directory, written[1].directory);
+        for pack in &written {
+            let files = std::fs::read_dir(&pack.directory)
+                .expect("the pack")
+                .count();
+            assert_eq!(
+                files, 3,
+                "two one-shots and the manifest in {:?}",
+                pack.directory
+            );
+        }
+        let staged = std::fs::read_dir(&root)
+            .expect("the root")
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .is_ok_and(|e| e.file_name().to_string_lossy().contains("incomplete"))
+            })
+            .count();
+        assert_eq!(staged, 0, "nothing left staged");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_empty_kit_is_refused_rather_than_written() {
+        let root = scratch("empty");
+        let patches = [SlotPatch {
+            model: ModelId::OFF,
+            ..SlotPatch::default()
+        }; SLOT_COUNT];
+        assert!(matches!(
+            write(&root, "Empty", &kit(&patches), &patches),
+            Err(PackError::Empty)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_manifest_names_every_file_and_says_what_a_pack_is() {
+        let patches = patches();
+        let mut names: [Option<String>; SLOT_COUNT] = std::array::from_fn(|_| None);
+        names[0] = Some(SNARE.to_owned());
+        let text = manifest("Test Kit", &kit(&patches), &patches, &names);
+        assert!(text.contains(SNARE));
+        assert!(text.contains("note 36"), "the kit note map is in it");
+        assert!(text.contains("48000 Hz"));
+        assert!(text.contains("recordings of the instrument, not the instrument"));
+    }
+
+    #[test]
+    fn a_slug_is_file_system_safe() {
+        assert_eq!(slug("Big Red Hi-hat closed"), "big-red-hi-hat-closed");
+        assert_eq!(slug("  ...  "), "slot");
+    }
+
+    #[test]
+    fn the_folder_is_mxm_sample_packs_under_the_local_data_directory() {
+        let base = PathBuf::from("data-local");
+        assert_eq!(
+            root_under(Some(base.clone())),
+            Some(base.join("mxm").join("sample-packs"))
+        );
+        assert_eq!(root_under(None), None);
+    }
+}
