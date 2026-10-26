@@ -1333,7 +1333,10 @@ mod through_process {
     /// and Master unity and centred, is the lone voice times the pan law's centre.
     #[test]
     fn a_kit_hit_through_process_is_the_reference_kick() {
-        let mut plugin = activated(1, |_| {});
+        // SAFETY: exclusive test ownership.
+        let mut plugin = activated(1, |params| unsafe {
+            params.slots[0].level._internal_set_plain_value(1.0);
+        });
         let rendered = render(&mut plugin, &[36]);
         let mut kick = mxm_model_drums_dsp::SynthKick::new(
             mxm_model_drums_dsp::kit::kick_24_open::reference(),
@@ -1352,7 +1355,7 @@ mod through_process {
         }
     }
 
-    /// A slot set to the snare plays the snare's reference through `process()`.
+    /// A slot set to the snare plays the snare's reference through `process()`, at Level unity.
     #[test]
     fn a_kit_hit_through_process_is_the_reference_snare() {
         let mut plugin = activated(1, |params| {
@@ -1361,6 +1364,7 @@ mod through_process {
                 params.slots[0].model._internal_set_plain_value(i32::from(
                     mxm_model_drums_dsp::engine::ModelId::TWF_SNARE.0,
                 ));
+                params.slots[0].level._internal_set_plain_value(1.0);
             }
         });
         let rendered = render(&mut plugin, &[36]);

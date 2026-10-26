@@ -283,6 +283,14 @@ pub const INIT_KIT: [ModelId; SLOT_COUNT] = [
 /// Init's choke groups: the hi-hats choke each other, as the pedal closing an open hat does.
 pub const INIT_CHOKE: [u8; SLOT_COUNT] = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0];
 
+/// Init's levels, dB: each model's in the factory kits that play it untouched, so Init sits in the
+/// kits' balance, its cymbals and hats under its kick and snare (the owner, 2026-10-25: "dont use
+/// automix, you already have the values"; how each was read is in `NOTES.md`).
+pub const INIT_DB: [f32; SLOT_COUNT] = [
+    -1.9, -30.5, -0.2, -35.4, -1.0, -8.7, -19.3, -7.9, -36.3, -9.9, -27.0, -34.7, -7.0, -22.4,
+    -30.0, -29.2,
+];
+
 /// The available model with this ID, if any.
 #[must_use]
 pub fn available(id: ModelId) -> Option<&'static ModelSpec> {
@@ -567,7 +575,7 @@ impl SlotParams {
             // Init: the kit, a model a slot (`INIT_KIT`).
             model: model_param(INIT_KIT[index].0),
             controls: ControlParams::default(),
-            level: gain("Level", 0.0),
+            level: gain("Level", INIT_DB[index]),
             pan: pan_param(),
             mute: BoolParam::new("Mute", false),
             solo: BoolParam::new("Solo", false),
@@ -1050,14 +1058,18 @@ mod tests {
         }
     }
 
-    /// Init: the kit, a model a slot at zero, routes Off, the hi-hats choking each other, nothing
-    /// muted or reassigned.
+    /// Init: the kit, a model a slot at zero at its level, routes Off, the hi-hats choking each
+    /// other, nothing muted or reassigned.
     #[test]
     fn init_is_the_kit_at_its_reference() {
         let params = MxmModelDrumsParams::default();
         for (i, slot) in params.slots.iter().enumerate() {
             assert_eq!(slot.model_id(), INIT_KIT[i]);
             assert!(available(INIT_KIT[i]).is_some(), "slot {}", i + 1);
+            assert_eq!(
+                slot.level.default_plain_value(),
+                util::db_to_gain(INIT_DB[i])
+            );
             for c in slot.controls.all() {
                 assert_eq!(c.default_plain_value(), 0.0);
             }

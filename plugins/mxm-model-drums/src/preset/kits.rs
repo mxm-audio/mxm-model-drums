@@ -4839,6 +4839,7 @@ fn mixed(
 fn init_patches() -> [SlotPatch; SLOT_COUNT] {
     std::array::from_fn(|slot| SlotPatch {
         model: crate::params::INIT_KIT[slot],
+        level: util::db_to_gain(crate::params::INIT_DB[slot]),
         choke_group: crate::params::INIT_CHOKE[slot],
         ..SlotPatch::default()
     })

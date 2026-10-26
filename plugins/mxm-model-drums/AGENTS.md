@@ -59,7 +59,8 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   one. Text accepts the labels, `Off` and decimal IDs; an unavailable ID reads `Unavailable <id>` and
   plays silence.
 - **Init**: Big Rusty's kit, a model a slot on General MIDI's drum notes (`params::INIT_KIT`, the
-  brief's Init assignments; the owner, 2026-10-16), every control at zero, routes Off, the hi-hats
+  brief's Init assignments; the owner, 2026-10-16), each slot at its model's level in the factory
+  kits that play it untouched (`params::INIT_DB`), every control at zero, routes Off, the hi-hats
   in choke group 1, nothing muted or reassigned (a test holds it). Activation builds its sixteen
   models side by side (`ModelLibrary::build`). `output_*` and `midi_channel_*` are instance settings presets never carry.
 

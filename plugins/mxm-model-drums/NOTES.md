@@ -46,7 +46,17 @@ kick or snare that cannot reach its place lowers its whole kit, so they stay in 
 
 **The automix** (the owner: "probably a good idea to save that. An automix function is useful").
 `level_the_kits` measures, places and writes the levels into the design. It stays the only way a
-level is set; a feature for players to use is after the first release (ops' `notes/todo.md`).
+kit's level is set; a feature for players to use is after the first release (ops' `notes/todo.md`).
+
+**Init's levels** (`params::INIT_DB`) are the kits' own, not the automix's (the owner,
+2026-10-25: "did you also fix the cymbal levels on the init patch?", then "dont use automix, you
+already have the values"). Each is the level a factory kit gives its model untouched, in an even
+mix: Open Studio's for eleven of the sixteen, whose kick and snare are Init's. The China 18 is
+Metal Shop's and the 17-inch sizzle crash and 19-inch sizzle ride Sixties Pop's, kits placed as
+Open Studio is (their shared untouched keys sit at the same levels). The stack is Trash Can's
+−38.4 dB raised by the 2.1 dB that kit sits under them (its foot splash −37.6 against −35.5).
+The 14-inch tom is played tuned only: Open Studio's at +2 and +5 semitones, −6.9 and −6.7 dB, put
+it at −7.0 untuned.
 
 ## Variety (2026-10-25)
 
