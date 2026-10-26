@@ -37,14 +37,18 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   layouts.
 - `src/params.rs`: the 651 parameters, their IDs (`slot_ids`, `GLOBAL_IDS`) and text; the available
   models, their labels and their kinds (`made_up_names`).
-- `src/slot_names.rs`: each slot's name, typed or made up, and the host's note names.
-- `src/capture_bank.rs`, `src/capture_worker.rs`, `src/pack.rs`: Resample's handoff to the audio
-  thread, the plugin's own capture thread, and the sample pack, the drum machine's.
+- **What it shares with mxm-drum-machine is mxm-kit's `mxm-drum-shell`** (2026-10-26): the slot
+  names' rules and the host's note names, Resample's capture thread, bank and state machine, the
+  pack's writer, the signals, and the editor's Resample, Export and name box. Here are what only
+  this instrument knows: `src/slot_names.rs`, its slots as the names read them (`DrumSlots`);
+  `src/capture.rs`, its capture, with the builder's library (`Capturer`); `src/pack.rs`, its
+  one-shots (`OneShots`). The rules below hold for both.
 - `src/preset.rs`: `mxm-preset` integration; Init generated from the defaults, and the fifty factory
   kits compiled in from `presets/`, one JSON file a kit. `src/preset/kits.rs` (tests only): the kits'
   design, the generator that writes `presets/`, and their checks.
-- `src/telemetry.rs`: peaks, the latched clip, the developer channel's requests, the tempo, the
-  slots the editor asks to hear, the capture `process` asks for and the last export's outcome.
+- `src/telemetry.rs`: peaks, the latched clip, the developer channel's requests, the tempo, and
+  the shell's `Signals` (the slots the editor asks to hear, the capture `process` asks for, the
+  last export's outcome).
 - `src/editor.rs`: the reflowing editor after the drum machine's — the cards as layout trees, the
   slot rows, the model's knobs and their route rows, the sound display, the kit-wide output row;
   `src/editor/binding.rs` re-exports the collection's one binding; `src/editor/tests.rs` its checks.
@@ -122,34 +126,34 @@ prenamed in the presets"), its rules kept:
 The drum machine's (the owner, 2026-10-26: "It does not have the resample feature to make sample
 packs"), its rules kept, the engine's half in the DSP's `capture`:
 
-- `resample` is off in Init and every kit; no kit engages it. `refresh_captures` runs in `activate`,
+- `resample` is off in Init and every kit; no kit engages it. `Resample::activate` runs in `activate`,
   never in `process`; a failed capture leaves the instrument live.
 - **One capture per engage**: nothing re-renders while engaged, as installing a kit cuts sound. To
   change a frozen kit: off, edit, on. Tune and Decay (Controls 1 and 2) stay live, read at the
   strike with their routes; Level, Pan and their routes, after the capture, as live.
 - **Export writes the kit heard, under its name**: the patches its kit was captured from and the
-  kit's name then (`capture_worker::Heard`, the engage `Telemetry::frozen` names), Tune and Decay
+  kit's name then (`mxm_drum_shell::capture::Heard`, the engage `Signals::frozen` names), Tune and Decay
   as set now, never an edit or a kit loaded since. **An activation keeps a kit at its rate whose patch has not moved** and
   captures one that has, as a state restored between two activations.
-- **A capture renders with a clone of the builder's library** (`MxmModelDrums::library`), so a
-  model a slot plays is not built again; a missing one is built in the clone.
-- Running toggles go to `capture_worker::CaptureWorker`, one thread per instance joined in its
+- **A capture renders with a clone of the builder's library** (`capture::Library`, built in
+  `Default`), so a model a slot plays is not built again; a missing one is built in the clone.
+- Running toggles go to the shell's `CaptureWorker` (`mxm_drum_shell::capture`), one thread per instance joined in its
   `Drop`. **Never use nice-plug's `AsyncExecutor::execute_background`; `task_executor` stays a
   no-op** (a GUI task only wakes the host).
-- `service_captures` is a pointer swap with no allocation, lock or drop. `CaptureBank` hands kits
+- `Resample::service` (the shell's, from `process`) is a pointer swap with no allocation, lock or drop. The shell's `CaptureBank` hands kits
   over by ownership and keeps two retired slots. Only a kit carrying the current engage number
-  (`MxmModelDrums::engagement`) and rate installs; the worker abandons overtaken renders.
-- A test standing in for the worker stops it first (`plugin.worker = None`).
+  (`Resample::engagement`) and rate installs; the worker abandons overtaken renders.
+- A test standing in for the worker stops it first (`plugin.resample.worker = None`).
 - `pack.rs` writes 24-bit WAV one-shots and a manifest through mxm-kit's `mxm-audio-file`, never
   `mxm-audio-file-decode`. Files stop before the mix: the capture's level, centred, Tune and Decay
   applied (`the_mix_cannot_change_an_exported_byte_and_tune_and_decay_do`). A pack's rate is fixed
-  (`editor::PACK_SAMPLE_RATE`); the capture that plays follows the host.
+  (`mxm_drum_shell::editor::PACK_SAMPLE_RATE`); the capture that plays follows the host.
 - **Export requires Resample's kit installed**: disabled, with its reason, while Resample is off or
-  still recording (`editor::export_blocked`), and refused by the capture thread too
-  (`capture_worker::EXPORT_NOT_READY`), as the parameters may not be what will play. It runs on the
-  capture thread through `capture_worker::Gate`, and picks its folder through `mxm_ui::offthread`.
+  still recording (`mxm_drum_shell::editor::export_blocked`), and refused by the capture thread too
+  (`mxm_drum_shell::capture::EXPORT_NOT_READY`), as the parameters may not be what will play. It runs on the
+  capture thread through the shell's `Gate`, and picks its folder through `mxm_ui::offthread`.
 - **The capture thread stops for teardown at every step**: waiting for the builder's library
-  (`capture_worker::Library`, its lock tried in short steps), between the batches of models a
+  (`capture::Capture`'s library, its lock tried in short steps), between the batches of models a
   capture's start builds, a batch the machine's cores' worth (`KitCaptureInProgress::begin_until`),
   between chunks of a render and of a one-shot, and every mebibyte of a pack's files
   (`pack::write_until`, the staging removed). What a teardown can wait for is one batch of builds,
@@ -157,11 +161,11 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
   mebibyte written. **A pack is written one slot at a time**, each one-shot's buffer reserved
   fallibly (`PackError::Allocation`), as a slot read slowly can be long. A kit named for a Windows device (`CON`, `AUX`,
   `COM1`, …) takes `-kit` (`pack::slug`).
-- **A capture thread that could not start is said** (`Telemetry::capture_unavailable`): Resample
+- **A capture thread that could not start is said** (`Signals::capture_unavailable`): Resample
   stays live and correct, and Export is disabled with why.
 - **A test writes its packs under the build's own folder** (`pack::tests::scratch`): never the real
   pack root, never on C:. An existing pack is never overwritten, and each write stages in a
-  directory of its own (`pack::claim_staging`) whose rename takes the name, so two instances
+  directory of its own (the shell's `pack`) whose rename takes the name, so two instances
   exporting at once write two whole packs.
 
 ## Reading the parameters
@@ -182,10 +186,10 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
   Skin, Ring and a decay each), Noise (Noise, Noise decay), Envelopes & tone (Decay, Tone), Output
   (Level, Pan, Output, All slots, Choke group, MIDI channel). The app bar: presets, the meter,
   Master, zoom, theme, and Resample with Export samples, the last a narrow bar folds into `…`
-  (`resample_menu_items`), sized from the wider label (`resample_pair_width`). One page at the
+  (`mxm_drum_shell::editor::menu_items`), sized from the wider label (`mxm_drum_shell::editor::pair_width`). One page at the
   opening size.
 - **The name box** is first in the slot row, in place of the number, about eight letters wide
-  (`slot_name_width`) and cut beyond; a slot with nothing to call it shows its number. It is a cursor
+  (`mxm_drum_shell::editor::name_width`) and cut beyond; a slot with nothing to call it shows its number. It is a cursor
   stop (`SLOT_NAME_KEYS`): double-click or OPEN types, Enter keeps, Escape (BACK) cancels, and the
   hover says the whole name, the slot and its note or channel.
 - **The panel names a control by the model; the host by its number.** A knob paints the model's name
@@ -203,7 +207,7 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
 - **A click on a slot's model name, or OPEN with the cursor on it, selects the slot and strikes
   it**, to hear it while editing (the owner, 2026-10-26; Enter rather than a key of its own, [NOTES.md
   § Hearing a slot](NOTES.md#hearing-a-slot-from-the-editor-2026-10-26)): at `AUDITION_VELOCITY`,
-  through `Telemetry::request_audition`, which `process` strikes at its next buffer's first sample
+  through `Signals::request_audition`, which `process` strikes at its next buffer's first sample
   as a hit on that slot (a buffer of no frames leaves it for the next; `reset` drops it); the editor's GUI task wakes a host that let the plugin sleep (nice-plug's
   process wake). The model names are cursor stops (`SLOT_MODEL_KEYS`), as the name boxes are; the
   cursor opens on slot 1's name, so the keyboard check proves its edit on slot 1's Mute. Held by `a_click_or_open_on_a_model_name_selects_and_strikes_its_slot` and
@@ -251,8 +255,8 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 - `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`; its length is the
   longer of seven seconds and what the frozen hits have left to read (`Engine::frozen_tail_frames`:
   a capture runs to eight seconds, and Tune down reads it slower).
-- **Captures are rendered on the plugin's own capture thread** (`capture_worker`), asked for by one
-  relaxed store in `process` (`Telemetry::request_capture`) and handed back through `CaptureBank`'s
+- **Captures are rendered on the plugin's own capture thread** (`mxm_drum_shell::capture`), asked for by one
+  relaxed store in `process` (`Signals::request_capture`) and handed back through `CaptureBank`'s
   pointer swaps; the plugin's drop stops and joins it.
 - **Subnormals are flushed to zero around every process call** (nice-plug's
   `unsafe_flush_denormals`, the host's setting restored after; 2026-10-25): a voice's fading
@@ -303,7 +307,9 @@ each slot on exactly its port, a Kit hit equal to the reference kick through the
 Master, Mute and Solo on the slot ports. The slot names' (Init's made-up names, typed names, a kit
 load and Init emptying them, the canonical field restored through the wrapper, the host's note
 names) and Resample's (engaged at activation playing the capture, a kit of an earlier engage never
-installing, an edit while frozen rendering nothing, the bank, the worker and the pack).
+installing, an edit while frozen rendering nothing, a same-rate reactivation capturing a changed
+patch, the capture itself, its one-shots and an Export through the shell's thread); the bank, the
+thread, the state machine and the pack's writer are tested in `mxm-drum-shell`.
 
 # Child DOX Index
 

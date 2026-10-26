@@ -108,7 +108,7 @@ text either, and a kit naming its slots would need the shared preset format to c
 
 The owner: "It does not have the resample feature to make sample packs." The drum machine's
 design (its `NOTES.md`, *Resample is an instance setting*, and its plan §4.7), ported, the DSP's
-half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `capture_bank`, `capture_worker`,
+half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `mxm_drum_shell::bank`, the shell's capture thread (`mxm_drum_shell::capture`),
 `pack` and the app bar's pair. What differs, and why:
 
 - **The models are not built again.** A capture renders with a clone of the builder's library,
@@ -172,6 +172,13 @@ half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `capture_bank`, `c
   45 s, and so does the build before this day's work (`3af4ae4`, validated the same day): it plays
   Init at every rate from 1 kHz to 768 kHz, and the builder builds Init's sixteen models again at
   each, so it is not this change's; left for its own fix.
+- **The plugin side, shared with the drum machine** (the owner, 2026-10-26: "model drums and drum
+  machine be refactored to share more code?", then "yes, commit it and start"; the workspace's
+  `ops/plans/plan-drum-shell.md`): what the two copies had the same moved to mxm-kit's
+  `mxm-drum-shell`. What only model drums knows stays here: its capture with the builder's library
+  (the closure that waits for the builder's lock in short steps), its one-shots through its reader
+  (the rate fixed at the strike, thirteen readers), its Resample help. No behaviour moved: every
+  remaining test kept its assertions; the generic ones are the shell's now.
 - **The worker's tests use a library with their model already built**, as the builder's is:
   teardown is bounded by a render's chunk, and a model's build inside a capture's start is not
   (`dropping_the_worker_stops_it_promptly_even_mid_capture`).

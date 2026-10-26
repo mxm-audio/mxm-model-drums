@@ -47,7 +47,7 @@ fn drive<'a>(
             nav,
             // No host here, so no executor: Export draws disabled, as it does with Resample off.
             None,
-            &|slot| telemetry.request_audition(slot),
+            &|slot| telemetry.signals.request_audition(slot),
         );
     }
 }
@@ -985,12 +985,20 @@ fn a_click_or_open_on_a_model_name_selects_and_strikes_its_slot() {
     }
 
     click(&session, &mut panel, spot(SLOT_MODEL_KEYS[2]).rect.center());
-    assert_eq!(telemetry.take_audition(), 1 << 2, "a click strikes slot 3");
+    assert_eq!(
+        telemetry.signals.take_audition(),
+        1 << 2,
+        "a click strikes slot 3"
+    );
 
     // The click put the cursor on the name; OPEN strikes it again.
     session.frame(&mut panel, press(open, none));
     session.frame(&mut panel, Vec::new());
-    assert_eq!(telemetry.take_audition(), 1 << 2, "OPEN strikes slot 3");
+    assert_eq!(
+        telemetry.signals.take_audition(),
+        1 << 2,
+        "OPEN strikes slot 3"
+    );
     drop(panel);
     assert_eq!(state.0, 2, "and selects it");
 
@@ -1006,7 +1014,7 @@ fn a_click_or_open_on_a_model_name_selects_and_strikes_its_slot() {
     session.frame(&mut panel, press(open, none));
     session.frame(&mut panel, Vec::new());
     assert_eq!(
-        telemetry.take_audition(),
+        telemetry.signals.take_audition(),
         0,
         "OPEN on a knob strikes nothing"
     );
@@ -1079,24 +1087,5 @@ fn open_on_a_slots_name_types_a_name_and_back_cancels_one() {
         crate::slot_names::shown(&params)[0].as_deref(),
         Some("bd1"),
         "emptied, it is called what it is again"
-    );
-}
-
-/// Export waits for the kit heard and says why (the whole review): off, still recording, ready,
-/// and a capture thread that never started.
-#[test]
-fn export_waits_for_the_kit_heard_and_says_why() {
-    let params = MxmModelDrumsParams::default();
-    let telemetry = Telemetry::shared();
-    assert_eq!(export_blocked(&params, &telemetry), Some(EXPORT_DISABLED));
-    // SAFETY: exclusive test ownership; no process or GUI thread exists.
-    unsafe { params.resample._internal_set_plain_value(true) };
-    assert_eq!(export_blocked(&params, &telemetry), Some(EXPORT_CAPTURING));
-    telemetry.set_frozen(Some(1));
-    assert_eq!(export_blocked(&params, &telemetry), None);
-    telemetry.set_capture_unavailable(true);
-    assert_eq!(
-        export_blocked(&params, &telemetry),
-        Some(EXPORT_UNAVAILABLE)
     );
 }
