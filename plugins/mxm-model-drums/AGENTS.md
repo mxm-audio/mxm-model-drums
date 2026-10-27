@@ -43,9 +43,10 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   this instrument knows: `src/slot_names.rs`, its slots as the names read them (`DrumSlots`);
   `src/capture.rs`, its capture, with the builder's library (`Capturer`); `src/pack.rs`, its
   one-shots (`OneShots`). The rules below hold for both.
-- `src/preset.rs`: `mxm-preset` integration; Init generated from the defaults, and the fifty factory
-  kits compiled in from `presets/`, one JSON file a kit. `src/preset/kits.rs` (tests only): the kits'
-  design, the generator that writes `presets/`, and their checks.
+- `src/preset.rs`: `mxm-preset` integration; Init generated from the defaults. The fifty factory
+  kits are files in `presets/`, one JSON file a kit, installed with the plugin.
+  `src/preset/kits.rs` (tests only): the kits' design, the generator that writes `presets/`, and
+  their checks.
 - `src/telemetry.rs`: peaks, the latched clip, the developer channel's requests, the tempo, and
   the shell's `Signals` (the slots the editor asks to hear, the capture `process` asks for, the
   last export's outcome).

@@ -4245,7 +4245,7 @@ fn a_shipped_kit_never_leans_on_a_default() {
         .map(|(id, _)| id)
         .filter(|id| !params.is_instance_setting(id))
         .collect();
-    for &(name, text) in FACTORY_FILES {
+    for &(name, text) in FACTORY_FILES.iter() {
         let preset = Preset::parse(text, crate::CLAP_ID).expect("a kit parses");
         for id in &stored {
             assert!(
