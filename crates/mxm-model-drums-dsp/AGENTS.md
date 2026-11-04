@@ -192,11 +192,16 @@ Why each, and what broke: [NOTES.md § The order of forces](NOTES.md#the-order-o
   strike at zero alone peaks at −1 dBFS ([NOTES.md § The Ringing kick](NOTES.md#the-ringing-kick-and-the-engine)).
 - **The engine's realtime shape.** `Engine::new`, `set_sample_rate`, `prepare` and a
   `ModelLibrary`'s builds allocate and run where the host allows, never in `process`. Once its
-  library is taken, `trigger_group`, `choke`, `process_routed`, `reset`, `wanting`, `install` and
-  `spare` allocate and free nothing: displaced voices come back to be freed elsewhere. **A strike
+  library is taken, `trigger_group`, `choke`, `process_routed`, `rest`, `reset`, `wanting`,
+  `install` and `spare` allocate and free nothing: displaced voices come back to be freed elsewhere. **A strike
   copies no patch onto the stack** (`Controls::apply_to`, the voice's own working copies): a patch
   with metal is 11 kB and a voice 55 kB, and a host's audio thread may be small (2026-10-16). A silent slot is not rendered, routed or metered (the owner, 2026-09-30); LFO values
   are worked out only where read, their phases move every sample. The slots live on the heap.
+- **A silent engine rests** (2026-11-04, [NOTES.md § Speed work](NOTES.md#speed-work)): while no
+  slot sounds, `Engine::rest` makes a stretch of silence at once, each slot taking its patch's
+  model and the LFOs free-running sample by sample, as rendering it would
+  (`tests/engine.rs` `a_silent_engine_rests_as_it_renders`, live and frozen). A state a silent
+  sample comes to move joins `rest` in the same change.
 - **Realtime shape, even as a spike:** `MembraneDrum::new` allocates and evaluates Bessel functions,
   so it is never called on an audio thread. `tick`, `strike` and `set_strike_point` allocate nothing.
   A drum parks at exact zeros once its output and every mode's bound fall below the park level, and

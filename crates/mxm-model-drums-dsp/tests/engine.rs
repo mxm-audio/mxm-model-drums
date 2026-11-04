@@ -849,3 +849,136 @@ fn a_frozen_choke_fades_and_a_kit_taken_away_plays_the_models() {
     let live = slot_out(&run(&mut e, &patches, &m, &d, 480), 0);
     assert!(live.iter().any(|s| *s != 0.0), "the model plays again");
 }
+
+/// Every frame of `patches` played, as bits, and the samples rested: every slot struck, choked,
+/// silent for 5,000 samples in uneven pieces (slot 7's model changed halfway), struck again. Resting,
+/// each piece is rested if nothing sounds.
+fn rest_or_render(
+    patches: &[SlotPatch; SLOT_COUNT],
+    frozen: bool,
+    rests: bool,
+) -> (Vec<[u32; 2 + SLOT_COUNT]>, usize) {
+    use mxm_model_drums_dsp::capture::capture_kit;
+    use mxm_model_drums_dsp::engine::LfoShape;
+    let d: [Destination; SLOT_COUNT] = std::array::from_fn(|slot| {
+        if slot % 3 == 0 {
+            Destination::Auxiliary(slot)
+        } else {
+            Destination::Main
+        }
+    });
+    let mut e = engine(&d);
+    if frozen {
+        let kit = capture_kit(patches, RATE, ModelLibrary::new(RATE)).expect("a kit");
+        assert!(e.set_captures(Some(Box::new(kit))).is_none());
+    }
+    // Fast enough to wrap in the silence, the sample and hold drawing as it does.
+    let m = ModulationPatch {
+        lfo_rate_hz: [3.0, 37.0, 11.0],
+        lfo_shape: [LfoShape::Sine, LfoShape::Triangle, LfoShape::SampleHold],
+        wheel: [0.3; SLOT_COUNT],
+        pressure: [0.6; SLOT_COUNT],
+    };
+    let strike = |e: &mut Engine, patches: &[SlotPatch; SLOT_COUNT]| {
+        let mut t = TriggerGroup::new();
+        for slot in 0..SLOT_COUNT {
+            t.push(slot, 0.9);
+        }
+        e.trigger_group(patches, &m, t);
+    };
+    let mut patches = *patches;
+    let mut frames = Vec::new();
+    strike(&mut e, &patches);
+    frames.extend(run(&mut e, &patches, &m, &d, 1_500));
+    for slot in 0..SLOT_COUNT {
+        e.choke(slot);
+    }
+    frames.extend(run(&mut e, &patches, &m, &d, 1_000));
+    assert!(!e.is_active(), "the chokes have faded");
+    let mut rested = 0;
+    let mut left = 5_000;
+    for piece in [1, 2, 3, 7, 64, 200, 333].into_iter().cycle() {
+        if left == 0 {
+            break;
+        }
+        if left < 2_500 {
+            patches[7].model = ModelId::TWF_SNARE;
+        }
+        let piece = piece.min(left);
+        if rests && !e.is_active() {
+            e.rest(piece, &patches, &m);
+            frames.extend(std::iter::repeat_n(OutputFrame::default(), piece));
+            rested += piece;
+        } else {
+            frames.extend(run(&mut e, &patches, &m, &d, piece));
+        }
+        left -= piece;
+    }
+    strike(&mut e, &patches);
+    frames.extend(run(&mut e, &patches, &m, &d, 1_500));
+    let bits = frames
+        .iter()
+        .map(|frame| {
+            let mut bits = [0; 2 + SLOT_COUNT];
+            bits[..2].copy_from_slice(&frame.main.map(f32::to_bits));
+            bits[2..].copy_from_slice(&frame.individual.map(f32::to_bits));
+            bits
+        })
+        .collect();
+    (bits, rested)
+}
+
+/// **A silent engine rests a stretch as it renders it** (the idle floor, 2026-11-04): the LFOs'
+/// phases and draws, each slot's model and the next strike's sources come out the same, so the
+/// hits after it are sample for sample the rendered ones, live and frozen.
+#[test]
+fn a_silent_engine_rests_as_it_renders() {
+    let route = |source, target, amount| Route {
+        source,
+        target,
+        amount,
+    };
+    let mut live = [SlotPatch::default(); SLOT_COUNT];
+    let models = [
+        ModelId::KICK_24_OPEN,
+        ModelId::SNARE_14_A,
+        ModelId::TOM_14,
+        ModelId::HIHAT_CLOSED,
+        ModelId::HIHAT_OPEN,
+        ModelId::CRASH_17,
+        ModelId::RIDE_22,
+        ModelId::RINGING_KICK,
+    ];
+    for (slot, patch) in live.iter_mut().enumerate() {
+        patch.model = models[slot % models.len()];
+        patch.pan = if slot < 8 { -0.2 } else { 0.3 };
+    }
+    live[3].choke_group = 1;
+    live[4].choke_group = 1;
+    live[0].routes[0] = route(RouteSource::Lfo1, RouteTarget::Level, -0.3);
+    live[1].routes[0] = route(RouteSource::Lfo2, RouteTarget::Pan, 0.4);
+    live[2].routes[0] = route(RouteSource::Lfo3, RouteTarget::Control(1), 0.5);
+    live[5].routes[0] = route(RouteSource::Random, RouteTarget::Control(2), 0.3);
+    live[5].routes[1] = route(RouteSource::Lfo3, RouteTarget::Level, 0.2);
+    live[9].routes[0] = route(RouteSource::Lfo1, RouteTarget::Control(1), -0.4);
+    live[14].routes[0] = route(RouteSource::Lfo2, RouteTarget::Level, 0.6);
+
+    let mut frozen = [SlotPatch {
+        model: ModelId::OFF,
+        ..SlotPatch::default()
+    }; SLOT_COUNT];
+    frozen[0].model = ModelId::SNARE_14_A;
+    frozen[0].routes[0] = route(RouteSource::Lfo3, RouteTarget::Control(1), 0.5);
+    frozen[1].model = ModelId::HIHAT_CLOSED;
+    frozen[1].routes[0] = route(RouteSource::Lfo1, RouteTarget::Level, -0.3);
+
+    for (patches, is_frozen, what) in [(&live, false, "live"), (&frozen, true, "frozen")] {
+        let (rendered, _) = rest_or_render(patches, is_frozen, false);
+        let (rested, samples) = rest_or_render(patches, is_frozen, true);
+        assert_eq!(samples, 5_000, "{what}: the whole silence rested");
+        assert_eq!(rendered.len(), rested.len(), "{what}: lengths");
+        if let Some(at) = (0..rendered.len()).find(|&n| rendered[n] != rested[n]) {
+            panic!("{what}: the rested render differs from sample {at}");
+        }
+    }
+}

@@ -182,3 +182,15 @@ half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `mxm_drum_shell::b
 - **The worker's tests use a library with their model already built**, as the builder's is:
   teardown is bounded by a render's chunk, and a model's build inside a capture's start is not
   (`dropping_the_worker_stops_it_promptly_even_mid_capture`).
+
+## A silent kit rests (2026-11-04)
+
+- **Silence cost about 1 % of a core** (the owner: "Every cycle counts"). Through `process` at
+  48 kHz, both layouts, a silent kit cost 1.03–1.16 % of a core: half the engine stepping every
+  sample, half the hundred smoothers `next_frame` advances and the frame's writes around it. Resting
+  (`AGENTS.md` § Realtime) takes it to 0.08–0.13 %: Init never struck, sixteen `Off`, and Init 30 s
+  after every slot rang. Where the rest goes: the DSP's NOTES.md § *Speed work*.
+- **Its test's reference never rests**: one-frame buffers alone would rest a sample at a time, so
+  each also carries CC 3, which nothing reads, making every sample an event's. Against it, buffers
+  of 512 that rest render the same bits, through routed hits, chokes and a glide of every smoothed
+  parameter (`a_silent_kit_rests_what_rendering_every_sample_makes`).

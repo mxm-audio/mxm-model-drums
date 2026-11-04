@@ -86,7 +86,8 @@ implementations*).
 - `tests/engine.rs`: exact idle silence; a slot at zero playing the reference bit for bit and parking;
   every control at its ends finite and under 16; the retrigger's fade and the new hit as if alone;
   the choke group's fade, and the open hi-hat closed under its `Close`; controls 17–20 exact no-ops; routes as source times amount, and Level's
-  amplitude law; unavailable models silent; reset at once; the general controls' stated reaches.
+  amplitude law; unavailable models silent; reset at once; the general controls' stated reaches;
+  a silent engine's rest rendering what its samples one by one render, live and frozen.
 - `tests/synth_kick.rs`: the synthesized kick's laws on synthetic signals, its sections'
   separateness, the animated filter playing its law as the analysis reads it, a table playing its
   overtones rounded to its step and joining its period without a step, the controls neutral at
@@ -592,6 +593,18 @@ each.
   6.8 → 6.0 % mean, 14.0 → 11.1–11.7 % at most. **Time a voice with subnormals flushed**, as the
   plugin runs it: unflushed, the Ringing kick's sections other than its bank read 74 ns, flushed
   29.
+- **A silent engine rests a stretch at once** (2026-11-04; the owner: "Every cycle counts").
+  Through the plugin's `process` at 48 kHz, both layouts, silence cost 1.03–1.16 % of a core: about
+  half the engine's walk of every sample (each slot's model and silence, the LFOs' phases; 0.53–0.60 %
+  alone), half the plugin's hundred smoothers around it. Now, while no slot sounds and every
+  smoother is settled, the plugin rests to the next event or its 64-sample block's edge, and the
+  engine moves only what a silent sample moves: each slot takes its model, and the LFOs' phases
+  advance sample by sample (an `f64` phase does not jump exactly). Silence costs 0.08–0.13 %: Init
+  never struck, sixteen `Off`, and Init 30 s after every slot rang. Bit-identical
+  (`a_silent_engine_rests_as_it_renders`; the plugin's `a_silent_kit_rests_what_rendering_every_sample_makes`).
+  Of what is left, the LFOs' steps are 0.033 %, the same stepped three side by side, since the
+  kit's `Lfo::advance` divides and takes a `fract` each step; the rest is each block's reading of
+  the discrete settings and the smoothers' check.
 
 ## Fine-tuning a drum, in full
 

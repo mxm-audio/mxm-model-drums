@@ -701,6 +701,21 @@ impl MxmModelDrums {
         (modulation, self.params.master.smoothed.next())
     }
 
+    /// Whether every smoother [`Self::next_frame`] advances has settled. The next sample's patches,
+    /// modulation and Master are then this one's, which is what lets a silent engine rest
+    /// (`Engine::rest`).
+    fn settled(&self) -> bool {
+        let still = |param: &FloatParam| !param.smoothed.is_smoothing();
+        self.params.slots.iter().all(|params| {
+            still(&params.level)
+                && still(&params.pan)
+                && params.routes.all().iter().all(|route| still(&route.amount))
+        }) && still(&self.params.lfo1_rate)
+            && still(&self.params.lfo2_rate)
+            && still(&self.params.lfo3_rate)
+            && still(&self.params.master)
+    }
+
     fn handle_developer_event(&self, event: NoteEvent<()>) {
         if !self.dev_cc {
             return;
@@ -941,8 +956,27 @@ impl Plugin for MxmModelDrums {
                 };
 
                 let (modulation, master) = self.next_frame();
+                let quiet = events.is_none();
                 if let Some(events) = events {
                     self.apply_events(&modulation, events);
+                }
+                // **A silent engine rests to the next event or the block's edge at once.** With no
+                // event or audition here and every smoother settled, each sample until then reads
+                // these patches and renders silence that moves only the LFOs' phases and each slot's
+                // model, which `Engine::rest` moves exactly; Master is above zero, so the silence
+                // is zero.
+                if quiet && !self.engine.is_active() && self.settled() {
+                    let until = next_event.map_or(block_end, |event| {
+                        (event.timing() as usize).clamp(index + 1, block_end)
+                    });
+                    self.engine.rest(until - index, &self.patches, &modulation);
+                    output[0][index..until].fill(0.0);
+                    output[1][index..until].fill(0.0);
+                    for port in aux.outputs.iter_mut() {
+                        port.as_slice()[0][index..until].fill(0.0);
+                    }
+                    index = until;
+                    continue;
                 }
                 let frame =
                     self.engine
@@ -1400,6 +1434,25 @@ mod through_process {
 
     /// [`render`] of `frames`, as few as none.
     fn render_frames(plugin: &mut MxmModelDrums, notes: &[u8], frames: usize) -> Rendered {
+        let events = notes
+            .iter()
+            .map(|&note| NoteEvent::NoteOn {
+                timing: 0,
+                voice_id: VoiceID::Wildcard,
+                channel: Channel::Number(0),
+                key: Key::Number(note),
+                velocity: 0.8,
+            })
+            .collect();
+        render_events(plugin, events, frames)
+    }
+
+    /// One `process()` call of `frames`, the host sending `events`.
+    fn render_events(
+        plugin: &mut MxmModelDrums,
+        events: VecDeque<NoteEvent<()>>,
+        frames: usize,
+    ) -> Rendered {
         let ports = if plugin.multi_output { SLOT_COUNT } else { 0 };
         let mut left = vec![0.0_f32; frames];
         let mut right = vec![0.0_f32; frames];
@@ -1435,16 +1488,6 @@ mod through_process {
                 inputs: &mut inputs,
                 outputs: &mut outputs,
             };
-            let events = notes
-                .iter()
-                .map(|&note| NoteEvent::NoteOn {
-                    timing: 0,
-                    voice_id: VoiceID::Wildcard,
-                    channel: Channel::Number(0),
-                    key: Key::Number(note),
-                    velocity: 0.8,
-                })
-                .collect();
             tail = match plugin.process(
                 &mut main,
                 &mut aux,
@@ -1921,6 +1964,158 @@ mod through_process {
         );
         assert!(silent(&soloed.individual[first]));
         assert!(!silent(&soloed.individual[second]));
+    }
+
+    /// **Resting is exact** (the idle floor, 2026-11-04): buffers long enough for a silent engine to
+    /// rest render what never rests: one-frame buffers each carrying a controller message nothing
+    /// reads, so that every sample is an event's. Routed hits, choked, and silences, through one of
+    /// which every smoothed parameter glides to a new value.
+    #[test]
+    fn a_silent_kit_rests_what_rendering_every_sample_makes() {
+        use nice_plug::params::internals::ParamPtr;
+        use params::{LfoShapeChoice, SourceChoice};
+        let configure = |params: &MxmModelDrumsParams| {
+            let level = RouteTarget::Level.index() as i32;
+            let tune = RouteTarget::Control(1).index() as i32;
+            let routes = [
+                (0, SourceChoice::Lfo1, level, -0.4),
+                (2, SourceChoice::Lfo3, tune, 0.5),
+            ];
+            for (slot, source, target, amount) in routes {
+                let route = params.slots[slot].routes.all()[0];
+                // SAFETY: exclusive test ownership; no process or GUI thread exists.
+                unsafe {
+                    route.source._internal_set_plain_value(source);
+                    route.target._internal_set_plain_value(target);
+                    route.amount._internal_set_plain_value(amount);
+                }
+            }
+            // A sample and hold fast enough to draw in every silence, read by slot 2's next hit.
+            // SAFETY: as above.
+            unsafe {
+                params
+                    .lfo3_shape
+                    ._internal_set_plain_value(LfoShapeChoice::SampleHold);
+                params.lfo3_rate._internal_set_plain_value(17.0);
+            }
+        };
+        let glide = |plugin: &MxmModelDrums| {
+            for (_, ptr, _) in plugin.params.param_map() {
+                if let ParamPtr::FloatParam(param) = ptr {
+                    // SAFETY: as above; the pointer is the plugin's own parameter.
+                    unsafe {
+                        let param = &*param;
+                        let moved = (param.unmodulated_normalized_value() + 0.37).fract();
+                        param._internal_set_normalized_value(moved);
+                        param._internal_update_smoother(SAMPLE_RATE, false);
+                    }
+                }
+            }
+        };
+        let hits: &[u8] = &[36, 37, 38, 39];
+        // Notes, frames, whether every smoothed parameter starts gliding first, and whether every
+        // slot is choked after.
+        let steps: [(&[u8], usize, bool, bool); 5] = [
+            (hits, 3_000, false, true),
+            (&[], 12_000, false, false),
+            (&[], 12_000, true, false),
+            (hits, 3_000, false, true),
+            (&[], 6_000, false, false),
+        ];
+        let play = |rests: bool| {
+            let mut plugin = activated(0, configure);
+            let mut bits = Vec::new();
+            for (step, &(notes, frames, glides, chokes)) in steps.iter().enumerate() {
+                if glides {
+                    glide(&plugin);
+                    assert!(!plugin.settled(), "the glide is under way");
+                }
+                let mut done = 0;
+                while done < frames {
+                    let n = if rests { 512.min(frames - done) } else { 1 };
+                    let mut events: VecDeque<NoteEvent<()>> = if done == 0 {
+                        notes
+                            .iter()
+                            .map(|&note| NoteEvent::NoteOn {
+                                timing: 0,
+                                voice_id: VoiceID::Wildcard,
+                                channel: Channel::Number(0),
+                                key: Key::Number(note),
+                                velocity: 0.8,
+                            })
+                            .collect()
+                    } else {
+                        VecDeque::new()
+                    };
+                    if !rests {
+                        events.push_back(NoteEvent::MidiCC {
+                            timing: 0,
+                            channel: 0,
+                            cc: 3,
+                            value: 0.5,
+                        });
+                    }
+                    let rendered = render_events(&mut plugin, events, n);
+                    for i in 0..n {
+                        bits.push(rendered.main[0][i].to_bits());
+                        bits.push(rendered.main[1][i].to_bits());
+                        bits.extend(rendered.individual.iter().map(|port| port[i].to_bits()));
+                    }
+                    done += n;
+                }
+                if chokes {
+                    for slot in 0..SLOT_COUNT {
+                        plugin.engine.choke(slot);
+                    }
+                }
+                if step == 1 {
+                    // The silence the resting side rests: settled, and nothing sounding.
+                    assert!(plugin.settled(), "settled");
+                    assert!(!plugin.engine.is_active(), "silent");
+                }
+            }
+            bits
+        };
+        assert!(
+            play(false) == play(true),
+            "resting changed what the instrument renders"
+        );
+    }
+
+    /// `settled` sees every smoother a sample reads: a parameter gliding alone either moves the next
+    /// sample's patches, modulation or Master, and then the kit is not settled, or it moves none.
+    #[test]
+    fn a_parameter_gliding_where_a_sample_reads_keeps_the_kit_from_resting() {
+        use nice_plug::params::internals::ParamPtr;
+        let mut plugin = activated(1, |_| {});
+        let mut read = 0;
+        for (id, ptr, _) in plugin.params.param_map() {
+            let ParamPtr::FloatParam(param) = ptr else {
+                continue;
+            };
+            assert!(plugin.settled(), "settled before {id} glides");
+            // SAFETY: exclusive test ownership; the pointer is the plugin's own parameter.
+            let param = unsafe { &*param };
+            let moved = (param.unmodulated_normalized_value() + 0.37).fract();
+            // SAFETY: as above.
+            unsafe {
+                param._internal_set_normalized_value(moved);
+                param._internal_update_smoother(SAMPLE_RATE, false);
+            }
+            let settled = plugin.settled();
+            let first = format!("{:?}", (plugin.next_frame(), plugin.patches));
+            let second = format!("{:?}", (plugin.next_frame(), plugin.patches));
+            if first != second {
+                read += 1;
+                assert!(!settled, "{id} glides where `settled` does not look");
+            }
+            // SAFETY: as above. Settled at its new value, for the next parameter.
+            unsafe { param._internal_update_smoother(SAMPLE_RATE, true) };
+        }
+        assert!(
+            read > SLOT_COUNT * 5,
+            "only {read} smoothers moved a sample"
+        );
     }
 }
 

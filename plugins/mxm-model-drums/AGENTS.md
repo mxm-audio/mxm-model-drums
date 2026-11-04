@@ -175,7 +175,8 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
   controls (unsmoothed: a hit takes the value in force) and the keyboard's pitch — a claimed channel's
   key about note 60, the bend at ±2 semitones, the note's own tuning — and the engine strikes with
   them. A bend or tuning that arrives while a drum rings reaches its next hit (a v1 limit, the engine's).
-- Level, Pan, the route amounts, Master and the LFO rates are smoothed every sample; the model, the
+- Level, Pan, the route amounts, Master and the LFO rates are smoothed every rendered sample (a
+  rest renders none, *Realtime*); the model, the
   choke group, the routes' sources and targets, Mute, Solo and each slot's Output are read once an
   internal block (the host's values do not move inside a callback: no sample-accurate automation).
 - Mute and Solo reach the engine as a Level of zero; Mute wins.
@@ -253,6 +254,15 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
   fuzz, 0xc0000005, 2026-10-16); the plugin's drop stops and joins its thread.
 - Event groups use fixed arrays and are built only at samples with events; buffers are processed in
   internal blocks of 64 samples.
+- **A silent engine rests** (2026-11-04, [NOTES.md](NOTES.md#a-silent-kit-rests-2026-11-04)): at a
+  sample with no event or audition, nothing sounding and `settled` finding every smoother
+  `next_frame` advances at rest, `process` rests the engine (`Engine::rest`) to the next event or
+  the internal block's edge and writes zeros (Master is above zero, so they are what rendering
+  writes). A settled smoother's `next` returns its target and stores nothing, so skipping it is
+  exact. A smoother `next_frame` comes to read joins `settled` in the same change
+  (`a_parameter_gliding_where_a_sample_reads_keeps_the_kit_from_resting`,
+  `a_silent_kit_rests_what_rendering_every_sample_makes`). A GUI edit landing in a rest is seen at
+  the next event or block edge.
 - `ProcessStatus::Tail` is returned while any slot rings, otherwise `Normal`; its length is the
   longer of seven seconds and what the frozen hits have left to read (`Engine::frozen_tail_frames`:
   a capture runs to eight seconds, and Tune down reads it slower).

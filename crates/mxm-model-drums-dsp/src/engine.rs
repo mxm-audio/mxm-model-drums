@@ -2040,6 +2040,33 @@ impl Engine {
         output
     }
 
+    /// Renders `samples` of silence at once, as [`Engine::process_routed`] would one by one under
+    /// the same `patches` and `modulation` while no slot sounds ([`Engine::is_active`] is false):
+    /// each slot takes its patch's model, and the LFOs free-run sample by sample, as rendering moves
+    /// them (an `f64` phase does not jump exactly). A silent slot is not rendered, routed or
+    /// metered, so nothing else moves: the state is what rendering would have left, and every output
+    /// is zero.
+    pub fn rest(
+        &mut self,
+        samples: usize,
+        patches: &[SlotPatch; SLOT_COUNT],
+        modulation: &ModulationPatch,
+    ) {
+        debug_assert!(!self.is_active(), "only a silent engine rests");
+        if samples == 0 {
+            return;
+        }
+        for (slot, patch) in self.slots.iter_mut().zip(patches) {
+            drop(slot.set_model(patch.model, self.library.as_mut()));
+            slot.sounding = false;
+        }
+        for (lfo, &rate) in self.lfos.iter_mut().zip(&modulation.lfo_rate_hz) {
+            for _ in 0..samples {
+                lfo.advance(rate, self.sample_rate);
+            }
+        }
+    }
+
     /// Each slot's loudest sample since the last read.
     pub fn take_slot_peaks(&mut self) -> [f32; SLOT_COUNT] {
         std::array::from_fn(|i| std::mem::take(&mut self.slots[i].peak))
