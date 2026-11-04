@@ -17,10 +17,13 @@ owner, 2026-10-22). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.
 (signed by the owner on 2026-09-30); the version's plan is
 `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
 
-**Status: built and bundled** (the plan's §4 steps 3–5). Release and debug bundles pass
-`clap-validator` (35 passed, 0 failed, 9 skipped each; again with the kit, 2026-10-16; on
-2026-10-26 34 passed and `process-varying-sample-rates` timed out at 45 s, the build before that
-day's work too: [NOTES.md § Resample](NOTES.md#resample-2026-10-26)); MXM Player discovers and plays it. A real
+**Status: built and bundled** (the plan's §4 steps 3–5). Release and debug bundles passed
+`clap-validator` (35 passed, 0 failed, 9 skipped each; again with the kit, 2026-10-16). Since then
+two tests time out at 45 s, each on the build before the day that found it too:
+`process-varying-sample-rates` (2026-10-26, [NOTES.md § Resample](NOTES.md#resample-2026-10-26))
+and `param-fuzz-basic` (2026-11-04, [NOTES.md](NOTES.md#a-silent-kit-rests-2026-11-04)); and
+clap-validator 0.4.1's three preset-discovery tests fail, as the drum machine's do on Windows.
+MXM Player discovers and plays it. A real
 DAW and the owner's ear on a kit remain. The panel is each model's own: its control names, hover
 text, readings and sound display (`editor.rs`'s `Panel`), in the same cards, rows of at most three
 knobs so the smallest window holds whichever model a slot plays (a test holds it).

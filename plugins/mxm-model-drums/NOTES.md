@@ -194,3 +194,8 @@ half in `mxm-model-drums-dsp`'s `capture` and the plugin's in `mxm_drum_shell::b
   each also carries CC 3, which nothing reads, making every sample an event's. Against it, buffers
   of 512 that rest render the same bits, through routed hits, chokes and a glide of every smoothed
   parameter (`a_silent_kit_rests_what_rendering_every_sample_makes`).
+- **Validated on install**: clap-validator 0.4.1 ran 44 tests, 33 passed. `process-varying-sample-rates`
+  times out at 45 s, as since 2026-10-26 (§ *Resample*), and so does `param-fuzz-basic`, twice on
+  this build and twice on `81e43b3`, the build before the rest: not this change's, left for its
+  own fix. The three preset-discovery tests fail, `clap_preset_discovery_provider::init()`
+  returning false, as the drum machine's do on Windows.
