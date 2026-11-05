@@ -21,8 +21,9 @@ owner, 2026-10-22). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.
 `clap-validator` (35 passed, 0 failed, 9 skipped each; again with the kit, 2026-10-16). Since then
 two tests time out at 45 s, each on the build before the day that found it too:
 `process-varying-sample-rates` (2026-10-26, [NOTES.md § Resample](NOTES.md#resample-2026-10-26))
-and `param-fuzz-basic` (2026-11-04, [NOTES.md](NOTES.md#a-silent-kit-rests-2026-11-04)); and
-clap-validator 0.4.1's three preset-discovery tests fail, as the drum machine's do on Windows.
+and `param-fuzz-basic` (2026-11-04, [NOTES.md](NOTES.md#a-silent-kit-rests-2026-11-04)); all
+else passes (36 passed, 2 failed, 6 skipped, 2026-11-05), preset discovery with the validator's
+patched build on Windows ([known issue](https://github.com/mxm-audio/mxm-kit/blob/main/docs/known-issues.md#clap-validator-refuses-every-windows-preset-folder-as-not-absolute)).
 MXM Player discovers and plays it. A real
 DAW and the owner's ear on a kit remain. The panel is each model's own: its control names, hover
 text, readings and sound display (`editor.rs`'s `Panel`), in the same cards, rows of at most three

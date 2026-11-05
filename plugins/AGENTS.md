@@ -126,4 +126,4 @@ clap-validator validate "target/bundled/mxm-model-drums.clap"
 
 | Doc | Scope |
 |---|---|
-| [`mxm-model-drums/AGENTS.md`](mxm-model-drums/AGENTS.md) | Sixteen slots of realistic synthesized drums that reach far past the real ones; twenty general controls and four routes a slot (651 parameters, Resample's one); slot names; the Ringing kick, the TWF snare, the Damped kick and Big Rusty's kit (models 6–21) its models, built on demand; built and bundled, clap-validator clean but for two timeouts and preset discovery (its status) |
+| [`mxm-model-drums/AGENTS.md`](mxm-model-drums/AGENTS.md) | Sixteen slots of realistic synthesized drums that reach far past the real ones; twenty general controls and four routes a slot (651 parameters, Resample's one); slot names; the Ringing kick, the TWF snare, the Damped kick and Big Rusty's kit (models 6–21) its models, built on demand; built and bundled, clap-validator clean but for two timeouts (its status) |
