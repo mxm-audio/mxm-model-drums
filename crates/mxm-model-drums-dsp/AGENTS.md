@@ -15,7 +15,7 @@ Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mx
   instruments, reserved in the catalogue (IDs 2 and 3) and silent until their controls are mapped.
 - **Runtime dependencies:** `mxm-modulation` (the standard's source laws and its amplitude law),
   `mxm-part-routing` (the outputs), `mxm-rng` (the generators), `mxm-dsp` (the finite guard) and
-  `mxm-drum-engine` (the frames, the LFO and the trigger group both drum engines share), all framework-free. No GUI or plugin-framework types.
+  `mxm-drum-engine` (the frames, the LFO and the trigger group both drum engines share), all framework-free, and `mxm-twf-voice`, the TWF voice (below). No GUI or plugin-framework types.
 - **Method:** `research:physical-modelling/physical-modelling-synthesis.md`, `drum-membranes.md` and
   `snare-wires.md`. **No existing physical-modelling implementation was opened, and none may be**
   (`research:physical-modelling/AGENTS.md`, *Don't open existing implementations*).
@@ -34,7 +34,13 @@ One line each; what every module and example holds, and the costs measured, is i
   only), `src/membrane.rs`, `src/head.rs`, `src/striker.rs` (Hunt–Crossley), `src/residual.rs`,
   `src/wires.rs`, `src/cavity.rs`, `src/drum.rs` (the voice, microphone, parking and reset), and
   `src/reference.rs` (the reference instruments, every value marked measured-from, calibrated or chosen).
-- `src/synth_kick.rs`: the synthesized kick, built as separate sections (body, second oscillator,
+- `synth_kick` (in `src/lib.rs`), the TWF voice: **since 2026-11-09 the library `mxm-twf-voice`**
+  (the workspace's `libs/`, private), lifted with its history so that mxm-twf-synth plays it too,
+  and re-exported here, so that no drum code changed (the owner: "It is ok to make some crates for
+  shared code"). A change to it goes through that repository, whose `AGENTS.md` holds that **no
+  consumer pays for another's features, in sound or in CPU**: every model here bit-identical
+  (`tests/voice_fingerprint.rs`) and no costlier (`model_drums_synth_kick_cost`,
+  `model_drums_engine_cost`), before and after. The voice: the synthesized kick, built as separate sections (body, second oscillator,
   partials, click, noise bodies, the owner's **tables** and **animated filter**, whose law holds a
   snare's **wires**, and a cymbal's **metal**, `Metal`: bands of partials over a noise floor, a set
   for each layer read, and a sizzle cymbal's **rattle**, `Rattle`: its top bands kicked up at
@@ -282,7 +288,8 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   and check each against its own takes. **A drum reaches the owner's page only through
   `tools/drum_gate.py`** (the owner, 2026-10-12: "Why do you only find out when I tell you?", "Cant
   you make a script to go through for each drum that guides you through it?"): every check, each
-  against two of the drum's own takes, a verdict per hit, and the pictures it lists looked at, **and
+  against two of the drum's own takes, a verdict per hit, and the pictures it lists looked at (each a
+  `LOOK:` line, which the workspace's hook holds a turn on until read; the owner, 2026-11-09), **and
   `tools/drum_screen.py`, which no hit on the page may fail** (the owner, 2026-10-22: "Some of the
   sounds you make me evaluate/compare are very obviously different from the originals"). **A hit
   the gate fails stays off the page**, never overridden (the owner, 2026-10-23); a failure the
@@ -316,6 +323,7 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
 ```bash
 cargo test -p mxm-model-drums-dsp
 cargo +1.87.0 test -p mxm-model-drums-dsp
+cargo test -p mxm-model-drums-dsp --release --test voice_fingerprint -- --ignored   # every model through the TWF voice, Windows' bits
 cargo run -p mxm-model-drums-dsp --release --example model_drums_p1a
 cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_fit -- <local manifest.tsv> baseline|fit
 cargo run -p mxm-model-drums-dsp --release --example model_drums_kick_synth_fit -- <local manifest.tsv> reference --drum virtuosity --from-fit <patch>

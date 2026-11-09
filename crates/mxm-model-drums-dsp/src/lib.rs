@@ -31,7 +31,12 @@ pub mod reference;
 mod residual;
 pub mod ringing_kick;
 mod striker;
-pub mod synth_kick;
+/// The TWF voice (the synthesized kick, the TWF snare, the kit's tables and metal), a library of
+/// its own since 2026-11-09, `mxm-twf-voice`, shared with mxm-twf-synth: every patch here renders
+/// bit-identical through it (`tests/voice_fingerprint.rs`), at no more CPU.
+pub mod synth_kick {
+    pub use mxm_twf_voice::*;
+}
 pub mod twf_snare;
 pub mod wires;
 

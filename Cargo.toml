@@ -45,6 +45,10 @@ mxm-params = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-rng = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-telemetry = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-tempo = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
+# The TWF voice, a private library of its own since 2026-11-09, which mxm-twf-synth plays too
+# (ops' plans/plan-mxm-twf.md D2, ruling 10); `synth_kick` re-exports it, every patch bit-identical
+# (`tests/voice_fingerprint.rs`) at no more CPU (`model_drums_*_cost`).
+mxm-twf-voice = { git = "https://github.com/mxm-audio/mxm-twf-voice", branch = "main" }
 mxm-ui = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 mxm-xtask = { git = "https://github.com/mxm-audio/mxm-kit", branch = "main" }
 nice-plug = { version = "=0.4.2", default-features = false, features = ["editor", "assert_process_allocs"] }

@@ -17,6 +17,7 @@ mxm-dsp.workspace = true
 mxm-modulation.workspace = true
 mxm-part-routing.workspace = true
 mxm-rng.workspace = true
+mxm-twf-voice.workspace = true
 
 [dev-dependencies]
 mxm-audio-file.workspace = true
