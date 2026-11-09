@@ -894,10 +894,12 @@ def publish(site, page_tools, drum, label, kit, body_hz, hits, ids, override=Non
                           env={**os.environ, "AB_PLOT_SPAN_S": "10"}, capture_output=True, text=True)
     if plot.returncode:
         say(plot.stderr)
+    # A `LOOK:` line a picture: the workspace's hook holds the turn until each is read (the owner,
+    # 2026-11-09: pictures a canonical step before anything reaches the owner).
     say(f"\n{drum} is on the page in {site}. Before telling the owner, look at each picture:")
     for r in rows:
         for view in ("onset", "whole", "spectrogram"):
-            say("  " + str(site / "images" / "{:03d}-{}.png".format(r["id"], view)))
+            say("LOOK: " + str((site / "images" / "{:03d}-{}.png".format(r["id"], view)).resolve()))
 
 
 def page_ids(site, drum, given):
