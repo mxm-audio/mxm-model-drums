@@ -41,6 +41,10 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   layouts.
 - `src/params.rs`: the 651 parameters, their IDs (`slot_ids`, `GLOBAL_IDS`) and text; the available
   models, their labels and their kinds (`made_up_names`).
+- `src/outputs.rs`: which outputs the slots are routed to, for the host (mxm-drum-shell's
+  `outputs`, the MXM CLAP extension `dk.mxm.outputs-in-use/1` and VST3 interface `IOutputsInUse`,
+  one source for both; the owner, 2026-11-19 and 2026-11-20), so a host can give a slot on its own
+  output a track.
 - **What it shares with mxm-drum-machine is mxm-kit's `mxm-drum-shell`** (2026-10-26): the slot
   names' rules and the host's note names, Resample's capture thread, bank and state machine, the
   pack's writer, the signals, and the editor's Resample, Export and name box. Here are what only

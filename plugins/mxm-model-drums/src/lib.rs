@@ -16,6 +16,7 @@ pub const CLAP_ID: &str = concat!("dk.mxm.", plugin_name!());
 
 pub mod capture;
 pub mod editor;
+pub mod outputs;
 pub mod pack;
 pub mod params;
 pub mod preset;
@@ -1031,6 +1032,12 @@ impl ClapPlugin for MxmModelDrums {
         Some(Arc::new(slot_names::HostNames(self.params.clone())))
     }
 
+    /// The outputs the slots are routed to, each named after its slots, so a host can give each
+    /// its own track (`outputs::HostOutputs`).
+    fn outputs_in_use(&self) -> Option<Arc<dyn OutputsInUse>> {
+        Some(Arc::new(outputs::HostOutputs(self.params.clone())))
+    }
+
     // Its factory presets, for a host to list and load (`mxm_preset::clap`).
     const CLAP_PRESETS: Option<ClapPresets> = Some(mxm_preset::clap::PRESETS);
 
@@ -1051,6 +1058,11 @@ impl Vst3Plugin for MxmModelDrums {
         Vst3SubCategory::Drum,
         Vst3SubCategory::Stereo,
     ];
+
+    /// The same outputs as the CLAP's, through the MXM VST3 interface `IOutputsInUse`.
+    fn outputs_in_use(&self) -> Option<Arc<dyn OutputsInUse>> {
+        Some(Arc::new(outputs::HostOutputs(self.params.clone())))
+    }
 }
 
 nice_export_clap!(MxmModelDrums);
