@@ -35,7 +35,7 @@ One line each; what every module and example holds, and the costs measured, is i
   `src/wires.rs`, `src/cavity.rs`, `src/drum.rs` (the voice, microphone, parking and reset), and
   `src/reference.rs` (the reference instruments, every value marked measured-from, calibrated or chosen).
 - `synth_kick` (in `src/lib.rs`), the TWF voice: **since 2026-11-09 the library `mxm-twf-voice`**
-  (the workspace's `libs/`, private), lifted with its history so that mxm-twf-synth plays it too,
+  ([mxm-audio/mxm-twf-voice](https://github.com/mxm-audio/mxm-twf-voice)), lifted with its history so that mxm-twf-synth plays it too,
   and re-exported here, so that no drum code changed (the owner: "It is ok to make some crates for
   shared code"). A change to it goes through that repository, whose `AGENTS.md` holds that **no
   consumer pays for another's features, in sound or in CPU**: every model here bit-identical
