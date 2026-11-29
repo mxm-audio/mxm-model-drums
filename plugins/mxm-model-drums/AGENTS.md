@@ -26,7 +26,7 @@ else passes (36 passed, 2 failed, 6 skipped, 2026-11-05), preset discovery with 
 patched build on Windows ([known issue](https://github.com/mxm-audio/mxm-kit/blob/main/docs/known-issues.md#clap-validator-refuses-every-windows-preset-folder-as-not-absolute)).
 MXM Player discovers and plays it. A real
 DAW and the owner's ear on a kit remain. The panel is each model's own: its control names, hover
-text, readings and sound display (`editor.rs`'s `Panel`), in the same cards, rows of at most three
+text, readings and waveform (`editor.rs`'s `Panel`), in the same cards, rows of at most three
 knobs so the smallest window holds whichever model a slot plays (a test holds it).
 
 # Ownership
@@ -47,7 +47,8 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   output a track.
 - **What it shares with mxm-drum-machine is mxm-kit's `mxm-drum-shell`** (2026-10-26): the slot
   names' rules and the host's note names, Resample's capture thread, bank and state machine, the
-  pack's writer, the signals, and the editor's Resample, Export and name box. Here are what only
+  pack's writer, the signals, and the editor's Resample, Export, name box and Kit card cell. Here
+  are what only
   this instrument knows: `src/slot_names.rs`, its slots as the names read them (`DrumSlots`);
   `src/capture.rs`, its capture, with the builder's library (`Capturer`); `src/pack.rs`, its
   one-shots (`OneShots`). The rules below hold for both.
@@ -59,8 +60,9 @@ event translation and telemetry. The drums, the slot engine and the catalogue's 
   the shell's `Signals` (the slots the editor asks to hear, the capture `process` asks for, the
   last export's outcome).
 - `src/editor.rs`: the reflowing editor after the drum machine's — the cards as layout trees, the
-  slot rows, the model's knobs and their route rows, the sound display, the kit-wide output row;
-  `src/editor/binding.rs` re-exports the collection's one binding; `src/editor/tests.rs` its checks.
+  model's knobs and their route rows, the kit-wide output row; `src/editor/kit_card.rs` the Kit
+  card's cells (the shell's, struck and selected as this instrument's); `src/editor/binding.rs`
+  re-exports the collection's one binding; `src/editor/tests.rs` its checks.
 - `control-map.json`: Master and two kit LFOs, as the drum machine's; the per-slot controls mean
   different things per model and are not mapped.
 
@@ -191,14 +193,21 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
 
 ## Interface
 
-- **The brief's cards, in paging order:** Slots 1–8, Slots 9–16, LFOs, Model (the selector and the
-  sound display), Strike (Tune, Attack, Click, Pitch drop, Pitch decay, Velocity), Waveforms (Body,
-  Skin, Ring and a decay each), Noise (Noise, Noise decay), Envelopes & tone (Decay, Tone), Output
-  (Level, Pan, Output, All slots, Choke group, MIDI channel). The app bar: presets, the meter,
-  Master, zoom, theme, and Resample with Export samples, the last a narrow bar folds into `…`
-  (`mxm_drum_shell::editor::menu_items`), sized from the wider label (`mxm_drum_shell::editor::pair_width`). One page at the
-  opening size.
-- **The name box** is first in the slot row, in place of the number, about eight letters wide
+- **The brief's cards, in paging order:** Kit, LFOs, Strike (Tune, Attack, Click, Pitch drop,
+  Pitch decay, Velocity), Waveforms (Body, Skin, Ring and a decay each), Noise (Noise, Noise
+  decay), Envelopes & tone (Decay, Tone), Output (Level, Pan, Output, All slots, Choke group, MIDI
+  channel). The app bar: presets, the meter, Master, zoom, theme, and Resample with Export samples,
+  the last a narrow bar folds into `…` (`mxm_drum_shell::editor::menu_items`), sized from the
+  wider label (`mxm_drum_shell::editor::pair_width`).
+- **The Kit card is the slots**, as the drum machine's (the owner, 2026-11-28: "that same layout
+  for the other drum machines"; [NOTES.md § The Kit card](NOTES.md#the-kit-card-2026-11-28)): an
+  even grid of sixteen cells, **4 × 4 at every width**, its floor and ceiling alike; it decides
+  `MINIMUM`. Each cell is mxm-kit's `mxm_drum_shell::kit`: the slot's waveform with the name box,
+  Mute, Solo and **the slot's model selector** inside it (`selector_sublabel_cut`, a name longer
+  than the cell ending in "…", the whole name in its hover); the fill flashes with the slot's peak
+  and the selected slot is outlined. There is no Model card. A model chosen or Solo selects its
+  slot.
+- **The name box** stands at the top left of its slot's cell, about eight letters wide
   (`mxm_drum_shell::editor::name_width`) and cut beyond; a slot with nothing to call it shows its number. It is a cursor
   stop (`SLOT_NAME_KEYS`): double-click or OPEN types, Enter keeps, Escape (BACK) cancels, and the
   hover says the whole name, the slot and its note or channel.
@@ -214,31 +223,33 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
   (`items_for`, `card`): a preset changes it from another thread mid-frame, and two readings
   listed one page and built another, a crash (2026-10-25). Held by
   `a_preset_changing_the_models_never_breaks_the_open_editor`.
-- **A click on a slot's model name, or OPEN with the cursor on it, selects the slot and strikes
+- **A click on a slot's waveform, or OPEN with the cursor on it, selects the slot and strikes
   it**, to hear it while editing (the owner, 2026-10-26; Enter rather than a key of its own, [NOTES.md
   § Hearing a slot](NOTES.md#hearing-a-slot-from-the-editor-2026-10-26)): at `AUDITION_VELOCITY`,
   through `Signals::request_audition`, which `process` strikes at its next buffer's first sample
   as a hit on that slot (a buffer of no frames leaves it for the next; `reset` drops it); the editor's GUI task wakes a host that let the plugin sleep (nice-plug's
-  process wake). The model names are cursor stops (`SLOT_MODEL_KEYS`), as the name boxes are; the
-  cursor opens on slot 1's name, so the keyboard check proves its edit on slot 1's Mute. Held by `a_click_or_open_on_a_model_name_selects_and_strikes_its_slot` and
+  process wake). The waveforms are cursor stops (`SLOT_WAVE_KEYS`), as the name boxes are; the
+  cursor opens on slot 1's name, so the keyboard check proves its edit on slot 1's Mute. Held by `a_click_or_open_on_a_slots_waveform_selects_and_strikes_it` and
   `a_slot_asked_to_be_heard_is_struck_at_the_next_buffer`.
 - **A slot whose model this build does not play keeps the kick's cards, disabled**: a card's
-  identity never depends on the slot. Its row and the Model selector name it (`Off`,
-  `Unavailable <id>`), shown but never offered.
+  identity never depends on the slot. Its cell's selector names it (`Off`, `Unavailable <id>`),
+  shown but never offered, and draws no waveform.
 - **Routes are rows under the knob they move**, over the four route slots. A knob's `modulate` menu
   offers the sources not yet on it while a route slot is free; choosing one takes a free slot — one
   already aimed at that knob first, so a source added back keeps its depth — writing its source,
   target and (for a slot aimed elsewhere) a zero depth in one bracketed gesture. A row's remove
   switches its source off: one write, the depth kept. The rows follow the collection's route stack
   (`mxm_modulation_params::ui`), which draws one fixed pair per source and so cannot draw a slot.
-- **The sound display** strikes a copy of one Ringing kick built once per process (its tables and
-  filter take a moment) at the slot's controls on a 1/64 grid, velocity 0.82, and keeps the last
-  eight drawings.
-- **Model notes are the Model selector's hover text**, as the drum machine's (the owner's rule of
+- **Each cell's waveform** strikes a copy of its slot's model, built once per process (its tables
+  and filter take a moment), at the slot's controls on a 1/64 grid, velocity 0.82
+  (`PREVIEW_VELOCITY`), never on the audio thread and never on the editor's frame (the shell's
+  `kit::Traces`, two at a time), cached per slot by the sound's signature.
+- **Model notes are each model selector's hover text**, as the drum machine's (the owner's rule of
   2026-09-27: no help text on the panel), not the brief's §5 disclosure; and the brief's Noise card
   names a Character the kick does not have, so it is not drawn. Both recorded in the plan.
-- The opening size (`editor::REFERENCE`, Init's kit panel) is measured by the hug check; the minimum (444 × 320) is the drum
-  machine's, which the widest-card and bar checks hold.
+- The opening size (`editor::REFERENCE`, Init's kit panel) is measured by the hug check; at the
+  budget the Tone cards take a page of their own. The minimum (`editor::MINIMUM`) holds the Kit
+  card's 4 × 4, as the drum machine's, which the widest-card and bar checks hold.
 
 ## Events
 
@@ -305,9 +316,9 @@ and none clips, no two kits alike, every kit its own kick and snare, every key a
 mix, every setting heard:
 `cargo test --release -p mxm-model-drums --lib preset::kits::every_ -- --ignored`.
 
-Review pictures of the page, light and dark:
-`MXM_PICTURES=after cargo test -p mxm-model-drums --lib tree_pictures -- --ignored`, written to
-`target/layout-tree/mxm-model-drums/after/`.
+Review pictures of every page at the opening size and the minimum width, light and dark:
+`MXM_PICTURES=after cargo test -p mxm-model-drums --lib tree_pictures -- --ignored`, written below
+the build's target folder, in `layout-tree/mxm-model-drums/after/<width>x<height>/`.
 
 The editor carries the collection's standard checks (`mxm_plugin_test::paging_checks`,
 `mxm_plugin_test::keyboard_checks`, `mxm_plugin_test::tree_checks`): the opening size hugged, the bar in the minimum
@@ -316,7 +327,8 @@ no text clipped with every route present, the keyboard cursor reaching and opera
 parameter in every slot (a route's target and the controls a slot's model hides are drawn by no
 control), and the tree checks on every card shown in every state (Init, the ringing kick's every
 card, every route present, four routes on one knob, LFOs synced, slot 16, an unavailable model). Its own: the route slots' add and remove, what a knob offers, the kit-wide
-output row, the readings, the sound display following the controls, the selection's geometry.
+output row, the readings, the trace following the controls, each cell's selector keeping its id
+whichever slot is selected.
 
 The shell's tests hold the 651 IDs complete and unique, Init, model and target text, presets pairing every
 host parameter with its own ID, the event rules (same-offset velocities in any order, the claimed

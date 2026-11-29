@@ -70,6 +70,24 @@ average over the sixteen cells. At the first redesign ten kick pairs and three s
 under it, each a pair a listener would call the same drum (two kicks both on Low mids +7 with the
 lows down, for one); they were made apart.
 
+## The Kit card (2026-11-28)
+
+The owner, of the drum machine's 4 × 4 Kit card: "The 4x4 looks great now. We need that same
+layout for the other drum machines." So the two slot cards and the Model card became one Kit card,
+the drum machine's: sixteen cells, each its slot's waveform with the name box, Mute, Solo and the
+model selector drawn inside it, the cell mxm-kit's (`mxm_drum_shell::kit`) for both. What stays
+here is how a slot is struck for its trace (a copy of its model at the slot's controls, as the
+sound display struck the selected slot's), the signature, and the selector's list, ungrouped.
+
+- **The cell is the drum machine's size**, so the minimum window rose with it, from 444 to 670.
+- **The "Big Red" names are long, and their last word tells them apart**: in a cell's caption 28 of
+  the 58 are cut with "…" (Init's one, *Big Red Crash 17 sizzle*), against the drum machine's 9 of
+  94. The whole name is in the hover, the accessible name and the open list. Measured 2026-11-28;
+  left to the owner.
+- **The opening size fell from 1841 to 1486 wide**, 783 tall as before: at the quarter-4K budget
+  the 4 × 4, the LFOs, Strike and Waveforms fill a row, and Envelopes & tone with Output take a
+  page of their own, where the slot cards had let every card share one.
+
 ## Hearing a slot from the editor (2026-10-26)
 
 The owner: "When I click the model name with the mouse, the drum should play", "It is just meant as
@@ -77,7 +95,7 @@ an easy way to test the sound when editing", and for both drum plugins. Asked fo
 its own was offered on Z, the one key free in the language's block; the owner: "No. I dont want to
 use a whole key for such a small job. use enter", since "enter also has a subtext of 'end of line'
 like in now we cant navigate or edit so end/finish this", "and it is easy to hit with your fingers
-on the keys". So it is OPEN, on the model name only: on a knob OPEN still types the value. A test
+on the keys". So it is OPEN, on the slot's waveform alone: on a knob OPEN still types the value. A test
 hit is 100 of 127, a DAW's usual note, so it plays the strength a hit is mostly played at rather
 than the hardest.
 

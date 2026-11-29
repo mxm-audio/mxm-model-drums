@@ -42,7 +42,7 @@ controls. It does not lead with a step row: sequencing belongs to the host.
 10. **Velocity** — how far a soft stroke moves from a hard one.
 
 Model, Tune, Decay and Tone are Primary controls on the selected slot's cards; the rest are Standard
-or Compact according to measured card fit. Each slot row also carries Mute and Solo. **The panel shows
+or Compact according to measured card fit. Each slot's cell also carries Mute and Solo. **The panel shows
 a model's own controls under its own names, and only those** — the host sees each slot's controls by
 general names (the owner, 2026-09-30: "We can show generic names to the host, and then show other
 names in the interface"; "There is not really any reason for clap to show things that cannot sound").
@@ -83,16 +83,18 @@ Relationships to understand without a manual:
 As `mxm-drum-machine`'s: no authored Play tab; paging opens on the first **Slots** card, where the
 kit is read and a slot selected; the app bar carries presets, Master, the output meter, and the
 drum machine's Resample and Export samples (the owner, 2026-10-26: "the resample feature to make
-sample packs"). Each slot
-row: the slot's name box (the drum machine's: a made-up name such as `bd1`, typed over at will; the
-owner, 2026-10-26), the model button (selects, and a click or OPEN on it strikes the slot to be
-heard; the owner, 2026-10-26), a bounded activity
-mark, compact `M`/`S`. Selection is unmistakable across the row and never moves a control.
+sample packs"). The slots are the **Kit card**, the drum machine's (the owner, 2026-11-28: "that
+same layout for the other drum machines"): sixteen cells, 4 × 4 at every width, each its slot's
+sound drawn as a waveform from its real DSP, with the slot's name box (the drum machine's: a made-up
+name such as `bd1`, typed over at will; the owner, 2026-10-26), compact `M`/`S` and its model
+selector drawn inside it; a click or OPEN on the waveform selects the slot and strikes it to be
+heard (the owner, 2026-10-26), and the cell's fill flashes with its activity. Selection is
+unmistakable across the cell and never moves a control.
 
 ## 5. Advanced controls and disclosure
 
 No control is hidden because a model does not use it; an unavailable axis is reduced in emphasis with
-its reason in its tooltip. The only disclosure is **Model notes** in the Model card: what the sound
+its reason in its tooltip. **Model notes** are each model selector's hover text: what the sound
 is and does, in the player's words. There is no setup drawer, randomiser or model editor. The kick's
 overtone tables — the ratios and levels inside each waveform — are the model's identity, not
 controls, in this version.
@@ -105,9 +107,9 @@ add action takes the slot's first free route. The selected slot decides which ro
 
 | Category | Stable cards |
 |---|---|
-| Performance | `slots-01-08`, `slots-09-16`: eight compact rows each. |
+| Performance | `kit`: the sixteen slots' cells, each with its slot's model selector. |
 | Modulators | `lfos`: three kit-wide LFO rows — Rate, one Sync button (the collection's quarter note), Shape. |
-| Generators | `model`: the selector and Model notes. `strike`: Tune, Attack, Click, Pitch drop, Pitch decay, Velocity. `waveforms`: Body, Skin, Ring and a decay each. `noise`: Noise, Noise decay, Character. |
+| Generators | `strike`: Tune, Attack, Click, Pitch drop, Pitch decay, Velocity. `waveforms`: Body, Skin, Ring and a decay each. `noise`: Noise, Noise decay, Character. |
 | Tone | `envelopes-tone`: Decay and Tone. `output`, last: Level and Pan, then Output, the **All slots** row, Choke Group and MIDI channel — as `mxm-drum-machine`'s. |
 
 Each card's route rows sit under the controls they move. Selecting a slot changes the bound parameters,
@@ -120,10 +122,10 @@ The collection's default teal (dark `#4CC9D8` / light `#247F91`); no raw colour,
 
 ## 8. Live visualizations
 
-1. **Slot activity** on every row, as the drum machine's.
-2. **Model sound display**: a compact waveform rendered from the selected slot's real DSP and its
-   current controls on the UI thread, cached by a parameter signature — the attack in detail, the
-   tail compressed — so a turned control visibly changes it.
+1. **Slot activity**: each Kit cell's fill, as the drum machine's.
+2. **Each slot's sound**: its Kit cell's waveform, rendered from the slot's real DSP and its current
+   controls off the audio thread and off the editor's frame, cached by a parameter signature — the
+   attack in detail, the tail compressed — so a turned control visibly changes it.
 3. **Output**: per-slot peaks; the app bar's master meter with a latched clip. No limiter or
    automatic gain.
 

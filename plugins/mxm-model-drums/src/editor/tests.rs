@@ -177,9 +177,9 @@ fn keyboard_reachable_ids(params: &MxmModelDrumsParams) -> Vec<String> {
         .map(str::to_owned)
         .collect();
     ids.push(KIT_OUTPUTS_ID.to_owned());
-    // Each slot's name box and model name: not parameters, but in the cursor's reach.
+    // Each slot's name box and waveform: not parameters, but in the cursor's reach.
     ids.extend(SLOT_NAME_KEYS.iter().map(|key| (*key).to_owned()));
-    ids.extend(SLOT_MODEL_KEYS.iter().map(|key| (*key).to_owned()));
+    ids.extend(SLOT_WAVE_KEYS.iter().map(|key| (*key).to_owned()));
     ids
 }
 
@@ -225,7 +225,7 @@ fn every_dynamic_page_fits_and_every_card_is_reachable() {
         &[
             egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
             egui::vec2(MINIMUM.0 as f32, MINIMUM.1 as f32),
-            egui::vec2(617.0, 562.0),
+            egui::vec2(717.0, 562.0),
             egui::vec2(900.0, 700.0),
             egui::vec2(1280.0, 800.0),
         ],
@@ -371,6 +371,7 @@ fn nothing_paints_outside_the_viewport_at_any_supported_size() {
                     output.textures_delta.clear();
                     last = Some(output.shapes);
                 }
+                let report = mxm_ui::paging::editor::report(&context).expect("a plan");
                 for clipped in last.into_iter().flatten() {
                     let egui::Shape::Text(text) = &clipped.shape else {
                         continue;
@@ -383,8 +384,17 @@ fn nothing_paints_outside_the_viewport_at_any_supported_size() {
                     let lost = painted.width() - visible.width().max(0.0);
                     // The app bar carries the preset name, which truncates by design.
                     let in_the_app_bar = clipped.clip_rect.height() < 64.0;
+                    // A page holding a card wider than the window scrolls (the pager's overflow
+                    // page: the Kit card's 4 × 4 at 2x of the minimum), and its viewport cuts
+                    // whatever straddles its edge: scrolled, not squeezed. Only that much is
+                    // excused; a cut inside the viewport is still a squeeze.
+                    let scrolled = if report.scrolling {
+                        painted.width() - painted.intersect(report.viewport).width().max(0.0)
+                    } else {
+                        0.0
+                    };
                     assert!(
-                        lost <= 1.0 || in_the_app_bar,
+                        lost - scrolled <= 1.0 || in_the_app_bar,
                         "card {:?} at {physical:?} x{scale}: {lost:.1} pt of {:?} clipped",
                         item.card.title,
                         text.galley.text()
@@ -652,8 +662,8 @@ fn the_sound_display_follows_the_controls() {
     }
     assert_ne!(a.high, b.high, "Decay moved nothing");
     assert_ne!(
-        a.high[..PREVIEW_ATTACK_BINS],
-        c.high[..PREVIEW_ATTACK_BINS],
+        a.high[..shell_kit::ATTACK_BINS],
+        c.high[..shell_kit::ATTACK_BINS],
         "Tune moved nothing"
     );
     assert_ne!(
@@ -675,81 +685,75 @@ fn the_knobs_read_in_the_models_units() {
     assert_eq!(control_reading(ModelId::RINGING_KICK, 5, -1.0), "×0.00");
 }
 
-fn measured_slot_frame(selected: bool) -> egui::Vec2 {
-    let ctx = egui::Context::default();
-    let mut size = egui::Vec2::ZERO;
-    let mut output = ctx.run_ui(
-        egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(400.0, 120.0),
-            )),
-            ..Default::default()
-        },
-        |ui| {
-            size = slot_frame(&mxm_ui::LIGHT, selected)
-                .show(ui, |ui| {
-                    ui.allocate_exact_size(egui::vec2(240.0, 44.0), egui::Sense::hover());
-                })
-                .response
-                .rect
-                .size();
-        },
-    );
-    output.textures_delta.clear();
-    size
-}
-
-#[test]
-fn slot_selection_changes_paint_without_changing_geometry() {
-    assert_eq!(measured_slot_frame(false), measured_slot_frame(true));
-}
-
 use mxm_plugin_test::tree_checks;
 
-/// The Model selector's id is the same whichever slot its card was built for, so a search in it
-/// survives choosing another slot.
+/// A slot's model selector keeps its search under its widget id, and a search must survive
+/// choosing another slot. So each cell's `Ui`, which its selector's id is made from, is the same
+/// whichever slot the card was built for.
 #[test]
-fn the_model_selector_keeps_its_id_across_slots() {
+fn each_slots_model_selector_keeps_its_id_whichever_slot_is_selected() {
     let params = MxmModelDrumsParams::default();
     let ctx = egui::Context::default();
     let mut ids = Vec::new();
-    for slot in [0, SLOT_COUNT - 1] {
+    for selected in [0, SLOT_COUNT - 1] {
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            let tree = card(ui, 3, &params, slot, params.slots[slot].model_id());
+            let tree = card(
+                ui,
+                KIT_CARD,
+                &params,
+                selected,
+                params.slots[selected].model_id(),
+            );
+            let mut cells = Vec::new();
             mxm_ui::tree::show(ui, &mxm_ui::LIGHT, &tree, |ui, leaf, _| {
-                if matches!(leaf, Leaf::Model) {
-                    ids.push(ui.id());
+                if let Leaf::Slot(slot) = leaf {
+                    cells.push((*slot, ui.id()));
                 }
             });
+            ids.push(cells);
         });
         output.textures_delta.clear();
     }
-    assert_eq!(ids.len(), 2);
-    assert_eq!(ids[0], ids[1]);
+    assert_eq!(
+        ids[0].len(),
+        SLOT_COUNT,
+        "the Kit card draws every slot's cell"
+    );
+    assert_eq!(
+        ids[0], ids[1],
+        "a cell's id follows its slot, not the selection"
+    );
 }
 
 /// Runs the layout tree's checks over `cards` with `slot` selected: each card's floor holds its
-/// content, the height its tree states is what it draws, and every leaf stays in its room.
+/// content, the height its tree states is what it draws, and every leaf stays in its room. The Kit
+/// card is checked twice: at its floor, and again at its content floor, a cell a line, so the width
+/// a cell states is held to what it paints even though the editor never draws the card that
+/// narrow.
 fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[usize]) {
     let host = RecordingHost::default();
     let setter = ParamSetter::new(&host);
     let items = items_in(params, slot);
-    for &index in cards {
+    let model = params.slots[slot].model_id();
+    let checks = cards.iter().flat_map(|&index| {
         let floor = items
             .iter()
             .find(|item| item.key.0 == index as u64)
             .expect("a card the slot shows")
             .card
             .floor;
+        let content = (index == KIT_CARD).then(|| content_floor(params, slot, index));
+        std::iter::once((index, floor)).chain(content.map(|floor| (index, floor)))
+    });
+    for (index, floor) in checks {
         let mut selected = slot;
         let mut entries = HashMap::new();
         let mut live = Live {
             params,
             setter: &setter,
-            slot,
             selected_slot: &mut selected,
             entries: &mut entries,
+            // Half-lit, so every cell paints its flash too.
             peaks: [0.5; SLOT_COUNT],
             text_editing: false,
             tempo: Some(120.0),
@@ -760,10 +764,32 @@ fn check_cards(state: &str, params: &MxmModelDrumsParams, slot: usize, cards: &[
             state,
             TITLES[index],
             floor,
-            &|ui| card(ui, index, params, slot, params.slots[slot].model_id()),
+            &|ui| card(ui, index, params, slot, model),
             &mut |ui, leaf, rect| paint(ui, &mxm_ui::LIGHT, leaf, rect, &mut live),
         );
     }
+}
+
+/// Card `index`'s content floor alone — its tree's narrowest and the card's chrome, with no
+/// usability minimum — in a scratch editor context.
+fn content_floor(params: &MxmModelDrumsParams, slot: usize, index: usize) -> f32 {
+    let ctx = egui::Context::default();
+    mxm_ui::typography::apply(&ctx);
+    mxm_ui::theme::apply(&ctx);
+    let model = params.slots[slot].model_id();
+    let mut floor = 0.0;
+    for _ in 0..3 {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let body = mxm_ui::shell::body_ui(ui);
+            floor = mxm_ui::tree::card_floor(
+                &body,
+                TITLES[index],
+                &card(&body, index, params, slot, model),
+            );
+        });
+        output.textures_delta.clear();
+    }
+    floor
 }
 
 /// Every card the slot shows, in every state that changes what it holds: Init, whose kick hides its
@@ -800,14 +826,14 @@ fn every_card_passes_the_tree_checks_in_every_state() {
     for (r, source) in SOURCES.iter().take(ROUTES).enumerate() {
         route(&stacked, 0, r, *source, RouteTarget::Control(1), -1.0);
     }
-    check_cards("four routes on Tune", &stacked, 0, &[4]);
+    check_cards("four routes on Tune", &stacked, 0, &[2]);
 
     let synced = MxmModelDrumsParams::default();
     for sync in [&synced.lfo1_sync, &synced.lfo2_sync, &synced.lfo3_sync] {
         // SAFETY: exclusive test ownership.
         unsafe { sync._internal_set_plain_value(true) };
     }
-    check_cards("every LFO synced", &synced, 0, &[2]);
+    check_cards("every LFO synced", &synced, 0, &[1]);
 
     check_cards(
         "slot 16 selected",
@@ -926,35 +952,41 @@ fn the_page_is_built_from_one_reading_of_the_model() {
     }
 }
 
-/// Every page at the opening size, light and dark, for review:
-/// `MXM_PICTURES=after cargo test -p mxm-model-drums --lib tree_pictures -- --ignored`, written to
-/// `target/layout-tree/mxm-model-drums/<tag>/`.
+/// Every page at the opening size and at the minimum width, light and dark, every slot's waveform
+/// drawn, for review:
+/// `MXM_PICTURES=after cargo test -p mxm-model-drums --lib tree_pictures -- --ignored`, written
+/// below the build's target folder (`CARGO_TARGET_DIR`, else the repository's), in
+/// `layout-tree/mxm-model-drums/<tag>/<width>x<height>/`.
 #[test]
 #[ignore = "renders through wgpu; run by hand"]
 fn tree_pictures() {
     let tag = std::env::var("MXM_PICTURES").unwrap_or_else(|_| "after".to_owned());
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/layout-tree/mxm-model-drums")
-        .join(tag);
+    let target = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"),
+        std::path::PathBuf::from,
+    );
+    let dir = target.join("layout-tree/mxm-model-drums").join(tag);
     let params = MxmModelDrumsParams::default();
     let telemetry = Telemetry::default();
     let host = RecordingHost::default();
     let setter = ParamSetter::new(&host);
-    let mut state = editor_state(&params);
-    let mut panel = drive(&params, &telemetry, &setter, &mut state);
-    tree_checks::pictures(
-        &|_| {},
-        egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
-        &dir,
-        &mut panel,
-    );
+    for (width, height) in [REFERENCE, (MINIMUM.0, 900)] {
+        let mut state = editor_state(&params);
+        let mut panel = drive(&params, &telemetry, &setter, &mut state);
+        tree_checks::pictures(
+            &|ctx| kit_card::warm(ctx, &params),
+            egui::vec2(width as f32, height as f32),
+            &dir.join(format!("{width}x{height}")),
+            &mut panel,
+        );
+    }
 }
 
-/// A click on a slot's model name, or OPEN with the cursor on it, selects the slot and strikes it,
-/// to hear it while editing (the owner, 2026-10-26); OPEN on a knob still types its value and
-/// strikes nothing. Pressing jobs, as the language does.
+/// A click on a slot's waveform, or OPEN with the cursor on it, selects the slot and strikes it,
+/// to hear it while editing (the owner, 2026-10-26, moved to the waveform 2026-11-28); OPEN on a
+/// knob still types its value and strikes nothing. Pressing jobs, as the language does.
 #[test]
-fn a_click_or_open_on_a_model_name_selects_and_strikes_its_slot() {
+fn a_click_or_open_on_a_slots_waveform_selects_and_strikes_it() {
     use keyboard_checks::{Job, key_of, press};
     let params = MxmModelDrumsParams::default();
     let telemetry = Telemetry::default();
@@ -984,14 +1016,14 @@ fn a_click_or_open_on_a_model_name_selects_and_strikes_its_slot() {
         session.frame(panel, Vec::new());
     }
 
-    click(&session, &mut panel, spot(SLOT_MODEL_KEYS[2]).rect.center());
+    click(&session, &mut panel, spot(SLOT_WAVE_KEYS[2]).rect.center());
     assert_eq!(
         telemetry.signals.take_audition(),
         1 << 2,
         "a click strikes slot 3"
     );
 
-    // The click put the cursor on the name; OPEN strikes it again.
+    // The click put the cursor on the waveform; OPEN strikes it again.
     session.frame(&mut panel, press(open, none));
     session.frame(&mut panel, Vec::new());
     assert_eq!(
