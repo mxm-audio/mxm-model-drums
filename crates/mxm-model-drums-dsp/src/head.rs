@@ -335,7 +335,7 @@ impl Head {
         let hz_11 = shapes
             .iter()
             .find(|s| s.m == 1 && s.n == 1)
-            .map_or(target * 1.6, &loaded_hz);
+            .map_or(target * 1.6, loaded_hz);
         let (sigma_low, sigma_high) = (
             T60_RATE / setup.loss_t60_low_s,
             T60_RATE / setup.loss_t60_high_s,
