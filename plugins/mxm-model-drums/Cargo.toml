@@ -1,0 +1,49 @@
+[package]
+name = "mxm-model-drums"
+description = "Sixteen-slot realistic drum instrument, synthesized"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+mxm-editor.workspace = true
+# `vst3` exports the VST3 as well as the CLAP (`nice_export_vst3!`); the bundler makes a `.vst3`
+# whenever the library exports one. `unsafe_flush_denormals` flushes subnormals to zero around
+# every process call, the host's setting restored after: a ringing voice's fading envelopes and
+# filters reached them, and each costs the processor many times a normal number (the synthesized
+# kick 221 -> 151 ns a sample, 2026-10-25).
+nice-plug = { workspace = true, features = ["vst3", "unsafe_flush_denormals"] }
+mxm-preset.workspace = true
+mxm-params.workspace = true
+mxm-telemetry.workspace = true
+mxm-tempo.workspace = true
+mxm-part-routing.workspace = true
+mxm-model-drums-dsp.workspace = true
+mxm-ui.workspace = true
+mxm-modulation-params.workspace = true
+egui.workspace = true
+rtrb.workspace = true
+# The slot names, Resample's capture thread and state machine, the sample pack and the editor's
+# Resample, Export and name box, shared with mxm-drum-machine (mxm-kit's `crates/mxm-drum-shell`):
+# the pack's encoder, its folder pick and the names' field come with it.
+mxm-drum-shell.workspace = true
+
+[dev-dependencies]
+# The slot names' field as the test that restores it through the wrapper writes it
+# (`slot_names::tests::through_the_wrapper`). Pinned as the lock has it.
+serde_json = "=1.0.145"
+# The collection's shared headless checks (`crates/mxm-plugin-test`).
+mxm-plugin-test.workspace = true
+# The note-name extension's C types, for the test that reads the slot names as a host does
+# (`slot_names::tests::through_the_wrapper`). Pinned as the lock has it, through nice-plug.
+clap-sys = "=0.5.0"
+# `wgpu` renders a frame to pixels for the layout-tree review pictures
+# (`mxm_plugin_test::tree_checks`). Test-only: nothing here reaches the bundle.
+egui_kittest = { version = "=0.36.1", features = ["wgpu"] }
+image = { version = "=0.25.9", default-features = false, features = ["png"] }

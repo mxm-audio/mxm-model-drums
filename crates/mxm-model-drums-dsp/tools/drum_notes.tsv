@@ -1,0 +1,39 @@
+# The owner's notes as checks (`drum_cells.py notes`): each note one strength of one drum, read by one
+# measure in the window and band it was traced to, model against take (`docs/hand-tuning-a-drum.md`,
+# the rounds of 2026-10-19 and 2026-10-21). Columns, tab-separated: id, drum, strength, measure, its
+# settings (Hz and s), expect (over: the model may not stand over the take by more than the limit;
+# under: not under it; both), the limit (dB; % for `low`), the version he heard (under target/hand),
+# the patch he approved (under target/approved; - none yet), and his words.
+hhcl-soft-ring	rhhclbrush	soft	line	hz=1280,w=15,t0=0.01,t1=0.25	over	6	2026-10-20-notes/rhhclbrush-v0	hihat-closed-brush	a ringing sound in the beginning, almost only that ringing
+hhcl-soft-64	rhhclbrush	soft	line	hz=64,w=4,t0=0.1,t1=1.1	over	6	2026-10-20-notes/rhhclbrush-v0	hihat-closed-brush	a ringing sound in the beginning (its 64 Hz line raised 50 dB to fill a lack)
+t18m-mid-off	rtom18mallet	middle	band	lo=640,hi=8000,t0=0.02,t1=0.5	under	8	2026-10-20-notes/rtom18mallet-v0	tom-18-mallet	completely off
+t18m-mid-285	rtom18mallet	middle	line	hz=285,w=6,t0=0.1,t1=1.1	over	6	2026-10-20-notes/rtom18mallet-v0	tom-18-mallet	completely off (table 2's 285 Hz played 41 dB up)
+t18m-hard-body	rtom18mallet	hard	band	lo=40,hi=200,t0=0.02,t1=0.3	under	6	2026-10-20-notes/rtom18mallet-v0	tom-18-mallet	far more body in the original
+snbrush-soft-low	rsnbrush	soft	line	hz=58,w=8,t0=0.1,t1=1.1	over	6	2026-10-20-notes/rsnbrush-v0	snare-14-brush	these three all sound horrible
+snbrush-mid-lines	rsnbrush	middle	line	hz=152,w=24,t0=0.1,t1=1.1	over	6	2026-10-20-notes/rsnbrush-v0	snare-14-brush	these three all sound horrible
+t22brush-539	rtom22brush	hard	line	hz=539,w=6,t0=0.01,t1=0.25	over	6	2026-10-20-notes/rtom22brush-v0	tom-22-brush	far off, and too high pitched
+t22brush-hard-mid	rtom22brush	hard	band	lo=429,hi=689,t0=0,t1=0.16	over	6	2026-10-20-notes/rtom22brush-v0	tom-22-brush	too high pitched
+t15brush-soft-87	rtom15brush	soft	line	hz=87,w=5,t0=0.1,t1=1.1	over	6	2026-10-20-notes/rtom15brush-v0	-	too much body and too little brush
+snedge-soft-pitch	rsnedge	soft	low	cut=150,t1=0.035	both	15	2026-10-21-notes/rsnedge-v0	snare-14-edge	sounds like a bass drum, the body's pitch far too low
+snedge-mid-cluster	rsnedge	middle	beat	lo=330,hi=360,t0=0.1,t1=1.0	over	6	2026-10-21-notes/rsnedge-v0	snare-14-edge	a weird resonance, lfo modulated about 10 Hz
+snedge-mid-top	rsnedge	middle	band	lo=12400,hi=19000,t0=0,t1=0.08	over	6	2026-10-20-notes/rsnedge-v0	snare-14-edge	lfo modulated noise, about 10 Hz
+hhopen-soft-ding	rhhopenbrush	soft	line	hz=1295,w=10,t0=0.01,t1=0.25	over	6	2026-10-20-notes/rhhopenbrush-v0	hihat-open-brush	strong ding
+hhopen-mid-ding	rhhopenbrush	middle	line	hz=1295,w=10,t0=0.01,t1=0.25	over	6	2026-10-20-notes/rhhopenbrush-v0	hihat-open-brush	medium ding
+crashbrush-soft-res	rcrashbrush	soft	band	lo=417,hi=975,t0=0,t1=0.16	over	6	2026-10-20-notes/rcrashbrush-v0	crash-17-brush	too much low resonance
+chik-hard-res	rhhchik	hard	band	lo=267,hi=429,t0=0.02,t1=0.04	over	6	2026-10-20-notes/rhhchik-v0	hihat-foot-chick	a little bit higher in resonance
+splash-mid-double	rhhsplash	middle	band	lo=417,hi=975,t0=0.007,t1=0.02	over	6	2026-10-20-notes/rhhsplash-v0	hihat-foot-splash	the original has a double hit
+quarter-soft-crash	rhhquarter	soft	band	lo=273,hi=1490,t0=0,t1=0.3	under	5	2026-10-20-notes/rhhquarter-v0	-	a lot more of a crash sound in the original
+quarter-soft-ping	rhhquarter	soft	line	hz=5833,w=10,t0=0.01,t1=0.25	over	6	2026-10-21-notes/rhhquarter-v0	-	a metallic ping
+snmallet-soft-chorus	rsnmallet	soft	band	lo=135,hi=160,t0=0.04,t1=0.08	over	8	2026-10-20-notes/rsnmallet-v0	snare-14-mallet	a strange chorus like effect
+t15mallet-soft-hiss	rtom15mallet	soft	band	lo=5000,hi=12000,t0=0,t1=0.16	over	6	2026-10-20-notes/rtom15mallet-v0	tom-15-mallet	a little high pitched noise not in the original
+t22mallet-soft-attack	rtom22mallet	soft	band	lo=2000,hi=16000,t0=0.002,t1=0.008	under	6	2026-10-20-notes/rtom22mallet-v0	tom-22-mallet	flat, a more powerful attack on the original
+t22mallet-mid-overtones	rtom22mallet	middle	band	lo=689,hi=2855,t0=0.04,t1=0.3	over	6	2026-10-20-notes/rtom22mallet-v0	tom-22-mallet	too many overtones
+t22mallet-hard-body	rtom22mallet	hard	band	lo=40,hi=55,t0=0.16,t1=1.0	over	6	2026-10-21-notes/rtom22mallet-v0	tom-22-mallet	a distortion rattle (its 46 Hz body ringing 5-11 dB long)
+crashmallet-soft-chiuv	rcrashmallet	soft	rise	lo=5300,hi=8000,ta0=0.01,ta1=0.04,tb0=0.08,tb1=0.32	over	6	2026-10-20-notes/rcrashmallet-v0	crash-17-mallet	the chiuv rising after the attack
+crashmallet-mid-chiuv	rcrashmallet	middle	rise	lo=5300,hi=8000,ta0=0.01,ta1=0.04,tb0=0.08,tb1=0.32	over	6	2026-10-20-notes/rcrashmallet-v0	crash-17-mallet	the chiuv rising after the attack
+ridemallet-hard-ping	rridemallet	hard	line	hz=1161,w=8,t0=0,t1=0.06	over	6	2026-10-20-notes/rridemallet-v0	ride-22-mallet	a high pitched ping in the attack
+t18rc-mid-tchiuv	rtom18rc	middle	rise	lo=2300,hi=5300,ta0=0.005,ta1=0.02,tb0=0.02,tb1=0.16	over	6	2026-10-20-notes/rtom18rc-v0	-	the tchiuv
+t18brush-soft-body	rtom18brush	soft	band	lo=50,hi=179,t0=0.02,t1=0.3	under	8	2026-10-20-notes/rtom18brush-v0	tom-18-brush	lacks body
+ridebrush-hard-decay	rridebrush	hard	band	lo=3500,hi=16000,t0=1.2,t1=2.4	under	8	2026-10-20-notes/rridebrush-v0	ride-22-brush	decay of the overtones too short, a more even fade out
+crashszm-soft-uuuh	rcrashszmallet	soft	band	lo=76,hi=117,t0=1.2,t1=2.4	over	6	2026-10-21-notes/rcrashszmallet-v0	crash-17-sizzle-mallet	an uuuh tone after about a second
+crashszm-mid-attack	rcrashszmallet	middle	band	lo=417,hi=16000,t0=0,t1=0.01	under	6	2026-10-21-notes/rcrashszmallet-v0	crash-17-sizzle-mallet	none of the original's attack
