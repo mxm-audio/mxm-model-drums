@@ -5,9 +5,7 @@ The route from a recorded drum to a model a slot plays, as the Ringing kick took
 [`drum-synthesis.md`](drum-synthesis.md). A howto, not a contract: the contracts are the brief
 ([`briefs/mxm-model-drums.md`](briefs/mxm-model-drums.md)), the DSP crate's and the plugin's
 `AGENTS.md`, and [`drum-model-fitting.md`](https://github.com/mxm-audio/mxm-drum-machine/blob/main/docs/drum-model-fitting.md), whose §7 holds the lessons this
-route rests on. The history, with every number, is
-`plans/plan-mxm-model-drums-synth-kick.md` (`plans/plan-mxm-model-drums-synth-kick.md` in the private archive) and
-`plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
+route rests on.
 
 **The route as a tool** (2026-10-08): the synth fit's `build` mode takes §2 to §5 with no hand step —
 it reads the lines, groups them into tables by how they die, fits the animated filter to what they
@@ -154,6 +152,5 @@ Only with the owner's approval of the tuned patch as the model's reference.
    reference, a turned control changing the next hit through the player
    (`plugins/mxm-model-drums/host-tests/tests/behaviour.rs`), `clap-validator` on both bundles, the cost
    probe; then the owner plays a kit of it.
-6. **DOX**: the crate's and the plugin's `AGENTS.md`, the plans, the brief. *Since the split
-   (2026-10-06):* the plans are in the read-only private archive; their history and measurements go
-   in the `NOTES.md` beside each `AGENTS.md`.
+6. **DOX**: the crate's and the plugin's `AGENTS.md`, the plans, the brief. The history and
+   measurements go in the `NOTES.md` beside each `AGENTS.md`.

@@ -3,8 +3,7 @@
 **Revision 15 (2026-10-22).** The second model for `mxm-model-drums`: a snare by Targeted Wavetable
 Filtering (TWF), the owner's name for the Ringing kick's method ([`docs/drum-synthesis.md`](../docs/drum-synthesis.md)),
 taken by the route in [`docs/adding-a-drum-model.md`](../docs/adding-a-drum-model.md). It replaces the
-2026-09-30 draft (the archived monorepo's `plans/plan-mxm-model-drums-synth-snare.md`), which was
-never committed there.
+2026-09-30 draft, which was never committed.
 
 | Rev | Change |
 |---|---|

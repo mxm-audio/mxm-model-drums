@@ -4,8 +4,7 @@ The synthesis behind `mxm-model-drums`' Ringing kick (`crates/mxm-model-drums-ds
 which the owner named **Targeted Wavetable Filtering (TWF)** (2026-10-08), described as a
 technique: what its parts are, the laws they follow, why each is built as it is, and what it
 measured. How a drum is taken through it, from a recording to a model a slot plays, is
-[`adding-a-drum-model.md`](adding-a-drum-model.md); the history with every number is
-`plans/plan-mxm-model-drums-synth-kick.md` (`plans/plan-mxm-model-drums-synth-kick.md` in the private archive).
+[`adding-a-drum-model.md`](adding-a-drum-model.md).
 
 **Whose ideas.** The two central ideas are the owner's (2026-09-30): the tables — "a waveform/long
 sound for the drum, with set overtones. That can then be filtered like a subtractive synth" — and the

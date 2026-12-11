@@ -7,9 +7,7 @@ AGENTS.md is the contract; this file is the reference it links to.
 
 Framework-free DSP for `mxm-model-drums`, the collection's realistic acoustic drum and percussion
 instrument: realism is the goal, physical modelling one of its tools (the owner, 2026-09-29). The
-product contract is `../../plans/plan-mxm-model-drums.md` (`plans/plan-mxm-model-drums.md` in the private archive); the
-first version's is `../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive),
-its frozen surfaces [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
+first version's frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
 **Status: the plugin's engine, and the P1a spike beside it.** The sixteen-slot engine (`engine.rs`)
 plays the one available model, the Ringing kick (`ringing_kick.rs`, the synthesized kick of

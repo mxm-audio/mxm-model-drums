@@ -105,8 +105,7 @@ It is one of the MXM products, each in its own repository under
 [github.com/mxm-audio](https://github.com/mxm-audio), built on the MIT-licensed
 [mxm-kit](https://github.com/mxm-audio/mxm-kit) — the design system, keyboard navigation, presets,
 modulation, the control map and the checks every plugin shares. Until 2026-10 all of it was one
-repository (`mxm-collection`); references to its `plans/plan-mxm-…` files name its design history,
-which stays in a private archive. This repository's own `plans/` begin after the split.
+repository. This repository's own `plans/` begin after the split.
 
 Reference-quality open source: clarity beats cleverness, and every nontrivial algorithm names the
 technique or paper it comes from.

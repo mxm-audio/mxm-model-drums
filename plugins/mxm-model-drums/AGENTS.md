@@ -14,10 +14,9 @@ brushes, the rides' edges, mallets and brushes, the crashes' and china's mallets
 named "Big Red …" on the panel, the owner's name for where they came from, 2026-10-21). **Only drum
 sounds go in: a pedal's own noise does not** (its click, its return, the hi-hat's chick return; the
 owner, 2026-10-22). The frozen surfaces are [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md)'s
-(signed by the owner on 2026-09-30); the version's plan is
-`../../plans/plan-mxm-model-drums-plugin-v1.md` (`plans/plan-mxm-model-drums-plugin-v1.md` in the private archive).
+(signed by the owner on 2026-09-30).
 
-**Status: built and bundled** (the plan's §4 steps 3–5). Release and debug bundles passed
+**Status: built and bundled.** Release and debug bundles passed
 `clap-validator` (35 passed, 0 failed, 9 skipped each; again with the kit, 2026-10-16). Since then
 two tests time out at 45 s, each on the build before the day that found it too:
 `process-varying-sample-rates` (2026-10-26, [NOTES.md § Resample](NOTES.md#resample-2026-10-26))
@@ -297,7 +296,7 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 # Work Guidance
 
 - Keep maker, library and model names out of labels, presets and parameter values; the research
-  mapping lives in the plans (in the private archive).
+  mapping is not in this repository.
 - A new model is a catalogue row in the DSP crate and an `AVAILABLE_MODELS` entry here, never a new
   parameter; its whole route is [`../../docs/adding-a-drum-model.md`](../../docs/adding-a-drum-model.md).
 

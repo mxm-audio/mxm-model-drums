@@ -6,8 +6,7 @@ Parent: [`../../AGENTS.md`](../../AGENTS.md)
 
 Framework-free DSP for `mxm-model-drums`, the collection's realistic acoustic drum and percussion
 instrument: realism is the goal, physical modelling one of its tools (the owner, 2026-09-29).
-Product contract: `plans/plan-mxm-model-drums.md`; first version: `plans/plan-mxm-model-drums-plugin-v1.md`
-(both in the private archive); frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
+Frozen surfaces: [`../../docs/briefs/mxm-model-drums.md`](../../docs/briefs/mxm-model-drums.md).
 
 - **Status:** the sixteen-slot engine (`engine.rs`) plays fifty-eight models: the Ringing kick,
   the TWF snare, the Damped kick and Big Rusty's kit (models 6–21, `kit.rs`; 22–60 its articulations,
@@ -312,9 +311,8 @@ The owner's words and the reasons: [NOTES.md § Fine-tuning a drum](NOTES.md#fin
   and a kick's beater). A layer's velocity comes from its takes' loudness (`--map-velocity`). Check a
   value on held-out drums before it lands in `reference.rs`. A constant that has to move from drum to
   drum is missing physics, not a setting. A listening point is never absorbed into the drum's settings.
-- Record each P1a measurement in the plan's revision table, not here. *Since the split
-  (2026-10-06):* the plan is in the read-only private archive; a new measurement goes in NOTES.md.
-  The snare's and the TWF build's go in `plans/plan-synth-snare.md`'s revision table.
+- Record each new P1a measurement in NOTES.md, not here. The snare's and the TWF build's go in
+  `plans/plan-synth-snare.md`'s revision table.
 - **The TWF build is judged against the hand-tuned kick**: `shipped` writes the Ringing kick's
   reference as a patch and `judge` reads both by one ruler (each layer's established differences).
 
