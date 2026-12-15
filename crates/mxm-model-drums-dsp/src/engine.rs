@@ -1821,6 +1821,19 @@ impl Engine {
         }
     }
 
+    /// Each slot's model selected before the sample that would read it from its patch, so a caller
+    /// that can wait ([`Engine::awaits_models`]) has its voices in for a hit on that sample.
+    pub fn select_models(&mut self, models: &[ModelId; SLOT_COUNT]) {
+        for (slot, &model) in self.slots.iter_mut().zip(models) {
+            slot.wanted = model;
+        }
+    }
+
+    /// Whether a slot still plays another model than the one selected.
+    pub fn awaits_models(&self) -> bool {
+        self.slots.iter().any(|s| s.wanted != s.installed())
+    }
+
     /// A slot whose selected model is neither installed nor asked for yet, and that model: ask a
     /// library for its voices off the audio thread and [`Engine::install`] them. Each is asked once.
     pub fn wanting(&mut self) -> Option<(usize, ModelId)> {

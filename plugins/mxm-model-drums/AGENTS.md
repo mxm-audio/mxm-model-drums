@@ -267,7 +267,8 @@ a local-event flood keeps only what no host order can change; a NoteOn flood is 
 - **Models are built on the plugin's own builder thread** (`BuilderThread`, a 16 MB stack, polling
   every 5 ms): `process` asks for a slot's new model, installs what arrives and gives back what it
   displaced through three `rtrb` queues, allocating nothing; until a model arrives its slot plays
-  the one it has. Never on the host's background thread: a kit change builds for seconds, and a host
+  the one it has. **An export waits for them, before the callback's first hit** (`Export`, up to
+  `EXPORT_WAIT`, then reported), as a render outruns the builder. Never on the host's background thread: a kit change builds for seconds, and a host
   that unloads the plugin after destroying it crashed in the build (`clap-validator`'s parameter
   fuzz, 0xc0000005, 2026-10-16); the plugin's drop stops and joins its thread.
 - Event groups use fixed arrays and are built only at samples with events; buffers are processed in

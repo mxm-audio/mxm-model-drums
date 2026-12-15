@@ -26,7 +26,7 @@ pub mod telemetry;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mxm_model_drums_dsp::SLOT_COUNT;
 use mxm_model_drums_dsp::engine::{
@@ -168,7 +168,24 @@ pub struct MxmModelDrums {
     /// Resample: the engage count, the capture thread, its bank and its gate, model drums'
     /// capture behind them (`mxm_drum_shell::capture::Resample`, `capture::Capture`).
     resample: mxm_drum_shell::capture::Resample<capture::Capture>,
+    /// An export ([`ProcessMode::Offline`]): it outruns the builder, so it waits for it.
+    export: Export,
 }
+
+/// Whether this activation renders an export, and whether the builder has kept up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Export {
+    /// Live: nothing waits.
+    No,
+    Waiting,
+    /// A wait ran out, to be reported: the render plays the models it has, and waits no more.
+    RanOut,
+    Reported,
+}
+
+/// How long an export waits for the models its slots select, a quarter of a second each to build,
+/// before it goes on with those it has and says so.
+const EXPORT_WAIT: Duration = Duration::from_secs(20);
 
 /// How many requests, voices or spent voices each handover queue holds: a request a slot, and room
 /// to spare.
@@ -327,6 +344,7 @@ impl Default for MxmModelDrums {
             handover,
             _builder_thread: BuilderThread::spawn(builder.clone()),
             builder,
+            export: Export::No,
         }
     }
 }
@@ -512,6 +530,24 @@ impl MxmModelDrums {
             let builder = &mut *builder;
             self.engine.prepare(&mut builder.library, &models);
             builder.library.keep(&models);
+        }
+    }
+
+    /// An export's models in before the callback's first hit: asked for now, and waited for.
+    fn wait_for_models(&mut self) {
+        let models = std::array::from_fn(|i| self.params.slots[i].model_id());
+        self.engine.select_models(&models);
+        let end = Instant::now() + EXPORT_WAIT;
+        loop {
+            self.hand_over();
+            if !self.engine.awaits_models() {
+                return;
+            }
+            if Instant::now() >= end {
+                self.export = Export::RanOut;
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -861,6 +897,10 @@ impl Plugin for MxmModelDrums {
             return false;
         }
         self.sample_rate = buffer_config.sample_rate;
+        self.export = match buffer_config.process_mode {
+            ProcessMode::Offline => Export::Waiting,
+            ProcessMode::Realtime | ProcessMode::Buffered => Export::No,
+        };
         self.multi_output = audio_io_layout.aux_output_ports.len() == SLOT_COUNT;
         // Rebuilds the voices at the rate, the tables shared, and installs every slot's model:
         // here, never in `process`.
@@ -908,6 +948,9 @@ impl Plugin for MxmModelDrums {
             &self.telemetry.signals,
             self.sample_rate,
         );
+        if self.export == Export::Waiting {
+            self.wait_for_models();
+        }
         let mut next_event = context.next_event();
         // The slots the editor asked to hear, struck at the buffer's first sample as a note would be;
         // a callback of no frames has no first sample, so it leaves the request for the next.
@@ -1002,6 +1045,10 @@ impl Plugin for MxmModelDrums {
 
         self.hand_over();
 
+        if self.export == Export::RanOut {
+            self.export = Export::Reported;
+            return ProcessStatus::Error("an export went on before its models were built");
+        }
         if self.engine.is_active() {
             // A frozen hit read out slowly can outlast the live tail: the longer is told, so a host
             // asking how long to keep processing does not cut it off.
@@ -1610,6 +1657,34 @@ mod through_process {
                 "{got} not {}",
                 want * centre
             );
+        }
+    }
+
+    /// A song that switches a slot's model: an export's next hit, on the switch's own callback, is
+    /// the new model's, to the bit what a kit on that model from the start plays; live, it is still
+    /// the old one's.
+    #[test]
+    fn an_export_waits_for_the_model_a_song_switches_to() {
+        let on = |model: ModelId| {
+            move |params: &MxmModelDrumsParams| {
+                // SAFETY: exclusive test ownership; no process or GUI thread exists.
+                unsafe {
+                    params.slots[0]
+                        .model
+                        ._internal_set_plain_value(model.0.into())
+                };
+            }
+        };
+        let (from, to) = (ModelId::RINGING_KICK, ModelId::SNARE_14_A);
+        let was = render(&mut activated(1, on(from)), &[36]).main;
+        let want = render(&mut activated(1, on(to)), &[36]).main;
+        assert!(was != want && !silent(&want[0]));
+        for (export, hit) in [(Export::No, &was), (Export::Waiting, &want)] {
+            let mut plugin = activated(1, on(from));
+            plugin.export = export;
+            on(to)(&plugin.params);
+            assert!(render(&mut plugin, &[36]).main == *hit, "{export:?}");
+            assert_eq!(plugin.export, export);
         }
     }
 
