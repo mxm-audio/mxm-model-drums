@@ -246,8 +246,9 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
 - **Model notes are each model selector's hover text**, as the drum machine's (the owner's rule of
   2026-09-27: no help text on the panel), not the brief's §5 disclosure; and the brief's Noise card
   names a Character the kick does not have, so it is not drawn. Both recorded in the plan.
-- The opening size (`editor::REFERENCE`, Init's kit panel) is measured by the hug check; at the
-  budget the Tone cards take a page of their own. The minimum (`editor::MINIMUM`) holds the Kit
+- The opening size (`editor::REFERENCE`) is measured by the hug check over every model but the
+  three with a Noise card: it holds every card in one row, and theirs take two pages, as no window
+  in the budget holds a seventh card in it. The minimum (`editor::MINIMUM`) holds the Kit
   card's 4 × 4, as the drum machine's, which the widest-card and bar checks hold.
 
 ## Events

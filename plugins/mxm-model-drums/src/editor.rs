@@ -22,7 +22,7 @@ use mxm_model_drums_dsp::model::{CONTROLS, Reading};
 use mxm_model_drums_dsp::{SLOT_COUNT, SynthKick};
 use mxm_model_drums_dsp::{damped_kick, kit, ringing_kick, twf_snare};
 use mxm_ui::control::{self, ParamView, Size, Steps, Wave, Wheel};
-use mxm_ui::space::{MIN_TARGET, SPACE_2, SPACE_3, SPACE_5};
+use mxm_ui::space::{GUTTER, MIN_TARGET, SPACE_2, SPACE_3};
 use mxm_ui::theme::Tokens;
 use mxm_ui::tree::{
     self, Height, Kind, Node, group, leaf, pad, pad_all, row_gap, stack, stack_gap,
@@ -41,14 +41,14 @@ pub use mxm_preset::PresetUi;
 
 /// The opening size: the quarter-4K budget, hugged. **Measured** by
 /// `the_opening_size_is_the_budget_hugged`, which fails with the size it should be.
-const REFERENCE: (u32, u32) = (1486, 783);
+const REFERENCE: (u32, u32) = (1775, 609);
 /// The smallest window this editor advertises: the widest card with the workspace's gutters, or
 /// the app bar at its last compact step. The Kit card's 4 × 4 decides it (the owner, 2026-11-28);
 /// **measured** by the widest-card check, and the bar's from here up.
-const MINIMUM: (u32, u32) = (670, 320);
+const MINIMUM: (u32, u32) = (684, 320);
 
 /// How much of the minimum window a card gets, once the workspace gutters are spent.
-pub const MINIMUM_CARD_WIDTH: f32 = MINIMUM.0 as f32 - 2.0 * SPACE_5;
+pub const MINIMUM_CARD_WIDTH: f32 = MINIMUM.0 as f32 - 2.0 * GUTTER;
 /// The keyboard cursor's card for the app bar's Master, outside the paging keys.
 const MASTER_CARD: u64 = 64;
 /// The same, for the app bar's Resample toggle.
@@ -777,7 +777,7 @@ pub fn panel(
         .frame(
             egui::Frame::new()
                 .fill(tokens.canvas)
-                .inner_margin(egui::Margin::same(SPACE_5 as i8)),
+                .inner_margin(egui::Margin::same(GUTTER as i8)),
         )
         .show(ui, |ui| {
             cards(
@@ -1180,10 +1180,7 @@ fn lfo_row(ui: &Ui, params: &MxmModelDrumsParams, index: usize) -> Node<Leaf> {
                 stack_gap(
                     SPACE_2,
                     vec![
-                        pad(
-                            mxm_ui::control::name_box_height(ui),
-                            leaf(Leaf::Sync(index), Kind::SyncToggle),
-                        ),
+                        tree::below_knob_name(leaf(Leaf::Sync(index), Kind::SyncToggle)),
                         leaf(
                             Leaf::Shape(index),
                             Kind::Waves {

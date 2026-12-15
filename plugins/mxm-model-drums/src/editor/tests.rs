@@ -183,19 +183,36 @@ fn keyboard_reachable_ids(params: &MxmModelDrumsParams) -> Vec<String> {
     ids
 }
 
-/// **The editor opens at the quarter-4K budget, hugged** (the owner, 2026-09-09).
+/// **The editor opens at the quarter-4K budget, hugged** (the owner, 2026-09-09), **whichever model
+/// the selected slot plays**: each draws its own controls, and selecting one with more than the
+/// window was hugged to would split the cards onto pages. Not the three models with a Noise card:
+/// no window in the budget holds a seventh card in the row, and one tall enough for a second row
+/// would stand half empty for every other model, so theirs take two pages.
 #[test]
 fn the_opening_size_is_the_budget_hugged() {
     let params = MxmModelDrumsParams::default();
     let telemetry = Telemetry::default();
     let host = RecordingHost::default();
     let setter = ParamSetter::new(&host);
-    let mut state = editor_state(&params);
-    opening_size::is_the_budget_hugged(
-        egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32),
-        &REVEAL,
-        &mut drive(&params, &telemetry, &setter, &mut state),
-    );
+    let mut most = egui::Vec2::ZERO;
+    for spec in crate::params::AVAILABLE_MODELS
+        .iter()
+        .filter(|spec| knobs(spec.id, 4).is_empty())
+    {
+        // SAFETY: exclusive test ownership; no process or GUI thread exists.
+        unsafe {
+            params.slots[0]
+                .model
+                ._internal_set_plain_value(i32::from(spec.id.0))
+        };
+        let mut state = editor_state(&params);
+        let size = opening_size::derive(
+            &REVEAL,
+            &mut drive(&params, &telemetry, &setter, &mut state),
+        );
+        most = most.max(size.expect("the panel plans a page at the budget"));
+    }
+    opening_size::is_hugged_to(egui::vec2(REFERENCE.0 as f32, REFERENCE.1 as f32), most);
 }
 
 /// The app bar holds in the narrowest window: its `…` menu whole and nothing drawn over anything.
