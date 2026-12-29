@@ -180,6 +180,19 @@ fn keyboard_reachable_ids(params: &MxmModelDrumsParams) -> Vec<String> {
     // Each slot's name box and waveform: not parameters, but in the cursor's reach.
     ids.extend(SLOT_NAME_KEYS.iter().map(|key| (*key).to_owned()));
     ids.extend(SLOT_WAVE_KEYS.iter().map(|key| (*key).to_owned()));
+    // Each `+` trigger that offers a source: not a parameter either.
+    for (slot, p) in params.slots.iter().enumerate() {
+        let model = p.model_id();
+        let targets = (1..=CONTROLS)
+            .filter(|&k| shows(model, k))
+            .map(|k| RouteTarget::Control(k as u8))
+            .chain([RouteTarget::Level, RouteTarget::Pan]);
+        for target in targets {
+            if !offered(p, target).is_empty() {
+                ids.push(modulate_key(slot, target));
+            }
+        }
+    }
     ids
 }
 

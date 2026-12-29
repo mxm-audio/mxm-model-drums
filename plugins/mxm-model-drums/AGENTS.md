@@ -233,12 +233,16 @@ packs"), its rules kept, the engine's half in the DSP's `capture`:
 - **A slot whose model this build does not play keeps the kick's cards, disabled**: a card's
   identity never depends on the slot. Its cell's selector names it (`Off`, `Unavailable <id>`),
   shown but never offered, and draws no waveform.
-- **Routes are rows under the knob they move**, over the four route slots. A knob's `modulate` menu
-  offers the sources not yet on it while a route slot is free; choosing one takes a free slot — one
-  already aimed at that knob first, so a source added back keeps its depth — writing its source,
-  target and (for a slot aimed elsewhere) a zero depth in one bracketed gesture. A row's remove
-  switches its source off: one write, the depth kept. The rows follow the collection's route stack
-  (`mxm_modulation_params::ui`), which draws one fixed pair per source and so cannot draw a slot.
+- **Routes sit on each knob's tucked bare `+` trigger**, over the four route slots. A knob's `+`
+  trigger (`trigger_on_knob`) offers the sources not yet on it while a route slot is free; choosing
+  one takes a free slot — one already aimed at that knob first, so a source added back keeps its
+  depth — writing its source, target and (for a slot aimed elsewhere) a zero depth in one bracketed
+  gesture, and reveals the knob's bordered active route group (title-only header + rows) at the
+  bottom of the card. **An unrouted target takes zero vertical space** while its card reserves
+  `stack_min_width`. **Each `+` is a cursor stop** (`modulate_key`, `mxm_ui::navigation::at`) while
+  it offers a source. A row's remove switches its source off: one write, the depth kept. The rows
+  follow the collection's route stack (`mxm_modulation_params::ui`), which draws one fixed pair per
+  source and so cannot draw a slot.
 - **Each cell's waveform** strikes a copy of its slot's model, built once per process (its tables
   and filter take a moment), at the slot's controls on a 1/64 grid, velocity 0.82
   (`PREVIEW_VELOCITY`), never on the audio thread and never on the editor's frame (the shell's
